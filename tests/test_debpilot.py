@@ -1505,11 +1505,14 @@ class TestDebPilotGUI(unittest.TestCase):
                                     child = child.get_next_sibling()
                             return found
 
-                        # Local & 3rd-Party view hides repetitive "Local .deb" tag while keeping "3rd-Party"
+                        # Local & 3rd-Party view defers hidden system rows until idle or switching to All
+                        self.assertEqual(list(win._installed_checks), ["local-demo", "code"])
+                        self.assertEqual(len(win._deferred_installed_apps), 1)
                         self.assertEqual(row_tags("local-demo"), [])
                         self.assertEqual(row_tags("code"), ["3rd-Party"])
 
                         win._set_installed_filter_mode("all")
+                        self.assertEqual(win._deferred_installed_apps, [])
                         self.assertEqual(visible_installed_pkgs(), ["local-demo", "code", "gnome-clocks"])
                         self.assertEqual(row_tags("local-demo"), ["Local .deb"])
                         self.assertEqual(row_tags("code"), ["3rd-Party"])

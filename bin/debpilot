@@ -12,21 +12,15 @@ Supports:
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
-from email.parser import Parser
 import gettext
-import gzip
 import json
 import os
 from pathlib import Path
 import posixpath
 import re
-import shlex
-import shutil
 import subprocess
 import sys
-import tarfile
 import threading
 import time
 
@@ -34,8 +28,19 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-gi.require_version("GdkPixbuf", "2.0")
-from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, GObject, Gtk, Pango
+from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango
+
+_GDK_PIXBUF = None
+
+
+def _get_gdk_pixbuf():
+    global _GDK_PIXBUF
+    if _GDK_PIXBUF is None:
+        gi.require_version("GdkPixbuf", "2.0")
+        from gi.repository import GdkPixbuf as _gp
+
+        _GDK_PIXBUF = _gp
+    return _GDK_PIXBUF
 
 try:
     gi.require_version("GioUnix", "2.0")
@@ -663,6 +668,8 @@ def _resolve_archive_link(path: str, links: dict[str, str]) -> str:
 def _extract_single_member(deb_path: str, target_rel: str) -> bytes | None:
     if not target_rel or target_rel.startswith(".."):
         return None
+    import tarfile
+
     proc = subprocess.Popen(
         ["dpkg-deb", "--fsys-tarfile", deb_path],
         stdout=subprocess.PIPE,
@@ -779,6 +786,8 @@ def _match_icon_candidates(
 
 def inspect_deb_payload(deb_path: str, package_name: str) -> tuple[ExtractedIcon | None, int | None]:
     """Scan a .deb archive payload once to extract its icon and compute unpacked byte size."""
+    import tarfile
+
     proc = subprocess.Popen(
         ["dpkg-deb", "--fsys-tarfile", deb_path],
         stdout=subprocess.PIPE,
@@ -943,7 +952,7 @@ def extract_deb_icon(deb_path: str, package_name: str) -> ExtractedIcon | None:
     return icon
 
 
-def _pixbuf_to_texture(pixbuf: GdkPixbuf.Pixbuf | None) -> Gdk.Texture | None:
+def _pixbuf_to_texture(pixbuf) -> Gdk.Texture | None:
     if pixbuf is None:
         return None
     fmt = Gdk.MemoryFormat.R8G8B8A8 if pixbuf.get_has_alpha() else Gdk.MemoryFormat.R8G8B8
@@ -961,6 +970,8 @@ def _bytes_to_texture(data: bytes, ext: str) -> Gdk.Texture | None:
         return None
     clean_ext = ext.lower()
     if clean_ext == ".svgz":
+        import gzip
+
         try:
             data = gzip.decompress(data)
             clean_ext = ".svg"
@@ -970,8 +981,9 @@ def _bytes_to_texture(data: bytes, ext: str) -> Gdk.Texture | None:
     gbytes = GLib.Bytes.new(data)
     if clean_ext == ".svg":
         try:
+            gdk_pixbuf = _get_gdk_pixbuf()
             stream = Gio.MemoryInputStream.new_from_bytes(gbytes)
-            pixbuf = GdkPixbuf.Pixbuf.new_from_stream_at_scale(stream, 128, 128, True, None)
+            pixbuf = gdk_pixbuf.Pixbuf.new_from_stream_at_scale(stream, 128, 128, True, None)
             tex = _pixbuf_to_texture(pixbuf)
             if tex is not None:
                 return tex
@@ -984,8 +996,9 @@ def _bytes_to_texture(data: bytes, ext: str) -> Gdk.Texture | None:
         pass
 
     try:
+        gdk_pixbuf = _get_gdk_pixbuf()
         stream = Gio.MemoryInputStream.new_from_bytes(gbytes)
-        pixbuf = GdkPixbuf.Pixbuf.new_from_stream(stream, None)
+        pixbuf = gdk_pixbuf.Pixbuf.new_from_stream(stream, None)
         return _pixbuf_to_texture(pixbuf)
     except GLib.Error:
         return None
@@ -1097,6 +1110,8 @@ def _inspect_deb_meta(deb_path: str) -> DebInfo:
     if res.returncode != 0 or not res.stdout.strip():
         err = res.stderr.strip() or _("Not a valid .deb package archive")
         raise ValueError(err)
+
+    from email.parser import Parser
 
     meta = Parser().parsestr(res.stdout)
     pkg = (meta.get("Package") or "").strip()
@@ -1368,6 +1383,8 @@ def discover_installed_desktop_apps(
     if not parsed_visible:
         return []
 
+    from concurrent.futures import ThreadPoolExecutor
+
     env = os.environ.copy()
     env["LC_ALL"] = "C.UTF-8"
     with ThreadPoolExecutor(max_workers=1) as pool:
@@ -1522,6 +1539,8 @@ def _is_generic_exec(token: str) -> bool:
 
 
 def _extract_desktop_exec_targets(entries: list[dict[str, str]]) -> list[str]:
+    import shlex
+
     targets: list[str] = []
     seen: set[str] = set()
     for entry in entries:
@@ -1660,6 +1679,8 @@ def discover_related_split_packages(
         return [], 0
 
     # 1. Resolve .desktop Exec/TryExec binaries to main owning packages
+    import shutil
+
     bin_paths: list[str] = []
     seen_bins: set[str] = set()
     for app in seed_apps:
@@ -2030,6 +2051,11 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._installed_load_seq = 0
         self._installed_loaded_lang = ""
         self._installed_show_sync = False
+        self._installed_scan_delay_id = 0
+        self._installed_defer_idle_id = 0
+        self._deferred_installed_apps: list[tuple[int, InstalledDesktopApp]] = []
+        self._icon_theme_obj: Gtk.IconTheme | None = None
+        self._icon_theme_has_cache: dict[str, bool] = {}
         self._initial_focus_cleared = False
         self._pending_remove_pkgs: list[str] = []
         self.auto_update_before_install = bool(settings.get("auto_update_before_install", False))
@@ -2062,7 +2088,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self.load_targets(startup_paths)
         else:
             self._switch_to_page("installed")
-            self._reload_installed_apps()
+            self._reload_installed_apps(delay_ms=250)
 
     @staticmethod
     def _make_popover_row_text(title: str, subtitle: str = "") -> tuple[Gtk.Box, Gtk.Label]:
@@ -2738,6 +2764,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.installed_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
         self.installed_list.add_css_class("boxed-list")
         self.installed_list.set_filter_func(self._installed_row_matches)
+        self.installed_list.set_sort_func(self._installed_row_sort)
         self._installed_checks: dict[str, Gtk.CheckButton] = {}
         self._installed_local_tags: dict[str, Gtk.Label] = {}
         inst_content.append(self.installed_list)
@@ -2753,12 +2780,20 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.toast_overlay.set_child(toolbar_view)
         self.set_content(self.toast_overlay)
 
-    @staticmethod
-    def _has_theme_icon(name: str) -> bool:
-        display = Gdk.Display.get_default()
-        if display is None:
+    def _has_theme_icon(self, name: str) -> bool:
+        if not name:
             return False
-        return Gtk.IconTheme.get_for_display(display).has_icon(name)
+        cached = self._icon_theme_has_cache.get(name)
+        if cached is not None:
+            return cached
+        if self._icon_theme_obj is None:
+            display = Gdk.Display.get_default()
+            if display is None:
+                return False
+            self._icon_theme_obj = Gtk.IconTheme.get_for_display(display)
+        found = bool(self._icon_theme_obj.has_icon(name))
+        self._icon_theme_has_cache[name] = found
+        return found
 
     @staticmethod
     def _make_info_row(title: str) -> Adw.ActionRow:
@@ -2861,8 +2896,19 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             (not self.busy) and (not (self.installed_loading and (not self.installed_loaded or self._installed_show_sync)))
         )
 
+    def _cancel_installed_timers(self) -> None:
+        if self._installed_scan_delay_id:
+            GLib.source_remove(self._installed_scan_delay_id)
+            self._installed_scan_delay_id = 0
+        if self._installed_defer_idle_id:
+            GLib.source_remove(self._installed_defer_idle_id)
+            self._installed_defer_idle_id = 0
+
     def _on_installed_refresh_clicked(self, _btn: Gtk.Button | None) -> None:
         if self.busy:
+            return
+        if self._installed_scan_delay_id:
+            self._reload_installed_apps(force=True, show_sync_indicator=True)
             return
         if self.installed_loading:
             self._installed_show_sync = True
@@ -2945,14 +2991,25 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             target = "installed"
         self._switch_to_page(target)
 
-    def _reload_installed_apps(self, force: bool = False, *, show_sync_indicator: bool = False) -> None:
+    def _reload_installed_apps(
+        self,
+        force: bool = False,
+        *,
+        show_sync_indicator: bool = False,
+        delay_ms: int = 0,
+    ) -> None:
         if self.installed_loading and not force:
             return
+        if self._installed_scan_delay_id:
+            GLib.source_remove(self._installed_scan_delay_id)
+            self._installed_scan_delay_id = 0
         lang = self._installed_scan_lang()
         lang_key = _installed_cache_lang_key(lang)
+        hit_cache = False
         if (not self.installed_loaded) or (self._installed_loaded_lang != lang_key):
             cached = load_installed_apps_cache(lang=lang)
             if cached is not None:
+                hit_cache = True
                 self._apply_installed_apps(cached, lang_key=lang_key)
 
         self._installed_load_seq += 1
@@ -2968,7 +3025,17 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 apps = None
             GLib.idle_add(self._on_installed_apps_loaded, seq, apps, lang, lang_key)
 
-        threading.Thread(target=worker, daemon=True).start()
+        def start_worker() -> bool:
+            self._installed_scan_delay_id = 0
+            if seq != self._installed_load_seq:
+                return False
+            threading.Thread(target=worker, daemon=True).start()
+            return False
+
+        if delay_ms > 0 and hit_cache and not show_sync_indicator:
+            self._installed_scan_delay_id = GLib.timeout_add(delay_ms, start_worker)
+        else:
+            start_worker()
 
     def _on_installed_apps_loaded(
         self,
@@ -3019,6 +3086,12 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             out.append(app)
         return out
 
+    @staticmethod
+    def _installed_row_sort(row1: Gtk.ListBoxRow, row2: Gtk.ListBoxRow) -> int:
+        i1 = getattr(row1, "_debpilot_order_idx", 0)
+        i2 = getattr(row2, "_debpilot_order_idx", 0)
+        return -1 if i1 < i2 else (1 if i1 > i2 else 0)
+
     def _installed_row_matches(self, row: Gtk.ListBoxRow) -> bool:
         app: InstalledDesktopApp | None = getattr(row, "_debpilot_app", None)
         if app is None:
@@ -3030,7 +3103,53 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             return False
         return True
 
+    def _app_matches_current_filter(self, app: InstalledDesktopApp) -> bool:
+        if self.installed_filter_mode == "local_third" and app.origin_kind not in ("local", "third_party"):
+            return False
+        query = self.installed_search_text.strip().lower()
+        if query:
+            haystack = " ".join(
+                [app.app_name, app.package, app.summary, app.origin_detail, *app.desktop_names]
+            ).lower()
+            if query not in haystack:
+                return False
+        return True
+
+    def _flush_deferred_installed_rows(self) -> None:
+        if self._installed_defer_idle_id:
+            GLib.source_remove(self._installed_defer_idle_id)
+            self._installed_defer_idle_id = 0
+        if not self._deferred_installed_apps:
+            return
+        pending = self._deferred_installed_apps
+        self._deferred_installed_apps = []
+        for idx, app in pending:
+            self._append_installed_app_row(idx, app)
+
+    def _schedule_deferred_installed_rows(self) -> None:
+        if self._installed_defer_idle_id or not self._deferred_installed_apps:
+            return
+
+        def step() -> bool:
+            if not self._deferred_installed_apps:
+                self._installed_defer_idle_id = 0
+                return False
+            batch = self._deferred_installed_apps[:12]
+            del self._deferred_installed_apps[:12]
+            for idx, app in batch:
+                self._append_installed_app_row(idx, app)
+            if not self._deferred_installed_apps:
+                self._installed_defer_idle_id = 0
+                return False
+            return True
+
+        self._installed_defer_idle_id = GLib.idle_add(step, priority=GLib.PRIORITY_LOW)
+
     def _refresh_installed_filter_view(self) -> None:
+        if self._deferred_installed_apps and (
+            self.installed_filter_mode == "all" or bool(self.installed_search_text.strip())
+        ):
+            self._flush_deferred_installed_rows()
         show_local_tag = self.installed_filter_mode == "all"
         for tag in self._installed_local_tags.values():
             if tag.get_visible() != show_local_tag:
@@ -3094,7 +3213,66 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             return (_("Official Repo"), "tag-neutral")
         return (_("System"), "tag-neutral")
 
+    def _append_installed_app_row(self, order_idx: int, app: InstalledDesktopApp) -> None:
+        extra_count = len(app.desktop_names) - 1
+        title_text = f"{app.app_name} (+{extra_count})" if extra_count > 0 else app.app_name
+        sub_parts = [app.package, app.version]
+        if app.installed_size and app.installed_size != _("Unknown"):
+            sub_parts.append(app.installed_size)
+        if app.origin_detail:
+            sub_parts.append(app.origin_detail)
+        row = Adw.ActionRow(
+            title=esc(title_text),
+            subtitle=esc("  ·  ".join(sub_parts)),
+        )
+        row._debpilot_order_idx = order_idx  # type: ignore[attr-defined]
+        row._debpilot_app = app  # type: ignore[attr-defined]
+        row._debpilot_search_haystack = " ".join(  # type: ignore[attr-defined]
+            [app.app_name, app.package, app.summary, app.origin_detail, *app.desktop_names]
+        ).lower()
+        tip_lines = [f"{app.app_name} ({app.package} {app.version})"]
+        if extra_count > 0:
+            tip_lines.append(_("Shortcuts: {names}").format(names=", ".join(app.desktop_names)))
+        if app.summary:
+            tip_lines.append(app.summary)
+        row.set_tooltip_text("\n".join(tip_lines))
+
+        prefix_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12, valign=Gtk.Align.CENTER)
+        check = Gtk.CheckButton(active=(app.package in self.installed_selected), valign=Gtk.Align.CENTER)
+        check.connect("toggled", self._on_installed_check_toggled, app.package)
+        self._installed_checks[app.package] = check
+        prefix_box.append(check)
+        prefix_box.append(self._resolve_app_icon_widget(app.icon_value))
+        row.add_prefix(prefix_box)
+        row.set_activatable_widget(check)
+
+        badge_text, css_cls = self._origin_badge(app)
+        tag = Gtk.Label(label=badge_text, valign=Gtk.Align.CENTER)
+        tag.add_css_class("status-tag")
+        tag.add_css_class(css_cls)
+        tag.set_single_line_mode(True)
+        if app.origin_kind == "local":
+            self._installed_local_tags[app.package] = tag
+            tag.set_visible(self.installed_filter_mode == "all")
+        row.add_suffix(tag)
+
+        rm_btn = Gtk.Button(
+            icon_name="user-trash-symbolic",
+            tooltip_text=_("Uninstall {app}…").format(app=app.app_name),
+            valign=Gtk.Align.CENTER,
+        )
+        rm_btn.add_css_class("flat")
+        rm_btn.add_css_class("circular")
+        rm_btn.set_sensitive(not self.busy)
+        rm_btn.connect("clicked", lambda _b, a=app: self._open_installed_remove_dialog([a]))
+        row.add_suffix(rm_btn)
+        self.installed_list.append(row)
+
     def _render_installed_apps(self) -> None:
+        if self._installed_defer_idle_id:
+            GLib.source_remove(self._installed_defer_idle_id)
+            self._installed_defer_idle_id = 0
+        self._deferred_installed_apps = []
         while (child := self.installed_list.get_first_child()) is not None:
             self.installed_list.remove(child)
         self._installed_checks = {}
@@ -3108,61 +3286,24 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             _("All ({count})").format(count=total_cnt),
         )
 
-        for app in self.installed_apps:
-            extra_count = len(app.desktop_names) - 1
-            title_text = f"{app.app_name} (+{extra_count})" if extra_count > 0 else app.app_name
-            sub_parts = [app.package, app.version]
-            if app.installed_size and app.installed_size != _("Unknown"):
-                sub_parts.append(app.installed_size)
-            if app.origin_detail:
-                sub_parts.append(app.origin_detail)
-            row = Adw.ActionRow(
-                title=esc(title_text),
-                subtitle=esc("  ·  ".join(sub_parts)),
-            )
-            row._debpilot_app = app  # type: ignore[attr-defined]
-            row._debpilot_search_haystack = " ".join(  # type: ignore[attr-defined]
-                [app.app_name, app.package, app.summary, app.origin_detail, *app.desktop_names]
-            ).lower()
-            tip_lines = [f"{app.app_name} ({app.package} {app.version})"]
-            if extra_count > 0:
-                tip_lines.append(_("Shortcuts: {names}").format(names=", ".join(app.desktop_names)))
-            if app.summary:
-                tip_lines.append(app.summary)
-            row.set_tooltip_text("\n".join(tip_lines))
+        deferred_visible: list[tuple[int, InstalledDesktopApp]] = []
+        deferred_hidden: list[tuple[int, InstalledDesktopApp]] = []
+        built_visible = 0
+        for idx, app in enumerate(self.installed_apps):
+            if self._app_matches_current_filter(app):
+                if built_visible < 12:
+                    self._append_installed_app_row(idx, app)
+                    built_visible += 1
+                else:
+                    deferred_visible.append((idx, app))
+            else:
+                deferred_hidden.append((idx, app))
 
-            prefix_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12, valign=Gtk.Align.CENTER)
-            check = Gtk.CheckButton(active=(app.package in self.installed_selected), valign=Gtk.Align.CENTER)
-            check.connect("toggled", self._on_installed_check_toggled, app.package)
-            self._installed_checks[app.package] = check
-            prefix_box.append(check)
-            prefix_box.append(self._resolve_app_icon_widget(app.icon_value))
-            row.add_prefix(prefix_box)
-            row.set_activatable_widget(check)
-
-            badge_text, css_cls = self._origin_badge(app)
-            tag = Gtk.Label(label=badge_text, valign=Gtk.Align.CENTER)
-            tag.add_css_class("status-tag")
-            tag.add_css_class(css_cls)
-            tag.set_single_line_mode(True)
-            if app.origin_kind == "local":
-                self._installed_local_tags[app.package] = tag
-                tag.set_visible(self.installed_filter_mode == "all")
-            row.add_suffix(tag)
-
-            rm_btn = Gtk.Button(
-                icon_name="user-trash-symbolic",
-                tooltip_text=_("Uninstall {app}…").format(app=app.app_name),
-                valign=Gtk.Align.CENTER,
-            )
-            rm_btn.add_css_class("flat")
-            rm_btn.add_css_class("circular")
-            rm_btn.set_sensitive(not self.busy)
-            rm_btn.connect("clicked", lambda _b, a=app: self._open_installed_remove_dialog([a]))
-            row.add_suffix(rm_btn)
-            self.installed_list.append(row)
-
+        deferred = [*deferred_visible, *deferred_hidden]
+        self._deferred_installed_apps = deferred
         self._refresh_installed_filter_view()
+        if deferred:
+            self._schedule_deferred_installed_rows()
 
     def _update_installed_action_bar(self, visible: list[InstalledDesktopApp] | None = None) -> None:
         vis = visible if visible is not None else self._filtered_installed_apps()
@@ -3190,6 +3331,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
     def _on_installed_toggle_all_clicked(self, _btn: Gtk.Button) -> None:
         if self.busy:
             return
+        self._flush_deferred_installed_rows()
         vis = self._filtered_installed_apps()
         vis_pkgs = {a.package for a in vis}
         if not vis_pkgs:
@@ -3902,6 +4044,11 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         saved_inst_lang = self._installed_loaded_lang
         saved_inst_show_sync = self._installed_show_sync
         saved_inst_return = self._installed_return_page
+
+        if self._installed_defer_idle_id:
+            GLib.source_remove(self._installed_defer_idle_id)
+            self._installed_defer_idle_id = 0
+        self._deferred_installed_apps = []
 
         self._build_ui()
         self._refresh_default_handler_prompt()
@@ -4948,6 +5095,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._save_window_size()
         self._cancel_finish_animation()
         self._cancel_batch_sim_timer()
+        self._cancel_installed_timers()
         return False
 
 
