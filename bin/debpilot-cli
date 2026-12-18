@@ -47,68 +47,122 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ $# -lt 1 || -z "${1:-}" ]]; then
-    printf "$(_ "Usage: %s <package.deb>")\n" "$0"
-    _ "Hint: Double-click a .deb file or open it from your file manager."
+    printf "$(_ "Usage: %s <package.deb|dir> [package2.deb ...]")\n" "$0"
+    _ "Hint: Double-click a .deb file or pass multiple .deb files / a folder."
     echo ""
     pause_exit 1
 fi
 
-input="$1"
-if [[ "$input" == file://* ]]; then
-    if command -v python3 >/dev/null 2>&1; then
-        input=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.unquote(sys.argv[1][7:]))' "$input")
+unquote_input() {
+    local raw="$1"
+    if [[ "$raw" == file://* ]]; then
+        if command -v python3 >/dev/null 2>&1; then
+            python3 -c 'import sys, urllib.parse; print(urllib.parse.unquote(sys.argv[1][7:]))' "$raw"
+        else
+            printf '%s\n' "${raw#file://}"
+        fi
     else
-        input="${input#file://}"
+        printf '%s\n' "$raw"
     fi
-fi
+}
 
-if ! deb_path=$(realpath -- "$input" 2>/dev/null) || [[ ! -f "$deb_path" ]]; then
-    printf "❌ $(_ "File not found: %s")\n" "$input"
-    pause_exit 1
-fi
-
-if ! pkg_name=$(dpkg-deb -f "$deb_path" Package 2>/dev/null) || [[ -z "$pkg_name" ]]; then
-    printf "❌ $(_ "Not a valid .deb package: %s")\n" "$deb_path"
-    pause_exit 1
-fi
-
-unknown_str="$(_ "Unknown")"
-pkg_ver=$(dpkg-deb -f "$deb_path" Version 2>/dev/null || printf '%s' "$unknown_str")
-pkg_arch=$(dpkg-deb -f "$deb_path" Architecture 2>/dev/null || printf '%s' "$unknown_str")
-pkg_desc=$(dpkg-deb -f "$deb_path" Description 2>/dev/null | awk 'NF { $1=$1; print; exit }' || echo "")
-
-installed_info=$(dpkg-query -W -f='${db:Status-Abbrev}\t${Version}' "$pkg_name" 2>/dev/null || true)
-if [[ -n "$installed_info" ]]; then
-    status_code="${installed_info%%$'\t'*}"
-    installed_ver="${installed_info#*$'\t'}"
-    if [[ "$status_code" == ii* ]]; then
-        printf -v current_status "$(_ "Installed (%s)")" "$installed_ver"
+declare -a deb_paths=()
+declare -A seen_paths=()
+for raw_arg in "$@"; do
+    input="$(unquote_input "$raw_arg")"
+    if ! resolved=$(realpath -- "$input" 2>/dev/null); then
+        printf "❌ $(_ "File not found: %s")\n" "$input"
+        pause_exit 1
+    fi
+    if [[ -d "$resolved" ]]; then
+        shopt -s nullglob
+        dir_debs=("$resolved"/*.deb)
+        if [[ ${#dir_debs[@]} -eq 0 ]]; then
+            dir_debs=("$resolved"/*/*.deb)
+        fi
+        shopt -u nullglob
+        if [[ ${#dir_debs[@]} -eq 0 ]]; then
+            printf "❌ $(_ "No .deb packages found in folder: %s")\n" "$resolved"
+            pause_exit 1
+        fi
+        for f in "${dir_debs[@]}"; do
+            if [[ -f "$f" && -z "${seen_paths[$f]:-}" ]]; then
+                seen_paths["$f"]=1
+                deb_paths+=("$f")
+            fi
+        done
+    elif [[ -f "$resolved" ]]; then
+        if [[ -z "${seen_paths[$resolved]:-}" ]]; then
+            seen_paths["$resolved"]=1
+            deb_paths+=("$resolved")
+        fi
     else
-        printf -v current_status "$(_ "State %s (%s)")" "$status_code" "$installed_ver"
+        printf "❌ $(_ "File not found: %s")\n" "$input"
+        pause_exit 1
     fi
-else
-    current_status="$(_ "Not installed")"
+done
+
+if [[ ${#deb_paths[@]} -eq 0 ]]; then
+    printf "❌ $(_ "No .deb package files found")\n"
+    pause_exit 1
 fi
 
 echo "============================================================"
 printf "  %s\n" "$(_ "DebPilot CLI · APT Local DEB Installer")"
 echo "============================================================"
-printf "  %s: %s\n" "$(_ "Package")" "$pkg_name"
-printf "  %s: %s\n" "$(_ "Version")" "$pkg_ver"
-printf "  %s: %s\n" "$(_ "Architecture")" "$pkg_arch"
-printf "  %s: %s\n" "$(_ "Status")" "$current_status"
-if [[ -n "$pkg_desc" ]]; then
-    printf "  %s: %s\n" "$(_ "Description")" "$pkg_desc"
+if [[ ${#deb_paths[@]} -eq 1 ]]; then
+    deb_path="${deb_paths[0]}"
+    if ! pkg_name=$(dpkg-deb -f "$deb_path" Package 2>/dev/null) || [[ -z "$pkg_name" ]]; then
+        printf "❌ $(_ "Not a valid .deb package: %s")\n" "$deb_path"
+        pause_exit 1
+    fi
+
+    unknown_str="$(_ "Unknown")"
+    pkg_ver=$(dpkg-deb -f "$deb_path" Version 2>/dev/null || printf '%s' "$unknown_str")
+    pkg_arch=$(dpkg-deb -f "$deb_path" Architecture 2>/dev/null || printf '%s' "$unknown_str")
+    pkg_desc=$(dpkg-deb -f "$deb_path" Description 2>/dev/null | awk 'NF { $1=$1; print; exit }' || echo "")
+
+    installed_info=$(dpkg-query -W -f='${db:Status-Abbrev}\t${Version}' "$pkg_name" 2>/dev/null || true)
+    if [[ -n "$installed_info" ]]; then
+        status_code="${installed_info%%$'\t'*}"
+        installed_ver="${installed_info#*$'\t'}"
+        if [[ "$status_code" == ii* ]]; then
+            printf -v current_status "$(_ "Installed (%s)")" "$installed_ver"
+        else
+            printf -v current_status "$(_ "State %s (%s)")" "$status_code" "$installed_ver"
+        fi
+    else
+        current_status="$(_ "Not installed")"
+    fi
+
+    printf "  %s: %s\n" "$(_ "Package")" "$pkg_name"
+    printf "  %s: %s\n" "$(_ "Version")" "$pkg_ver"
+    printf "  %s: %s\n" "$(_ "Architecture")" "$pkg_arch"
+    printf "  %s: %s\n" "$(_ "Status")" "$current_status"
+    if [[ -n "$pkg_desc" ]]; then
+        printf "  %s: %s\n" "$(_ "Description")" "$pkg_desc"
+    fi
+    printf "  %s: %s\n" "$(_ "File")" "$deb_path"
+else
+    printf "  %s: %d\n" "$(_ "Packages")" "${#deb_paths[@]}"
+    shown=0
+    for deb_path in "${deb_paths[@]}"; do
+        printf "    • %s\n" "$(basename "$deb_path")"
+        shown=$((shown + 1))
+        if [[ $shown -ge 10 && ${#deb_paths[@]} -gt 10 ]]; then
+            printf "    ... (+%d)\n" $(( ${#deb_paths[@]} - shown ))
+            break
+        fi
+    done
 fi
-printf "  %s: %s\n" "$(_ "File")" "$deb_path"
 echo "============================================================"
 echo ""
 
 if [[ $SIMULATE -eq 1 ]]; then
-    apt install --simulate "$deb_path"
+    apt install --simulate "${deb_paths[@]}"
     rc=$?
 else
-    sudo apt install "$deb_path"
+    sudo apt install "${deb_paths[@]}"
     rc=$?
 
     if [[ $rc -ne 0 ]]; then
@@ -119,7 +173,7 @@ else
         read -r -p "$(_ "Enter r to run sudo apt update and retry, or press Enter to close [r/Enter]: ")" choice || choice=""
         if [[ "$choice" == "r" || "$choice" == "R" ]]; then
             echo ""
-            sudo apt update && sudo apt install "$deb_path"
+            sudo apt update && sudo apt install "${deb_paths[@]}"
             rc=$?
         fi
     fi

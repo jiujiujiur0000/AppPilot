@@ -602,11 +602,11 @@ def main() -> int:
         if lang_val and re.fullmatch(r"[A-Za-z0-9_@.-]+", lang_val):
             set_language(lang_val)
 
-    if len(args) != 2:
+    if len(args) < 2:
         emit({"type": "log", "text": _("Usage error: <action> <target> required"), "newline": True})
         return 2
 
-    action, target = args[0], args[1]
+    action, targets = args[0], args[1:]
     env = os.environ.copy()
     env.setdefault("LANG", "C.UTF-8")
 
@@ -629,10 +629,11 @@ def main() -> int:
         "update-reinstall",
         "update-downgrade",
     ):
-        if not target.startswith("/") or not os.path.isfile(target):
-            emit({"type": "log", "text": _("Error: Invalid .deb file path: {path}").format(path=target), "newline": True})
-            emit({"type": "exit", "code": 2})
-            return 2
+        for target in targets:
+            if not target.startswith("/") or not os.path.isfile(target):
+                emit({"type": "log", "text": _("Error: Invalid .deb file path: {path}").format(path=target), "newline": True})
+                emit({"type": "exit", "code": 2})
+                return 2
 
         if action.startswith("update-"):
             emit({"type": "phase", "stage": "update", "text": _("Updating package index (apt-get update)...")})
@@ -642,13 +643,18 @@ def main() -> int:
                 emit({"type": "exit", "code": rc})
                 return rc
 
-        emit({"type": "phase", "stage": "install", "text": _("Installing package...")})
+        phase_text = (
+            _("Installing {count} packages...").format(count=len(targets))
+            if len(targets) > 1
+            else _("Installing package...")
+        )
+        emit({"type": "phase", "stage": "install", "text": phase_text})
         args = ["apt-get", "install", "-y"]
         if action in ("reinstall", "update-reinstall"):
             args.append("--reinstall")
         elif action in ("downgrade", "update-downgrade"):
             args.append("--allow-downgrades")
-        args.append(target)
+        args.extend(targets)
 
         rc, log_text = run_cmd(args, env, use_status_fd=True)
         emit_diagnostics(rc, log_text)
@@ -656,16 +662,25 @@ def main() -> int:
         return rc
 
     if action in ("remove", "purge"):
-        if not VALID_PKG_RE.match(target):
-            emit({"type": "log", "text": _("Error: Invalid package name: {pkg}").format(pkg=target), "newline": True})
-            emit({"type": "exit", "code": 2})
-            return 2
-        if action == "purge":
-            emit({"type": "phase", "stage": "remove", "text": _("Purging package and configuration files ({pkg})...").format(pkg=target)})
-            cmd = ["apt-get", "purge", "-y", target]
+        for pkg in targets:
+            if not VALID_PKG_RE.match(pkg):
+                emit({"type": "log", "text": _("Error: Invalid package name: {pkg}").format(pkg=pkg), "newline": True})
+                emit({"type": "exit", "code": 2})
+                return 2
+        if len(targets) > 1:
+            phase_text = (
+                _("Purging {count} packages and configuration files...").format(count=len(targets))
+                if action == "purge"
+                else _("Removing {count} packages...").format(count=len(targets))
+            )
         else:
-            emit({"type": "phase", "stage": "remove", "text": _("Removing package {pkg}...").format(pkg=target)})
-            cmd = ["apt-get", "remove", "-y", target]
+            phase_text = (
+                _("Purging package and configuration files ({pkg})...").format(pkg=targets[0])
+                if action == "purge"
+                else _("Removing package {pkg}...").format(pkg=targets[0])
+            )
+        emit({"type": "phase", "stage": "remove", "text": phase_text})
+        cmd = ["apt-get", "purge" if action == "purge" else "remove", "-y", *targets]
         rc, log_text = run_cmd(cmd, env, use_status_fd=True)
         emit_diagnostics(rc, log_text)
         emit({"type": "exit", "code": rc})

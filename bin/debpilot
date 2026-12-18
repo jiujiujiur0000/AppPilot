@@ -32,7 +32,7 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 gi.require_version("GdkPixbuf", "2.0")
-from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango
+from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, GObject, Gtk, Pango
 
 try:
     gi.require_version("GioUnix", "2.0")
@@ -268,6 +268,15 @@ button.menu-flat-item:active {
     min-height: 5px;
     border-radius: 9999px;
 }
+.batch-scroll {
+    border-radius: 12px;
+}
+.batch-list {
+    background: transparent;
+}
+.batch-list > row:not(:last-child) {
+    border-bottom: 1px solid alpha(currentColor, 0.08);
+}
 """
 
 
@@ -381,6 +390,7 @@ class DebInfo:
     installed_size_bytes: int | None = None
     installed_size_known: bool = True
     installed_size_estimated: bool = False
+    file_size_bytes: int = 0
     installed_version: str | None = None
     installed_status: str = ""
     relation: str = "new"  # new | upgrade | same | downgrade | partial | rc
@@ -797,7 +807,80 @@ def _parse_deb_description(raw_desc: str) -> tuple[str, str]:
     return summary, "\n\n".join(paragraphs).strip()
 
 
-def inspect_deb(deb_path: str) -> DebInfo:
+def _scan_deb_dir(dir_path: str) -> tuple[list[str], str]:
+    real_dir = os.path.realpath(dir_path)
+    try:
+        entries = sorted(os.listdir(real_dir), key=str.lower)
+    except OSError as exc:
+        raise ValueError(_("Unable to read folder: {err}").format(err=exc)) from exc
+
+    direct = [
+        os.path.join(real_dir, name)
+        for name in entries
+        if not name.startswith(".")
+        and name.lower().endswith(".deb")
+        and os.path.isfile(os.path.join(real_dir, name))
+    ]
+    if direct:
+        return direct, real_dir
+
+    # Check one level down (e.g. extracted archive top folder containing DEBS/)
+    subdir_packs: list[tuple[str, list[str]]] = []
+    for name in entries:
+        if name.startswith("."):
+            continue
+        sub = os.path.join(real_dir, name)
+        if os.path.isdir(sub):
+            try:
+                sub_entries = sorted(os.listdir(sub), key=str.lower)
+            except OSError:
+                continue
+            found = [
+                os.path.join(sub, fn)
+                for fn in sub_entries
+                if not fn.startswith(".")
+                and fn.lower().endswith(".deb")
+                and os.path.isfile(os.path.join(sub, fn))
+            ]
+            if found:
+                subdir_packs.append((sub, found))
+
+    if len(subdir_packs) == 1:
+        return subdir_packs[0][1], subdir_packs[0][0]
+    if subdir_packs:
+        return [p for _sub, ps in subdir_packs for p in ps], real_dir
+    raise ValueError(_("No .deb packages found in folder: {path}").format(path=real_dir))
+
+
+def collect_deb_paths(raw_paths: list[str]) -> tuple[list[str], str | None]:
+    cleaned = [p for p in raw_paths if p]
+    if not cleaned:
+        return [], None
+    if len(cleaned) == 1 and os.path.isdir(cleaned[0]):
+        return _scan_deb_dir(cleaned[0])
+    if len(cleaned) == 1:
+        return [cleaned[0]], None
+
+    seen: set[str] = set()
+    collected: list[str] = []
+    for raw in cleaned:
+        real = os.path.realpath(raw)
+        if os.path.isdir(real):
+            found, _sub = _scan_deb_dir(real)
+            for item in found:
+                if item not in seen:
+                    seen.add(item)
+                    collected.append(item)
+        elif os.path.isfile(real) and real.lower().endswith(".deb"):
+            if real not in seen:
+                seen.add(real)
+                collected.append(real)
+    if not collected:
+        raise ValueError(_("No .deb package files found in selection"))
+    return collected, None
+
+
+def _inspect_deb_meta(deb_path: str) -> DebInfo:
     real = os.path.realpath(deb_path)
     if not os.path.isfile(real):
         raise ValueError(_("File not found: {path}").format(path=deb_path))
@@ -820,9 +903,10 @@ def inspect_deb(deb_path: str) -> DebInfo:
     inst_size = format_bytes(inst_bytes) if inst_bytes is not None else _("Unknown")
     depends = (meta.get("Depends") or "").strip()
     summary, description = _parse_deb_description(meta.get("Description") or "")
-    file_size = format_bytes(os.path.getsize(real))
+    raw_file_bytes = os.path.getsize(real)
+    file_size = format_bytes(raw_file_bytes)
 
-    info = DebInfo(
+    return DebInfo(
         path=real,
         package=pkg,
         version=version,
@@ -837,77 +921,133 @@ def inspect_deb(deb_path: str) -> DebInfo:
         installed_size_bytes=inst_bytes,
         installed_size_known=inst_bytes is not None,
         installed_size_estimated=False,
+        file_size_bytes=raw_file_bytes,
     )
 
+
+def _apply_installed_relation(info: DebInfo, st: str, inst_ver: str) -> None:
+    st = st.strip()
+    inst_ver = inst_ver.strip()
+    info.installed_status = st
+    if st.startswith("un") or (not inst_ver and not st.startswith("rc")):
+        info.installed_status = ""
+        info.installed_version = None
+        info.relation = "new"
+    elif st.startswith("rc"):
+        info.installed_version = inst_ver or None
+        info.relation = "rc"
+    elif st.startswith("ii"):
+        info.installed_version = inst_ver
+        if inst_ver == info.version:
+            info.relation = "same"
+        else:
+            gt = subprocess.run(["dpkg", "--compare-versions", info.version, "gt", inst_ver]).returncode == 0
+            info.relation = "upgrade" if gt else "downgrade"
+    else:
+        info.installed_version = inst_ver or None
+        info.relation = "partial"
+
+
+def inspect_deb(deb_path: str) -> DebInfo:
+    info = _inspect_deb_meta(deb_path)
     q = subprocess.run(
-        ["dpkg-query", "-W", "-f=${db:Status-Abbrev}\t${Version}", pkg],
+        ["dpkg-query", "-W", "-f=${db:Status-Abbrev}\t${Version}", info.package],
         capture_output=True,
         text=True,
     )
     if q.returncode == 0 and "\t" in q.stdout:
         st, inst_ver = q.stdout.rstrip("\r\n").split("\t", 1)
-        st = st.strip()
-        inst_ver = inst_ver.strip()
-        info.installed_status = st
-        if st.startswith("un") or (not inst_ver and not st.startswith("rc")):
-            info.installed_status = ""
-            info.installed_version = None
-            info.relation = "new"
-        elif st.startswith("rc"):
-            info.installed_version = inst_ver or None
-            info.relation = "rc"
-        elif st.startswith("ii"):
-            info.installed_version = inst_ver
-            if inst_ver == version:
-                info.relation = "same"
-            else:
-                gt = subprocess.run(["dpkg", "--compare-versions", version, "gt", inst_ver]).returncode == 0
-                info.relation = "upgrade" if gt else "downgrade"
-        else:
-            info.installed_version = inst_ver or None
-            info.relation = "partial"
+        _apply_installed_relation(info, st, inst_ver)
     return info
 
 
-def simulate_apt(info: DebInfo) -> DebInfo:
+def inspect_deb_batch(deb_paths: list[str]) -> list[DebInfo]:
+    items = [_inspect_deb_meta(p) for p in deb_paths]
+    unique_pkgs = list(dict.fromkeys(item.package for item in items))
+    if not unique_pkgs:
+        return items
+
+    q = subprocess.run(
+        ["dpkg-query", "-W", "-f=${Package}\t${db:Status-Abbrev}\t${Version}\n", *unique_pkgs],
+        capture_output=True,
+        text=True,
+    )
+    status_map: dict[str, tuple[str, str]] = {}
+    for line in q.stdout.splitlines():
+        parts = line.rstrip("\r\n").split("\t", 2)
+        if len(parts) == 3:
+            status_map[parts[0].strip()] = (parts[1], parts[2])
+    for item in items:
+        if item.package in status_map:
+            st, inst_ver = status_map[item.package]
+            _apply_installed_relation(item, st, inst_ver)
+    return items
+
+
+def _parse_apt_sim_output(stdout: str, target_pkgs: set[tuple[str, str]]) -> tuple[list[str], list[str], list[str]]:
+    sim_install: list[str] = []
+    sim_upgrade: list[str] = []
+    sim_remove: list[str] = []
+    pkg_names = {pkg for pkg, _arch in target_pkgs}
+    qualified = {f"{pkg}:{arch}" for pkg, arch in target_pkgs if arch}
+    for line in stdout.splitlines():
+        if line.startswith("Inst "):
+            parts = line.split()
+            if len(parts) >= 3:
+                pkg_name = parts[1]
+                if pkg_name in pkg_names or pkg_name in qualified:
+                    continue
+                if parts[2].startswith("["):
+                    sim_upgrade.append(pkg_name)
+                else:
+                    sim_install.append(pkg_name)
+        elif line.startswith("Remv "):
+            parts = line.split()
+            if len(parts) >= 2:
+                sim_remove.append(parts[1])
+    return sim_install, sim_upgrade, sim_remove
+
+
+def _run_apt_sim(paths: list[str], mode_flag: str, target_pkgs: set[tuple[str, str]]) -> tuple[bool, list[str], list[str], list[str], str]:
     env = os.environ.copy()
     env["LC_ALL"] = "C.UTF-8"
     cmd = ["apt-get", "--simulate", "install"]
-    if info.relation == "same":
+    if mode_flag == "reinstall":
         cmd.append("--reinstall")
-    elif info.relation == "downgrade":
+    elif mode_flag == "downgrade":
         cmd.append("--allow-downgrades")
-    cmd.append(info.path)
+    cmd.extend(paths)
 
     res = subprocess.run(cmd, capture_output=True, text=True, env=env)
     combined = (res.stdout + "\n" + res.stderr).strip()
     if res.returncode != 0:
-        info.sim_ok = False
         err_lines = [
             ln
             for ln in combined.splitlines()
             if ln.startswith(("E:", "Error:")) or "unmet" in ln.lower() or "Depends:" in ln
         ]
-        info.sim_error = "\n".join(err_lines) if err_lines else combined
-        return info
+        return False, [], [], [], ("\n".join(err_lines) if err_lines else combined)
 
-    for line in res.stdout.splitlines():
-        if line.startswith("Inst "):
-            parts = line.split()
-            if len(parts) >= 3:
-                pkg_name = parts[1]
-                if pkg_name == info.package or (info.arch and pkg_name == f"{info.package}:{info.arch}"):
-                    continue
-                if parts[2].startswith("["):
-                    info.sim_upgrade.append(pkg_name)
-                else:
-                    info.sim_install.append(pkg_name)
-        elif line.startswith("Remv "):
-            parts = line.split()
-            if len(parts) >= 2:
-                info.sim_remove.append(parts[1])
-    info.sim_ok = True
+    sim_install, sim_upgrade, sim_remove = _parse_apt_sim_output(res.stdout, target_pkgs)
+    return True, sim_install, sim_upgrade, sim_remove, ""
+
+
+def simulate_apt(info: DebInfo) -> DebInfo:
+    mode_flag = "reinstall" if info.relation == "same" else ("downgrade" if info.relation == "downgrade" else "install")
+    ok, inst, upg, remv, err = _run_apt_sim([info.path], mode_flag, {(info.package, info.arch)})
+    info.sim_ok = ok
+    info.sim_install = inst
+    info.sim_upgrade = upg
+    info.sim_remove = remv
+    info.sim_error = err
     return info
+
+
+def simulate_apt_batch(items: list[DebInfo], mode_flag: str = "install") -> tuple[bool, list[str], list[str], list[str], str]:
+    if not items:
+        return True, [], [], [], ""
+    target_pkgs = {(item.package, item.arch) for item in items}
+    return _run_apt_sim([item.path for item in items], mode_flag, target_pkgs)
 
 
 class DebconfDialog(Adw.Dialog):
@@ -1084,16 +1224,28 @@ class DebconfDialog(Adw.Dialog):
 
 
 class DebInstallerWindow(Adw.ApplicationWindow):
-    def __init__(self, app: Adw.Application, initial_path: str | None = None) -> None:
+    def __init__(
+        self,
+        app: Adw.Application,
+        initial_path: str | None = None,
+        initial_paths: list[str] | None = None,
+    ) -> None:
         super().__init__(application=app, title="DebPilot")
         self.set_default_size(620, 720)
         self.set_size_request(460, 500)
 
         self.deb_info: DebInfo | None = None
+        self.batch_items: list[DebInfo] = []
+        self.batch_selected: set[str] = set()
+        self.batch_dir: str | None = None
+        self.batch_sim_result: tuple[bool, list[str], list[str], list[str], str] | None = None
+        self._batch_sim_timer_id = 0
+        self._batch_sim_seq = 0
         self.busy = False
         self.active_proc: subprocess.Popen[str] | None = None
         self.last_action = ""
         self.last_target = ""
+        self.last_targets: list[str] = []
         self.last_rc: int | None = None
         self.progress_stage = ""
         self.saw_install_dl = False
@@ -1119,8 +1271,11 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._setup_drag_and_drop()
         self._refresh_default_handler_prompt()
 
-        if initial_path:
-            self.load_deb(initial_path)
+        startup_paths = list(initial_paths or [])
+        if not startup_paths and initial_path:
+            startup_paths = [initial_path]
+        if startup_paths:
+            self.load_targets(startup_paths)
         else:
             self.stack.set_visible_child_name("empty")
 
@@ -1307,9 +1462,13 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         toolbar_view = Adw.ToolbarView()
 
         header = Adw.HeaderBar()
-        open_btn = Gtk.Button(icon_name="folder-open-symbolic", tooltip_text=_("Open another .deb file"))
-        open_btn.connect("clicked", self._on_open_clicked)
-        header.pack_start(open_btn)
+        self.open_btn = Gtk.Button(icon_name="document-open-symbolic", tooltip_text=_("Open .deb package files…"))
+        self.open_btn.connect("clicked", self._on_open_clicked)
+        header.pack_start(self.open_btn)
+
+        self.open_dir_btn = Gtk.Button(icon_name="folder-open-symbolic", tooltip_text=_("Open folder containing .deb packages…"))
+        self.open_dir_btn.connect("clicked", self._on_open_folder_clicked)
+        header.pack_start(self.open_dir_btn)
 
         self.menu_popover = self._build_menu_popover()
         self.menu_btn = Gtk.MenuButton(
@@ -1374,13 +1533,9 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         empty_page = Adw.StatusPage(
             icon_name=empty_icon,
             title="DebPilot",
-            description=esc(_("Choose or drop a .deb file here to install.")),
+            description=esc(_("Choose or drop .deb files or a package folder here to install.")),
         )
-        choose_btn = Gtk.Button(label=_("Choose .deb File…"), halign=Gtk.Align.CENTER)
-        choose_btn.add_css_class("pill")
-        choose_btn.add_css_class("suggested-action")
-        choose_btn.connect("clicked", self._on_open_clicked)
-        empty_page.set_child(choose_btn)
+        empty_page.set_child(self._build_open_actions_box(primary=True))
         self.stack.add_named(empty_page, "empty")
 
         # 2. Error page
@@ -1389,10 +1544,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             title=_("Unable to Read Package"),
             description="",
         )
-        retry_open_btn = Gtk.Button(label=_("Open Another File…"), halign=Gtk.Align.CENTER)
-        retry_open_btn.add_css_class("pill")
-        retry_open_btn.connect("clicked", self._on_open_clicked)
-        self.error_page.set_child(retry_open_btn)
+        self.error_page.set_child(self._build_open_actions_box(primary=False))
         self.stack.add_named(self.error_page, "error")
 
         # 3. Main package view
@@ -1523,6 +1675,31 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self.info_group.add(row)
         content.append(self.info_group)
 
+        # Batch package selection group
+        self.batch_group = Adw.PreferencesGroup(title=esc(_("Packages")))
+        self.batch_select_all_btn = Gtk.Button(label=_("Deselect All"), valign=Gtk.Align.CENTER)
+        self.batch_select_all_btn.add_css_class("flat")
+        self.batch_select_all_btn.connect("clicked", self._on_batch_toggle_all_clicked)
+        self.batch_group.set_header_suffix(self.batch_select_all_btn)
+
+        batch_card = Gtk.Box(overflow=Gtk.Overflow.HIDDEN)
+        batch_card.add_css_class("card")
+        batch_card.add_css_class("batch-scroll")
+        batch_scroll = Gtk.ScrolledWindow(
+            hscrollbar_policy=Gtk.PolicyType.NEVER,
+            vscrollbar_policy=Gtk.PolicyType.AUTOMATIC,
+            max_content_height=280,
+            propagate_natural_height=True,
+            hexpand=True,
+        )
+        self.batch_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        self.batch_list.add_css_class("batch-list")
+        batch_scroll.set_child(self.batch_list)
+        batch_card.append(batch_scroll)
+        self.batch_group.add(batch_card)
+        self.batch_group.set_visible(False)
+        content.append(self.batch_group)
+
         # Dependencies / Simulation group
         self.dep_group = Adw.PreferencesGroup(title=esc(_("APT Dependency Analysis")))
         self.dep_expander = Adw.ExpanderRow(
@@ -1630,42 +1807,93 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         row.set_subtitle_selectable(True)
         return row
 
+    def _build_open_actions_box(self, primary: bool) -> Gtk.Box:
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12, halign=Gtk.Align.CENTER)
+        files_btn = Gtk.Button(label=_("Choose .deb Files…"), halign=Gtk.Align.CENTER)
+        files_btn.add_css_class("pill")
+        if primary:
+            files_btn.add_css_class("suggested-action")
+        files_btn.connect("clicked", self._on_open_clicked)
+
+        dir_btn = Gtk.Button(label=_("Open Folder…"), halign=Gtk.Align.CENTER)
+        dir_btn.add_css_class("pill")
+        dir_btn.connect("clicked", self._on_open_folder_clicked)
+        box.append(files_btn)
+        box.append(dir_btn)
+        return box
+
     def _setup_drag_and_drop(self) -> None:
-        drop = Gtk.DropTarget.new(Gio.File, Gdk.DragAction.COPY)
+        drop = Gtk.DropTarget.new(GObject.TYPE_NONE, Gdk.DragAction.COPY)
+        drop.set_gtypes([Gdk.FileList, Gio.File])
         drop.connect("drop", self._on_drop_file)
         self.add_controller(drop)
 
-    def _on_drop_file(self, _target: Gtk.DropTarget, value: Gio.File, _x: float, _y: float) -> bool:
+    def _on_drop_file(self, _target: Gtk.DropTarget, value: GObject.Object, _x: float, _y: float) -> bool:
         if self.busy:
             self.toast_overlay.add_toast(Adw.Toast(title=_("An operation is in progress, please wait")))
             return False
-        path = value.get_path()
-        if path and path.endswith(".deb"):
-            self.load_deb(path)
-            return True
-        self.toast_overlay.add_toast(Adw.Toast(title=_("Please drop a .deb package file")))
-        return False
+        raw_paths: list[str] = []
+        if isinstance(value, Gdk.FileList):
+            raw_paths = [p for gf in value.get_files() if (p := gf.get_path())]
+        elif isinstance(value, Gio.File):
+            p = value.get_path()
+            if p:
+                raw_paths = [p]
+        if not raw_paths:
+            self.toast_overlay.add_toast(Adw.Toast(title=_("Please drop .deb package files or a package folder")))
+            return False
+        valid = [
+            p
+            for p in raw_paths
+            if os.path.isdir(p) or p.lower().endswith(".deb")
+        ]
+        if not valid:
+            self.toast_overlay.add_toast(Adw.Toast(title=_("Please drop .deb package files or a package folder")))
+            return False
+        self.load_targets(valid)
+        return True
 
     def _on_open_clicked(self, _btn: Gtk.Button) -> None:
         if self.busy:
             return
-        dialog = Gtk.FileDialog(title=_("Choose .deb Package"))
+        dialog = Gtk.FileDialog(title=_("Choose .deb Packages"))
         flt = Gtk.FileFilter()
         flt.set_name(_("Debian Packages (*.deb)"))
         flt.add_pattern("*.deb")
         filters = Gio.ListStore.new(Gtk.FileFilter)
         filters.append(flt)
         dialog.set_filters(filters)
-        dialog.open(self, None, self._on_file_chosen)
+        dialog.open_multiple(self, None, self._on_files_chosen)
 
-    def _on_file_chosen(self, dialog: Gtk.FileDialog, result: Gio.AsyncResult) -> None:
+    def _on_files_chosen(self, dialog: Gtk.FileDialog, result: Gio.AsyncResult) -> None:
         try:
-            gfile = dialog.open_finish(result)
+            model = dialog.open_multiple_finish(result)
+        except GLib.Error:
+            return
+        paths: list[str] = []
+        for idx in range(model.get_n_items()):
+            gf = model.get_item(idx)
+            if isinstance(gf, Gio.File):
+                path = gf.get_path()
+                if path:
+                    paths.append(path)
+        if paths:
+            self.load_targets(paths)
+
+    def _on_open_folder_clicked(self, _btn: Gtk.Button) -> None:
+        if self.busy:
+            return
+        dialog = Gtk.FileDialog(title=_("Choose Folder Containing .deb Packages"))
+        dialog.select_folder(self, None, self._on_folder_chosen)
+
+    def _on_folder_chosen(self, dialog: Gtk.FileDialog, result: Gio.AsyncResult) -> None:
+        try:
+            gfile = dialog.select_folder_finish(result)
         except GLib.Error:
             return
         path = gfile.get_path()
         if path:
-            self.load_deb(path)
+            self.load_targets([path])
 
     def _set_hero_icon(self, icon: ExtractedIcon | None) -> None:
         if icon and icon.data:
@@ -1702,7 +1930,16 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.hero_icon.remove_css_class("icon-dropshadow")
         self.hero_icon.set_tooltip_text(_("No standalone application icon found; showing default package icon"))
 
+    def _cancel_batch_sim_timer(self) -> None:
+        if self._batch_sim_timer_id:
+            GLib.source_remove(self._batch_sim_timer_id)
+            self._batch_sim_timer_id = 0
+
     def load_deb(self, path: str) -> None:
+        self.load_targets([path])
+
+    def load_targets(self, raw_paths: list[str]) -> None:
+        self._cancel_batch_sim_timer()
         self.banner.set_revealed(False)
         self.banner_action_kind = ""
         self._set_progress_state("hidden")
@@ -1711,35 +1948,304 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.log_expander.set_expanded(False)
 
         try:
-            info = inspect_deb(path)
+            paths, source_dir = collect_deb_paths(raw_paths)
         except ValueError as exc:
             self.deb_info = None
+            self.batch_items = []
+            self.batch_selected = set()
+            self.batch_dir = None
+            self.batch_sim_result = None
+            self.error_page.set_description(esc(str(exc)))
+            self.stack.set_visible_child_name("error")
+            return
+
+        if len(paths) == 1:
+            try:
+                info = inspect_deb(paths[0])
+            except ValueError as exc:
+                self.deb_info = None
+                self.batch_items = []
+                self.batch_selected = set()
+                self.batch_dir = None
+                self.batch_sim_result = None
+                self.error_page.set_description(esc(str(exc)))
+                self.stack.set_visible_child_name("error")
+                return
+
+            self._load_seq += 1
+            seq = self._load_seq
+            self.deb_info = info
+            self.batch_items = []
+            self.batch_selected = set()
+            self.batch_dir = None
+            self.batch_sim_result = None
+            self.info_group.set_visible(True)
+            self.batch_group.set_visible(False)
+            self._set_hero_icon(None)
+            self._render_info(info)
+            self.stack.set_visible_child_name("main")
+
+            self.dep_expander.set_title(esc(_("Analyzing dependencies…")))
+            self.dep_expander.set_subtitle(esc(_("Checking with apt-get --simulate")))
+            self.dep_expander.set_expanded(False)
+            self.dep_list_label.set_text(_("Analyzing…"))
+
+            def sim_worker() -> None:
+                updated = simulate_apt(info)
+                GLib.idle_add(self._on_simulate_done, seq, updated)
+
+            def icon_worker() -> None:
+                icon, unpacked_bytes = inspect_deb_payload(info.path, info.package)
+                GLib.idle_add(self._on_payload_scanned, seq, info.path, icon, unpacked_bytes)
+
+            threading.Thread(target=sim_worker, daemon=True).start()
+            threading.Thread(target=icon_worker, daemon=True).start()
+            return
+
+        try:
+            items = inspect_deb_batch(paths)
+        except ValueError as exc:
+            self.deb_info = None
+            self.batch_items = []
+            self.batch_selected = set()
+            self.batch_dir = None
+            self.batch_sim_result = None
             self.error_page.set_description(esc(str(exc)))
             self.stack.set_visible_child_name("error")
             return
 
         self._load_seq += 1
-        seq = self._load_seq
-        self.deb_info = info
-        self._set_hero_icon(None)
-        self._render_info(info)
+        self.deb_info = None
+        self.batch_items = items
+        self.batch_selected = {item.path for item in items}
+        self.batch_dir = source_dir
+        self.batch_sim_result = None
+        self.info_group.set_visible(False)
+        self.desc_group.set_visible(False)
+        self.batch_group.set_visible(True)
+        self._set_batch_hero_icon()
+        self._populate_batch_list()
+        self._render_batch_summary()
         self.stack.set_visible_child_name("main")
+        self._run_batch_simulate()
 
+    def _set_batch_hero_icon(self) -> None:
+        if self._has_theme_icon("application-vnd.debian.binary-package"):
+            self.hero_icon.set_from_icon_name("application-vnd.debian.binary-package")
+        elif self._has_theme_icon("package-x-generic"):
+            self.hero_icon.set_from_icon_name("package-x-generic")
+        else:
+            local_svg = _SELF_DIR.parent / "data" / "debpilot.svg"
+            if local_svg.is_file():
+                self.hero_icon.set_from_file(str(local_svg))
+            else:
+                self.hero_icon.set_from_icon_name("system-software-install")
+        self.hero_icon.set_pixel_size(56)
+        self.hero_icon.remove_css_class("icon-dropshadow")
+        self.hero_icon.set_tooltip_text(_("Batch package bundle"))
+
+    def _is_batch(self) -> bool:
+        return len(self.batch_items) > 1
+
+    def _selected_batch_items(self) -> list[DebInfo]:
+        return [item for item in self.batch_items if item.path in self.batch_selected]
+
+    @staticmethod
+    def _relation_badge(relation: str) -> tuple[str, str]:
+        badge_map = {
+            "new": (_("New Install"), "tag-accent"),
+            "upgrade": (_("Upgrade"), "tag-success"),
+            "same": (_("Same Version"), "tag-neutral"),
+            "downgrade": (_("Downgrade"), "tag-warning"),
+            "partial": (_("Needs Repair"), "tag-warning"),
+            "rc": (_("Residual Config"), "tag-warning"),
+        }
+        return badge_map.get(relation, (_("Unknown"), "tag-neutral"))
+
+    def _populate_batch_list(self) -> None:
+        while (child := self.batch_list.get_first_child()) is not None:
+            self.batch_list.remove(child)
+        self._batch_checks: dict[str, Gtk.CheckButton] = {}
+        self._updating_batch_checks = False
+
+        for item in self.batch_items:
+            if item.relation in ("upgrade", "downgrade") and item.installed_version:
+                ver_text = f"{item.installed_version} → {item.version}"
+            else:
+                ver_text = item.version
+            row = Adw.ActionRow(
+                title=esc(item.package),
+                subtitle=esc(f"{ver_text}  ·  {item.file_size}  ({item.arch})"),
+            )
+            row.set_tooltip_text(item.path)
+
+            check = Gtk.CheckButton(active=(item.path in self.batch_selected), valign=Gtk.Align.CENTER)
+            check.connect("toggled", self._on_batch_check_toggled, item.path)
+            self._batch_checks[item.path] = check
+            row.add_prefix(check)
+            row.set_activatable_widget(check)
+
+            badge_text, css_cls = self._relation_badge(item.relation)
+            tag = Gtk.Label(label=badge_text, valign=Gtk.Align.CENTER)
+            tag.add_css_class("status-tag")
+            tag.add_css_class(css_cls)
+            tag.set_single_line_mode(True)
+            row.add_suffix(tag)
+            self.batch_list.append(row)
+
+    def _on_batch_check_toggled(self, btn: Gtk.CheckButton, path: str) -> None:
+        if getattr(self, "_updating_batch_checks", False):
+            return
+        if btn.get_active():
+            self.batch_selected.add(path)
+        else:
+            self.batch_selected.discard(path)
+        self._render_batch_summary()
+        self._schedule_batch_simulate()
+
+    def _on_batch_toggle_all_clicked(self, _btn: Gtk.Button) -> None:
+        if self.busy or not self.batch_items:
+            return
+        select_all = len(self.batch_selected) < len(self.batch_items)
+        self._updating_batch_checks = True
+        try:
+            self.batch_selected = {item.path for item in self.batch_items} if select_all else set()
+            for check in self._batch_checks.values():
+                check.set_active(select_all)
+        finally:
+            self._updating_batch_checks = False
+        self._render_batch_summary()
+        self._schedule_batch_simulate()
+
+    def _schedule_batch_simulate(self) -> None:
+        self._cancel_batch_sim_timer()
+        self._batch_sim_timer_id = GLib.timeout_add(180, self._on_batch_sim_timer)
+
+    def _on_batch_sim_timer(self) -> bool:
+        self._batch_sim_timer_id = 0
+        self._run_batch_simulate()
+        return False
+
+    def _run_batch_simulate(self) -> None:
+        if not self._is_batch():
+            return
+        selected = self._selected_batch_items()
+        self._batch_sim_seq += 1
+        load_seq = self._load_seq
+        sim_seq = self._batch_sim_seq
+        if not selected:
+            self.batch_sim_result = (True, [], [], [], "")
+            self.dep_expander.set_title(esc(_("No packages selected")))
+            self.dep_expander.set_subtitle(esc(_("Select one or more packages above")))
+            self.dep_list_label.set_text("")
+            return
+
+        mode_flag = self._desired_install_action()
         self.dep_expander.set_title(esc(_("Analyzing dependencies…")))
         self.dep_expander.set_subtitle(esc(_("Checking with apt-get --simulate")))
         self.dep_expander.set_expanded(False)
         self.dep_list_label.set_text(_("Analyzing…"))
 
-        def sim_worker() -> None:
-            updated = simulate_apt(info)
-            GLib.idle_add(self._on_simulate_done, seq, updated)
+        def worker() -> None:
+            res = simulate_apt_batch(selected, mode_flag)
+            GLib.idle_add(self._on_batch_simulate_done, load_seq, sim_seq, res)
 
-        def icon_worker() -> None:
-            icon, unpacked_bytes = inspect_deb_payload(info.path, info.package)
-            GLib.idle_add(self._on_payload_scanned, seq, info.path, icon, unpacked_bytes)
+        threading.Thread(target=worker, daemon=True).start()
 
-        threading.Thread(target=sim_worker, daemon=True).start()
-        threading.Thread(target=icon_worker, daemon=True).start()
+    def _on_batch_simulate_done(
+        self, load_seq: int, sim_seq: int, result: tuple[bool, list[str], list[str], list[str], str]
+    ) -> bool:
+        if load_seq != self._load_seq or sim_seq != self._batch_sim_seq or not self._is_batch():
+            return False
+        self.batch_sim_result = result
+        sim_ok, sim_install, sim_upgrade, sim_remove, sim_error = result
+        selected = self._selected_batch_items()
+        declared_text = _("{count} packages selected").format(count=len(selected))
+        self._render_simulation_result(sim_ok, sim_install, sim_upgrade, sim_remove, sim_error, declared_text)
+        return False
+
+    def _format_batch_title(self) -> str:
+        if self.batch_dir:
+            base = os.path.basename(self.batch_dir)
+            parent = os.path.basename(os.path.dirname(self.batch_dir))
+            if base.lower() in ("deb", "debs") and parent:
+                return f"{parent}/{base}"
+            if base:
+                return base
+        return _("{count} Selected Packages").format(count=len(self.batch_items))
+
+    def _render_batch_summary(self) -> None:
+        total = len(self.batch_items)
+        selected = self._selected_batch_items()
+        sel_count = len(selected)
+
+        self.pkg_title.set_text(self._format_batch_title())
+
+        file_bytes = sum(item.file_size_bytes for item in selected)
+        known_inst = sum(item.installed_size_bytes for item in selected if item.installed_size_bytes is not None)
+        has_unknown_inst = any(item.installed_size_bytes is None for item in selected)
+        if sel_count == 0:
+            summary = _("No packages selected ({total} available)").format(total=total)
+        else:
+            count_text = (
+                _("{total} packages").format(total=total)
+                if sel_count == total
+                else _("{selected} / {total} selected").format(selected=sel_count, total=total)
+            )
+            new_cnt = sum(1 for i in selected if i.relation in ("new", "rc"))
+            upg_cnt = sum(1 for i in selected if i.relation == "upgrade")
+            same_cnt = sum(1 for i in selected if i.relation == "same")
+            down_cnt = sum(1 for i in selected if i.relation == "downgrade")
+            state_parts = []
+            if new_cnt:
+                state_parts.append(_("{count} new").format(count=new_cnt))
+            if upg_cnt:
+                state_parts.append(_("{count} upgrade").format(count=upg_cnt))
+            if same_cnt:
+                state_parts.append(_("{count} installed").format(count=same_cnt))
+            if down_cnt:
+                state_parts.append(_("{count} downgrade").format(count=down_cnt))
+            size_text = format_bytes(file_bytes)
+            if known_inst > 0:
+                inst_str = f"{format_bytes(known_inst)}+" if has_unknown_inst else format_bytes(known_inst)
+                size_part = _("{pkg_size} · Installed {inst_size}").format(pkg_size=size_text, inst_size=inst_str)
+            else:
+                size_part = size_text
+            summary = " · ".join([count_text, *state_parts, size_part])
+        self.pkg_summary.set_text(summary)
+
+        self.batch_group.set_title(esc(_("Packages ({selected}/{total})").format(selected=sel_count, total=total)))
+        self.batch_select_all_btn.set_label(
+            _("Deselect All") if sel_count == total and total > 0 else _("Select All")
+        )
+
+        if sel_count == 0:
+            self.primary_btn.set_label(_("Install Packages"))
+            self.primary_btn.set_sensitive(False)
+            self.remove_btn.set_visible(False)
+            return
+
+        action = self._desired_install_action()
+        if action == "reinstall":
+            self.primary_btn.set_label(_("Reinstall ({count})").format(count=sel_count))
+        elif action == "downgrade":
+            self.primary_btn.set_label(_("Install / Downgrade ({count})").format(count=sel_count))
+        elif all(i.relation == "upgrade" for i in selected):
+            self.primary_btn.set_label(_("Upgrade ({count})").format(count=sel_count))
+        else:
+            self.primary_btn.set_label(_("Install ({count})").format(count=sel_count))
+        self.primary_btn.set_sensitive(not self.busy)
+
+        can_remove = all(i.relation in ("upgrade", "same", "downgrade", "partial", "rc") for i in selected)
+        if can_remove:
+            all_rc = all(i.relation == "rc" for i in selected)
+            self.remove_btn.set_label(
+                _("Purge ({count})").format(count=sel_count)
+                if all_rc
+                else _("Uninstall ({count})").format(count=sel_count)
+            )
+        self.remove_btn.set_visible(can_remove)
+        self.remove_btn.set_sensitive(can_remove and not self.busy)
 
     @staticmethod
     def _format_installed_size(info: DebInfo) -> str:
@@ -1779,15 +2285,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.pkg_title.set_text(info.package)
         self.pkg_summary.set_text(info.summary)
 
-        badge_map = {
-            "new": (_("New Install"), "tag-accent"),
-            "upgrade": (_("Upgrade"), "tag-success"),
-            "same": (_("Same Version"), "tag-neutral"),
-            "downgrade": (_("Downgrade"), "tag-warning"),
-            "partial": (_("Needs Repair"), "tag-warning"),
-            "rc": (_("Residual Config"), "tag-warning"),
-        }
-        badge_text, css_cls = badge_map.get(info.relation, (_("Unknown"), "tag-neutral"))
+        badge_text, css_cls = self._relation_badge(info.relation)
         for cls in ("tag-accent", "tag-success", "tag-warning", "tag-neutral"):
             self.status_badge.remove_css_class(cls)
         self.status_badge.add_css_class(css_cls)
@@ -1841,11 +2339,30 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         if seq != self._load_seq or self.deb_info is None or self.deb_info.path != info.path:
             return False
 
-        if not info.sim_ok:
+        self._render_simulation_result(
+            info.sim_ok,
+            info.sim_install,
+            info.sim_upgrade,
+            info.sim_remove,
+            info.sim_error,
+            _("Declared dependencies: {deps}").format(deps=info.depends or _("None")),
+        )
+        return False
+
+    def _render_simulation_result(
+        self,
+        sim_ok: bool,
+        sim_install: list[str],
+        sim_upgrade: list[str],
+        sim_remove: list[str],
+        sim_error: str,
+        satisfied_detail: str,
+    ) -> None:
+        if not sim_ok:
             self.dep_expander.set_title(esc(_("Dependency simulation failed")))
             self.dep_expander.set_subtitle(esc(_("Expand for details, or try refreshing apt sources")))
-            self.dep_list_label.set_text(info.sim_error or _("Unknown simulation error"))
-            lower = (info.sim_error or "").lower()
+            self.dep_list_label.set_text(sim_error or _("Unknown simulation error"))
+            lower = (sim_error or "").lower()
             if "dpkg --configure -a" in lower or "dpkg was interrupted" in lower:
                 self._show_banner(
                     _("Previous dpkg run was interrupted and must be repaired first"),
@@ -1858,31 +2375,28 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                     _("Update & Install"),
                     "update-retry",
                 )
-            return False
+            return
 
         parts = []
         detail_lines = []
-        if info.sim_install:
-            parts.append(_("{count} new dependencies").format(count=len(info.sim_install)))
-            detail_lines.append(_("Packages to be installed:\n  ") + ", ".join(info.sim_install))
-        if info.sim_upgrade:
-            parts.append(_("{count} packages to upgrade").format(count=len(info.sim_upgrade)))
-            detail_lines.append(_("Packages to be upgraded:\n  ") + ", ".join(info.sim_upgrade))
-        if info.sim_remove:
-            parts.append(_("{count} conflicting packages to remove").format(count=len(info.sim_remove)))
-            detail_lines.append(_("⚠ Conflicting packages to be removed:\n  ") + ", ".join(info.sim_remove))
+        if sim_install:
+            parts.append(_("{count} new dependencies").format(count=len(sim_install)))
+            detail_lines.append(_("Packages to be installed:\n  ") + ", ".join(sim_install))
+        if sim_upgrade:
+            parts.append(_("{count} packages to upgrade").format(count=len(sim_upgrade)))
+            detail_lines.append(_("Packages to be upgraded:\n  ") + ", ".join(sim_upgrade))
+        if sim_remove:
+            parts.append(_("{count} conflicting packages to remove").format(count=len(sim_remove)))
+            detail_lines.append(_("⚠ Conflicting packages to be removed:\n  ") + ", ".join(sim_remove))
 
         if not parts:
             self.dep_expander.set_title(esc(_("All dependencies satisfied")))
             self.dep_expander.set_subtitle(esc(_("No additional packages required")))
-            self.dep_list_label.set_text(
-                _("Declared dependencies: {deps}").format(deps=info.depends or _("None"))
-            )
+            self.dep_list_label.set_text(satisfied_text if (satisfied_text := satisfied_detail) else "")
         else:
             self.dep_expander.set_title(esc(", ".join(parts)))
             self.dep_expander.set_subtitle(esc(_("Click to expand dependency list")))
             self.dep_list_label.set_text("\n\n".join(detail_lines))
-        return False
 
     def _setup_actions(self) -> None:
         self.set_default_action = Gio.SimpleAction.new("set-default-handler", None)
@@ -1952,13 +2466,40 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         progress_frac = self.progress_fraction
         saved_rc = self.last_rc
         saved_info = self.deb_info
+        saved_batch = list(self.batch_items)
+        saved_batch_selected = set(self.batch_selected)
+        saved_batch_dir = self.batch_dir
+        saved_batch_sim = self.batch_sim_result
         saved_seq = self._load_seq
 
         self._build_ui()
         self._refresh_default_handler_prompt()
 
-        if visible_page == "main" and saved_info is not None:
+        if visible_page == "main" and len(saved_batch) > 1:
+            self.deb_info = None
+            self.batch_items = saved_batch
+            self.batch_selected = saved_batch_selected
+            self.batch_dir = saved_batch_dir
+            self.batch_sim_result = saved_batch_sim
+            self.info_group.set_visible(False)
+            self.desc_group.set_visible(False)
+            self.batch_group.set_visible(True)
+            self._set_batch_hero_icon()
+            self._populate_batch_list()
+            self._render_batch_summary()
+            if saved_batch_sim is not None:
+                sim_ok, si, su, sr, se = saved_batch_sim
+                sel_cnt = len(self._selected_batch_items())
+                self._render_simulation_result(
+                    sim_ok, si, su, sr, se, _("{count} packages selected").format(count=sel_cnt)
+                )
+            self.dep_expander.set_expanded(dep_expanded)
+            self.stack.set_visible_child_name("main")
+        elif visible_page == "main" and saved_info is not None:
             self.deb_info = saved_info
+            self.batch_items = []
+            self.info_group.set_visible(True)
+            self.batch_group.set_visible(False)
             self._set_hero_icon(saved_info.extracted_icon)
             self._render_info(saved_info)
             if saved_info.sim_ok or saved_info.sim_error:
@@ -2090,6 +2631,13 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.banner.set_revealed(True)
 
     def _desired_install_action(self) -> str:
+        if self._is_batch():
+            selected = self._selected_batch_items()
+            if selected and all(i.relation == "same" for i in selected):
+                return "reinstall"
+            if any(i.relation == "downgrade" for i in selected):
+                return "downgrade"
+            return "install"
         assert self.deb_info is not None
         if self.deb_info.relation == "same":
             return "reinstall"
@@ -2098,7 +2646,12 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         return "install"
 
     def _on_primary_clicked(self, _btn: Gtk.Button) -> None:
-        if not self.deb_info or self.busy:
+        if self.busy:
+            return
+        if self._is_batch():
+            if not self._selected_batch_items():
+                return
+        elif not self.deb_info:
             return
         action = self._desired_install_action()
         if self.auto_update_before_install and not action.startswith("update-"):
@@ -2106,24 +2659,40 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._confirm_and_run_install(action)
 
     def _confirm_and_run_install(self, action: str) -> None:
-        assert self.deb_info is not None
         warnings: list[str] = []
-        if self.deb_info.relation == "downgrade":
-            warnings.append(
-                _("{pkg} {installed} is currently installed. Continuing will downgrade it to {version}.").format(
-                    pkg=self.deb_info.package,
-                    installed=self.deb_info.installed_version,
-                    version=self.deb_info.version,
+        if self._is_batch():
+            selected = self._selected_batch_items()
+            if not selected:
+                return
+            downgrades = [i for i in selected if i.relation == "downgrade"]
+            if downgrades:
+                names = ", ".join(f"{i.package} ({i.installed_version} → {i.version})" for i in downgrades[:5])
+                if len(downgrades) > 5:
+                    names += _(", and {more} more").format(more=len(downgrades) - 5)
+                warnings.append(_("Continuing will downgrade: {pkgs}.").format(pkgs=names))
+            sim_remove = self.batch_sim_result[3] if self.batch_sim_result else []
+            targets_arg: str | list[str] = [i.path for i in selected]
+        else:
+            assert self.deb_info is not None
+            if self.deb_info.relation == "downgrade":
+                warnings.append(
+                    _("{pkg} {installed} is currently installed. Continuing will downgrade it to {version}.").format(
+                        pkg=self.deb_info.package,
+                        installed=self.deb_info.installed_version,
+                        version=self.deb_info.version,
+                    )
                 )
-            )
-        if self.deb_info.sim_remove:
+            sim_remove = self.deb_info.sim_remove
+            targets_arg = self.deb_info.path
+
+        if sim_remove:
             warnings.append(
                 _("Due to dependency conflicts, the following packages will be removed:\n• ")
-                + "\n• ".join(self.deb_info.sim_remove)
+                + "\n• ".join(sim_remove)
             )
 
         if not warnings:
-            self._start_privileged_action(action, self.deb_info.path)
+            self._start_privileged_action(action, targets_arg)
             return
 
         dialog = Adw.AlertDialog(
@@ -2139,7 +2708,13 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         dialog.present(self)
 
     def _on_install_warning_response(self, response: str, action: str) -> None:
-        if response == "proceed" and self.deb_info and not self.busy:
+        if response != "proceed" or self.busy:
+            return
+        if self._is_batch():
+            selected = self._selected_batch_items()
+            if selected:
+                self._start_privileged_action(action, [i.path for i in selected])
+        elif self.deb_info:
             self._start_privileged_action(action, self.deb_info.path)
 
     def _on_banner_clicked(self, _banner: Adw.Banner) -> None:
@@ -2148,16 +2723,29 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         kind = self.banner_action_kind
         if kind == "repair-dpkg":
             self._start_privileged_action("repair-dpkg", "-")
-        elif kind == "retry-last" and self.last_action and self.last_target:
-            self._start_privileged_action(self.last_action, self.last_target)
-        elif kind == "update-retry" and self.deb_info:
+        elif kind == "retry-last" and self.last_action and self.last_targets:
+            retry_arg: str | list[str] = self.last_targets[0] if len(self.last_targets) == 1 else self.last_targets
+            self._start_privileged_action(self.last_action, retry_arg)
+        elif kind == "update-retry" and (self.deb_info or self._is_batch()):
             base = self._desired_install_action()
             self._confirm_and_run_install(f"update-{base}")
 
-    def _build_remove_dialog(self, info: DebInfo) -> tuple[Adw.AlertDialog, Adw.SwitchRow | None]:
-        if info.relation == "rc":
+    def _build_remove_dialog(
+        self,
+        info: DebInfo | None = None,
+        batch_items: list[DebInfo] | None = None,
+    ) -> tuple[Adw.AlertDialog, Adw.SwitchRow | None]:
+        items = batch_items if batch_items is not None else ([info] if info is not None else [])
+        is_multi = len(items) > 1
+        all_rc = bool(items) and all(i.relation == "rc" for i in items)
+        if all_rc:
+            heading = (
+                _("Purge residual config for {count} packages?").format(count=len(items))
+                if is_multi
+                else _("Purge residual config for {pkg}?").format(pkg=items[0].package)
+            )
             dialog = Adw.AlertDialog(
-                heading=_("Purge residual config for {pkg}?").format(pkg=info.package),
+                heading=heading,
                 body=_("This package is removed but still has configuration files. apt-get purge will remove them completely."),
             )
             dialog.add_response("cancel", _("Cancel"))
@@ -2168,8 +2756,13 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             dialog.connect("response", lambda _d, r: self._on_remove_confirmed(r, True))
             return dialog, None
 
+        heading = (
+            _("Uninstall {count} packages?").format(count=len(items))
+            if is_multi
+            else _("Uninstall {pkg}?").format(pkg=items[0].package)
+        )
         dialog = Adw.AlertDialog(
-            heading=_("Uninstall {pkg}?").format(pkg=info.package),
+            heading=heading,
             body=_("By default, apt-get remove uninstalls the package while keeping configuration files. Enable Purge below to delete configuration files as well."),
         )
         purge_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
@@ -2195,14 +2788,28 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         return dialog, purge_row
 
     def _on_remove_clicked(self, _btn: Gtk.Button) -> None:
-        if not self.deb_info or self.busy:
+        if self.busy:
             return
-        dialog, _unused = self._build_remove_dialog(self.deb_info)
-        dialog.present(self)
+        if self._is_batch():
+            selected = self._selected_batch_items()
+            if not selected:
+                return
+            dialog, _unused = self._build_remove_dialog(batch_items=selected)
+            dialog.present(self)
+        elif self.deb_info:
+            dialog, _unused = self._build_remove_dialog(self.deb_info)
+            dialog.present(self)
 
     def _on_remove_confirmed(self, response: str, purge: bool) -> None:
-        if response in ("confirm", "purge") and self.deb_info and not self.busy:
-            self._start_privileged_action("purge" if purge else "remove", self.deb_info.package)
+        if response not in ("confirm", "purge") or self.busy:
+            return
+        action = "purge" if purge else "remove"
+        if self._is_batch():
+            selected = self._selected_batch_items()
+            if selected:
+                self._start_privileged_action(action, [i.package for i in selected])
+        elif self.deb_info:
+            self._start_privileged_action(action, self.deb_info.package)
 
     def _cancel_finish_animation(self) -> None:
         self._finish_action_seq += 1
@@ -2272,13 +2879,28 @@ class DebInstallerWindow(Adw.ApplicationWindow):
 
     def _set_busy(self, busy: bool) -> None:
         self.busy = busy
-        self.primary_btn.set_sensitive(not busy)
-        can_remove = (
-            (not busy)
-            and self.deb_info is not None
-            and self.deb_info.relation in ("upgrade", "same", "downgrade", "partial", "rc")
-        )
-        self.remove_btn.set_sensitive(can_remove)
+        if self._is_batch():
+            has_sel = bool(self._selected_batch_items())
+            self.primary_btn.set_sensitive((not busy) and has_sel)
+            selected = self._selected_batch_items()
+            can_remove = (
+                (not busy)
+                and bool(selected)
+                and all(i.relation in ("upgrade", "same", "downgrade", "partial", "rc") for i in selected)
+            )
+            self.remove_btn.set_sensitive(can_remove)
+        else:
+            self.primary_btn.set_sensitive(not busy)
+            can_remove = (
+                (not busy)
+                and self.deb_info is not None
+                and self.deb_info.relation in ("upgrade", "same", "downgrade", "partial", "rc")
+            )
+            self.remove_btn.set_sensitive(can_remove)
+        self.batch_list.set_sensitive(not busy)
+        self.batch_select_all_btn.set_sensitive(not busy)
+        self.open_btn.set_sensitive(not busy)
+        self.open_dir_btn.set_sensitive(not busy)
         self.language_dropdown.set_sensitive(not busy)
         self.pty_bar.set_visible(busy)
         if busy:
@@ -2308,9 +2930,11 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.pty_entry.set_text("")
         self._send_tty_input(text + "\n")
 
-    def _start_privileged_action(self, action: str, target: str) -> None:
+    def _start_privileged_action(self, action: str, targets: str | list[str]) -> None:
+        target_list = [targets] if isinstance(targets, str) else list(targets)
         self.last_action = action
-        self.last_target = target
+        self.last_targets = target_list
+        self.last_target = target_list[0] if target_list else ""
         self.last_rc = None
         self.progress_stage = ""
         self.saw_install_dl = False
@@ -2319,7 +2943,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         cmd = ["pkexec", ROOT_HELPER]
         if self.app_language != "system":
             cmd.append(f"--lang={self.app_language}")
-        cmd.extend([action, target])
+        cmd.append(action)
+        cmd.extend(target_list)
 
         def worker() -> None:
             try:
@@ -2590,27 +3215,38 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 )
             self.toast_overlay.add_toast(Adw.Toast(title=_("Operation failed (exit code: {code})").format(code=rc)))
 
-        if self.deb_info and rc not in (126, 127):
-            seq = self._load_seq
-            prev_icon = self.deb_info.extracted_icon
-            prev_size_bytes = self.deb_info.installed_size_bytes
-            prev_size_est = self.deb_info.installed_size_estimated
-            try:
-                refreshed = inspect_deb(self.deb_info.path)
-                refreshed.extracted_icon = prev_icon
-                if refreshed.installed_size_bytes is None and prev_size_bytes is not None:
-                    refreshed.installed_size_bytes = prev_size_bytes
-                    refreshed.installed_size_estimated = prev_size_est
-                    refreshed.installed_size_known = True
-                    refreshed.installed_size = self._format_installed_size(refreshed)
-                self.deb_info = refreshed
-                self._render_info(refreshed)
-                threading.Thread(
-                    target=lambda s=seq, r=refreshed: GLib.idle_add(self._on_simulate_done, s, r),
-                    daemon=True,
-                ).start()
-            except ValueError:
-                pass
+        if rc not in (126, 127):
+            if self._is_batch():
+                try:
+                    prev_selected = set(self.batch_selected)
+                    self.batch_items = inspect_deb_batch([item.path for item in self.batch_items])
+                    self.batch_selected = {i.path for i in self.batch_items if i.path in prev_selected}
+                    self._populate_batch_list()
+                    self._render_batch_summary()
+                    self._run_batch_simulate()
+                except ValueError:
+                    pass
+            elif self.deb_info:
+                seq = self._load_seq
+                prev_icon = self.deb_info.extracted_icon
+                prev_size_bytes = self.deb_info.installed_size_bytes
+                prev_size_est = self.deb_info.installed_size_estimated
+                try:
+                    refreshed = inspect_deb(self.deb_info.path)
+                    refreshed.extracted_icon = prev_icon
+                    if refreshed.installed_size_bytes is None and prev_size_bytes is not None:
+                        refreshed.installed_size_bytes = prev_size_bytes
+                        refreshed.installed_size_estimated = prev_size_est
+                        refreshed.installed_size_known = True
+                        refreshed.installed_size = self._format_installed_size(refreshed)
+                    self.deb_info = refreshed
+                    self._render_info(refreshed)
+                    threading.Thread(
+                        target=lambda s=seq, r=refreshed: GLib.idle_add(self._on_simulate_done, s, r),
+                        daemon=True,
+                    ).start()
+                except ValueError:
+                    pass
         if rc == 0:
             self._start_completion_sweep()
         return False
@@ -2622,6 +3258,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             )
             return True
         self._cancel_finish_animation()
+        self._cancel_batch_sim_timer()
         return False
 
 
@@ -2646,12 +3283,12 @@ class DebInstallerApp(Adw.Application):
         win.present()
 
     def do_open(self, files: list[Gio.File], _n_files: int, _hint: str) -> None:
-        path = files[0].get_path() if files else None
+        paths = [p for f in files if (p := f.get_path())]
         win = self.props.active_window
         if win is None:
-            win = DebInstallerWindow(self, initial_path=path)
-        elif path and not win.busy:
-            win.load_deb(path)
+            win = DebInstallerWindow(self, initial_paths=paths)
+        elif paths and not win.busy:
+            win.load_targets(paths)
         win.present()
 
 

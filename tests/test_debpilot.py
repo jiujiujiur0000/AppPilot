@@ -364,29 +364,120 @@ print "PERL_OK:$cap:$go_ret:$gval\n";
             deb_none = build_test_deb(tmpdir, package="libnothing")
             self.assertIsNone(gui.extract_deb_icon(str(deb_none), "libnothing"))
 
+    def test_collect_deb_paths_and_batch_inspection(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            debs_dir = root / "bundle" / "DEBS"
+            deb_a = build_test_deb(debs_dir, package="app-a", version="2.0.0")
+            deb_b = build_test_deb(debs_dir, package="app-b", version="1.0.0")
+
+            # Direct DEBS folder and parent wrapper folder both resolve cleanly
+            paths1, src1 = gui.collect_deb_paths([str(debs_dir)])
+            self.assertEqual(paths1, sorted([str(deb_a.resolve()), str(deb_b.resolve())]))
+            self.assertEqual(src1, str(debs_dir.resolve()))
+
+            paths2, src2 = gui.collect_deb_paths([str(root / "bundle")])
+            self.assertEqual(paths2, paths1)
+            self.assertEqual(src2, str(debs_dir.resolve()))
+
+            empty_dir = root / "empty"
+            empty_dir.mkdir()
+            with self.assertRaises(ValueError):
+                gui.collect_deb_paths([str(empty_dir)])
+
+            orig_run = gui.subprocess.run
+
+            def fake_run(cmd, *args, **kwargs):
+                if cmd and cmd[0] == "dpkg-query":
+                    return subprocess.CompletedProcess(
+                        cmd,
+                        1,
+                        stdout="app-a\tii \t1.5.0\n",
+                        stderr="dpkg-query: no packages found matching app-b\n",
+                    )
+                if cmd and cmd[:2] == ["apt-get", "--simulate"]:
+                    stdout = (
+                        "Inst app-a [1.5.0] (2.0.0 local-deb [all])\n"
+                        "Inst app-b (1.0.0 local-deb [all])\n"
+                        "Inst extra-lib (3.0 ubuntu [all])\n"
+                    )
+                    return subprocess.CompletedProcess(cmd, 0, stdout=stdout, stderr="")
+                return orig_run(cmd, *args, **kwargs)
+
+            with mock.patch.object(gui.subprocess, "run", side_effect=fake_run):
+                items = gui.inspect_deb_batch(paths1)
+                self.assertEqual([i.package for i in items], ["app-a", "app-b"])
+                self.assertEqual(items[0].relation, "upgrade")
+                self.assertEqual(items[0].installed_version, "1.5.0")
+                self.assertEqual(items[1].relation, "new")
+                ok, inst, upg, remv, err = gui.simulate_apt_batch(items)
+                self.assertTrue(ok)
+                self.assertEqual(inst, ["extra-lib"])
+                self.assertEqual(upg, [])
+                self.assertEqual(remv, [])
+                self.assertEqual(err, "")
+
+            # Test debpilot-cli simulation over folder
+            res_cli = subprocess.run(
+                [str(REPO_ROOT / "bin" / "debpilot-cli"), "--simulate", "--no-pause", str(root / "bundle")],
+                capture_output=True,
+                text=True,
+                env={**os.environ, "LC_ALL": "C.UTF-8"},
+            )
+            self.assertEqual(res_cli.returncode, 0)
+            self.assertIn("Packages: 2", res_cli.stdout)
+
     def test_root_helper_purge_dispatch_and_validation(self) -> None:
         captured_emit: list[dict] = []
-        with mock.patch.object(helper, "emit", side_effect=captured_emit.append):
-            with mock.patch.object(sys, "argv", ["debpilot-root-helper", "purge", "bad pkg!"]):
-                rc_bad = helper.main()
-            self.assertEqual(rc_bad, 2)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            deb1 = build_test_deb(tmpdir, package="pkg-one")
+            deb2 = build_test_deb(tmpdir, package="pkg-two")
+            with mock.patch.object(helper, "emit", side_effect=captured_emit.append):
+                with mock.patch.object(sys, "argv", ["debpilot-root-helper", "purge", "bad pkg!"]):
+                    rc_bad = helper.main()
+                self.assertEqual(rc_bad, 2)
 
-            with mock.patch.object(helper, "run_cmd", return_value=(0, "")) as mock_run:
-                with mock.patch.object(sys, "argv", ["debpilot-root-helper", "purge", "demo-pkg"]):
-                    rc_ok = helper.main()
-            self.assertEqual(rc_ok, 0)
-            self.assertEqual(mock_run.call_args[0][0], ["apt-get", "purge", "-y", "demo-pkg"])
+                with mock.patch.object(helper, "run_cmd", return_value=(0, "")) as mock_run:
+                    with mock.patch.object(sys, "argv", ["debpilot-root-helper", "purge", "demo-pkg"]):
+                        rc_ok = helper.main()
+                self.assertEqual(rc_ok, 0)
+                self.assertEqual(mock_run.call_args[0][0], ["apt-get", "purge", "-y", "demo-pkg"])
 
-            try:
-                captured_emit.clear()
-                with mock.patch.object(helper, "run_cmd", return_value=(0, "")):
-                    with mock.patch.object(sys, "argv", ["debpilot-root-helper", "--lang=ja", "purge", "demo-pkg"]):
-                        rc_ja = helper.main()
-                self.assertEqual(rc_ja, 0)
-                phases = [m["text"] for m in captured_emit if m.get("type") == "phase"]
-                self.assertTrue(any("完全削除" in p for p in phases), phases)
-            finally:
-                helper.set_language()
+                # Multi-deb install and multi-pkg remove
+                with mock.patch.object(helper, "run_cmd", return_value=(0, "")) as mock_run_multi:
+                    with mock.patch.object(
+                        sys, "argv", ["debpilot-root-helper", "install", str(deb1), str(deb2)]
+                    ):
+                        rc_multi = helper.main()
+                self.assertEqual(rc_multi, 0)
+                self.assertEqual(mock_run_multi.call_args[0][0], ["apt-get", "install", "-y", str(deb1), str(deb2)])
+
+                with mock.patch.object(helper, "run_cmd", return_value=(0, "")) as mock_run_bad_multi:
+                    with mock.patch.object(
+                        sys, "argv", ["debpilot-root-helper", "install", str(deb1), "/nonexistent/two.deb"]
+                    ):
+                        rc_bad_multi = helper.main()
+                self.assertEqual(rc_bad_multi, 2)
+                mock_run_bad_multi.assert_not_called()
+
+                with mock.patch.object(helper, "run_cmd", return_value=(0, "")) as mock_run_rm:
+                    with mock.patch.object(
+                        sys, "argv", ["debpilot-root-helper", "remove", "pkg-one", "pkg-two"]
+                    ):
+                        rc_rm = helper.main()
+                self.assertEqual(rc_rm, 0)
+                self.assertEqual(mock_run_rm.call_args[0][0], ["apt-get", "remove", "-y", "pkg-one", "pkg-two"])
+
+                try:
+                    captured_emit.clear()
+                    with mock.patch.object(helper, "run_cmd", return_value=(0, "")):
+                        with mock.patch.object(sys, "argv", ["debpilot-root-helper", "--lang=ja", "purge", "demo-pkg"]):
+                            rc_ja = helper.main()
+                    self.assertEqual(rc_ja, 0)
+                    phases = [m["text"] for m in captured_emit if m.get("type") == "phase"]
+                    self.assertTrue(any("完全削除" in p for p in phases), phases)
+                finally:
+                    helper.set_language()
 
     def test_postinst_and_postrm_mimeapps_lifecycle(self) -> None:
         postinst_src = (REPO_ROOT / "debian" / "debpilot.postinst").read_text(encoding="utf-8")
@@ -970,6 +1061,54 @@ class TestDebPilotGUI(unittest.TestCase):
                         self.assertTrue(win.progress_box.has_css_class("status-error"))
                         self.assertFalse(win.progress_bar.get_visible())
                         self.assertIn("Failed", win.progress_label.get_text())
+
+                        # Batch loading from DEBS folder + checkbox toggling + batch install dispatch
+                        with tempfile.TemporaryDirectory() as batch_tmp:
+                            debs_folder = Path(batch_tmp) / "OfficeSuite" / "DEBS"
+                            d1 = build_test_deb(debs_folder, package="suite-core", version="1.0.0")
+                            d2 = build_test_deb(debs_folder, package="suite-writer", version="1.0.0")
+                            with (
+                                mock.patch.object(
+                                    gui,
+                                    "simulate_apt_batch",
+                                    return_value=(True, [], [], [], ""),
+                                ),
+                                mock.patch.object(win, "_schedule_batch_simulate"),
+                            ):
+                                win.load_targets([str(Path(batch_tmp) / "OfficeSuite")])
+                                self.assertTrue(win._is_batch())
+                                self.assertEqual(win.stack.get_visible_child_name(), "main")
+                                self.assertTrue(win.batch_group.get_visible())
+                                self.assertFalse(win.info_group.get_visible())
+                                self.assertEqual(win.pkg_title.get_text(), "OfficeSuite/DEBS")
+                                self.assertEqual(win.primary_btn.get_label(), "Install (2)")
+
+                                p1 = str(d1.resolve())
+                                p2 = str(d2.resolve())
+                                win._batch_checks[p2].set_active(False)
+                                self.assertEqual(win.primary_btn.get_label(), "Install (1)")
+                                self.assertEqual(win.batch_select_all_btn.get_label(), "Select All")
+
+                                win.batch_select_all_btn.emit("clicked")
+                                self.assertEqual(len(win.batch_selected), 2)
+                                self.assertEqual(win.batch_select_all_btn.get_label(), "Deselect All")
+
+                                dispatched_batch: list[tuple[str, object]] = []
+                                with mock.patch.object(
+                                    win,
+                                    "_start_privileged_action",
+                                    side_effect=lambda a, t: dispatched_batch.append((a, t)),
+                                ):
+                                    win._on_primary_clicked(None)
+                                self.assertEqual(dispatched_batch, [("install", sorted([p1, p2]))])
+
+                                # Switching language in batch mode keeps batch view active
+                                win.language_dropdown.set_selected(gui.SUPPORTED_LANG_CODES.index("zh_CN"))
+                                self.assertTrue(win._is_batch())
+                                self.assertTrue(win.batch_group.get_visible())
+                                self.assertEqual(win.primary_btn.get_label(), "安装 (2)")
+                                win.language_dropdown.set_selected(gui.SUPPORTED_LANG_CODES.index("system"))
+                                gui.set_language("C")
 
                 about_dlg = win._build_about_dialog()
                 self.assertEqual(about_dlg.get_application_name(), "DebPilot")

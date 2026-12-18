@@ -74,7 +74,7 @@ dev-link: all
 	install -d "$(USER_APPDIR)" "$(USER_ICONDIR)"
 	rm -f "$(USER_APPDIR)/debpilot-dev.desktop"
 	ln -sf "$(REPO_DIR)/data/debpilot.svg" "$(USER_ICONDIR)/debpilot.svg"
-	sed -e 's|^Exec=.*|Exec=$(REPO_DIR)/bin/debpilot %f|' \
+	sed -e 's|^Exec=.*|Exec=$(REPO_DIR)/bin/debpilot %F|' \
 	    -e 's|^Name=.*|Name=DebPilot (Dev)|' \
 	    -e 's|^Name\[zh\]=.*|Name[zh]=DebPilot 安装器 (开发版)|' \
 	    -e 's|^Name\[zh_CN\]=.*|Name[zh_CN]=DebPilot 安装器 (开发版)|' \
