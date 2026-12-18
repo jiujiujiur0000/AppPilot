@@ -575,6 +575,11 @@ print "PERL_OK:$cap:$go_ret:$gval\n";
                     "Refreshing package sources: {msg}",
                     f"{lang} missing 'Refreshing package sources'",
                 )
+                self.assertNotEqual(
+                    gui._("Installed Desktop Apps"),
+                    "Installed Desktop Apps",
+                    f"{lang} missing 'Installed Desktop Apps'",
+                )
                 self.assertNotEqual(helper._("Unknown process"), "Unknown process", f"{lang} missing helper msg")
 
             env_en = os.environ.copy()
@@ -609,6 +614,207 @@ print "PERL_OK:$cap:$go_ret:$gval\n";
         finally:
             gui.set_language()
             helper.set_language()
+
+    def test_discover_installed_desktop_apps_and_simulate_remove(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            apps_dir = Path(tmpdir) / "applications"
+            apps_dir.mkdir()
+
+            d_local = apps_dir / "local-editor.desktop"
+            d_local.write_text(
+                "[Desktop Entry]\nType=Application\nName=Local Editor\nName[zh_CN]=本地编辑器\nIcon=local-ed\n",
+                encoding="utf-8",
+            )
+            d_tp = apps_dir / "code.desktop"
+            d_tp.write_text(
+                "[Desktop Entry]\nType=Application\nName=Visual Studio Code\nIcon=vscode\n",
+                encoding="utf-8",
+            )
+            d_sys_main = apps_dir / "org.gnome.Files.desktop"
+            d_sys_main.write_text(
+                "[Desktop Entry]\nType=Application\nName=Files\nIcon=system-file-manager\n",
+                encoding="utf-8",
+            )
+            d_sys_diag = apps_dir / "files-diagnostic.desktop"
+            d_sys_diag.write_text(
+                "[Desktop Entry]\nType=Application\nName=Files Diagnostic\nIcon=system-file-manager\n",
+                encoding="utf-8",
+            )
+            d_hidden = apps_dir / "bg-helper.desktop"
+            d_hidden.write_text(
+                "[Desktop Entry]\nType=Application\nNoDisplay=true\nName=Background Helper\n",
+                encoding="utf-8",
+            )
+
+            s_out = (
+                f"local-editor-pkg: {d_local}\n"
+                f"code: {d_tp}\n"
+                f"nautilus: {d_sys_main}\n"
+                f"nautilus: {d_sys_diag}\n"
+            )
+            w_out = (
+                "local-editor-pkg\tii \t1.0.0\tamd64\t2048\tno\tFast local editor\n"
+                "code\tii \t1.90.0\tamd64\t409600\tno\tCode editing\n"
+                "nautilus\tii \t49.0\tamd64\t10240\tno\tFile manager\n"
+            )
+            pol_out = (
+                "local-editor-pkg:\n"
+                "  Installed: 1.0.0\n"
+                "  Version table:\n"
+                " *** 1.0.0 100\n"
+                "        100 /var/lib/dpkg/status\n"
+                "code:\n"
+                "  Installed: 1.90.0\n"
+                "  Version table:\n"
+                " *** 1.90.0 500\n"
+                "        500 https://packages.microsoft.com/repos/code stable/main amd64 Packages\n"
+                "        100 /var/lib/dpkg/status\n"
+                "nautilus:\n"
+                "  Installed: 49.0\n"
+                "  Version table:\n"
+                " *** 49.0 500\n"
+                "        500 https://mirrors.tuna.tsinghua.edu.cn/ubuntu noble/main amd64 Packages\n"
+                "        100 /var/lib/dpkg/status\n"
+            )
+
+            def fake_run(cmd, *args, **kwargs):
+                if cmd[:2] == ["dpkg-query", "-S"]:
+                    return subprocess.CompletedProcess(cmd, 0, stdout=s_out, stderr="")
+                if cmd[:2] == ["dpkg-query", "-W"]:
+                    return subprocess.CompletedProcess(cmd, 0, stdout=w_out, stderr="")
+                if cmd[:2] == ["apt-mark", "showmanual"]:
+                    return subprocess.CompletedProcess(cmd, 0, stdout="local-editor-pkg\ncode\n", stderr="")
+                if cmd[:2] == ["apt-cache", "policy"]:
+                    return subprocess.CompletedProcess(cmd, 0, stdout=pol_out, stderr="")
+                if cmd[:3] == ["apt-get", "--simulate", "remove"]:
+                    sim_out = (
+                        "Remv ubuntu-desktop-minimal [1.5]\n"
+                        "Remv gnome-shell [49.0]\n"
+                        "Remv nautilus [49.0]\n"
+                    )
+                    return subprocess.CompletedProcess(cmd, 0, stdout=sim_out, stderr="")
+                raise AssertionError(f"Unexpected cmd: {cmd}")
+
+            with mock.patch.object(gui.subprocess, "run", side_effect=fake_run):
+                apps = gui.discover_installed_desktop_apps(lang="zh_CN", desktop_dirs=[str(apps_dir)])
+                self.assertEqual([a.package for a in apps], ["local-editor-pkg", "code", "nautilus"])
+                self.assertEqual(apps[0].origin_kind, "local")
+                self.assertEqual(apps[0].app_name, "本地编辑器")
+                self.assertEqual(apps[1].origin_kind, "third_party")
+                self.assertEqual(apps[1].origin_detail, "packages.microsoft.com")
+                self.assertEqual(apps[2].origin_kind, "system")
+                self.assertEqual(apps[2].app_name, "Files")
+                self.assertEqual(len(apps[2].desktop_names), 2)
+
+                ok, extra_removed, err = gui.simulate_apt_remove(["nautilus"])
+                self.assertTrue(ok)
+                self.assertEqual(extra_removed, ["ubuntu-desktop-minimal", "gnome-shell"])
+                self.assertEqual(err, "")
+
+                # Cache round-trip, language isolation, and corrupt/missing fallback
+                cache_file = Path(tmpdir) / "cache" / "installed_apps.json"
+                with mock.patch.object(gui, "_installed_apps_cache_path", return_value=cache_file):
+                    self.assertIsNone(gui.load_installed_apps_cache(lang="zh_CN"))
+                    gui.save_installed_apps_cache(apps, lang="zh_CN")
+                    self.assertEqual(gui.load_installed_apps_cache(lang="zh_CN"), apps)
+                    self.assertIsNone(gui.load_installed_apps_cache(lang="en"))
+                    cache_file.write_text("{broken-json", encoding="utf-8")
+                    self.assertIsNone(gui.load_installed_apps_cache(lang="zh_CN"))
+                    cache_file.write_text('{"schema": 999, "lang": "zh_CN:zh_CN,zh", "apps": []}', encoding="utf-8")
+                    self.assertIsNone(gui.load_installed_apps_cache(lang="zh_CN"))
+
+    def test_discover_related_split_packages_and_safety_gates(self) -> None:
+        # Vendor wrapper dir (/opt/google/chrome) descends cleanly while suite root (/opt/mysuite) stays intact
+        self.assertEqual(
+            gui._extract_suite_opt_roots(
+                ["/opt/google", "/opt/google/chrome", "/opt/google/chrome/chrome", "/opt/google/chrome/lib.so"]
+            ),
+            ["/opt/google/chrome"],
+        )
+        self.assertEqual(
+            gui._extract_suite_opt_roots(
+                ["/opt/mysuite", "/opt/mysuite/program", "/opt/mysuite/program/app", "/opt/mysuite/share"]
+            ),
+            ["/opt/mysuite"],
+        )
+
+        menu_app = gui.InstalledDesktopApp(
+            package="suite-menus",
+            app_name="My Suite",
+            desktop_names=["My Suite"],
+            icon_value="",
+            version="1.0",
+            arch="all",
+            summary="Suite menus",
+            installed_size_bytes=1024 * 1024,
+            installed_size="1.0 MB",
+            origin_kind="local",
+            origin_detail="",
+            is_manual=True,
+            exec_targets=["/opt/mysuite/bin/run"],
+        )
+        sys_app = gui.InstalledDesktopApp(
+            package="nautilus",
+            app_name="Files",
+            desktop_names=["Files"],
+            icon_value="",
+            version="49.0",
+            arch="amd64",
+            summary="Files",
+            installed_size_bytes=1024 * 1024,
+            installed_size="1.0 MB",
+            origin_kind="system",
+            origin_detail="archive.ubuntu.com",
+            is_manual=False,
+            exec_targets=["/usr/bin/nautilus"],
+        )
+
+        dpkg_all = (
+            "suite-menus\tii \tmysuite\t1024\tno\t\t\n"
+            "suite-main\tii \tmysuite\t10240\tno\tsuite-core, libc6 (>= 2.34)\t\n"
+            "suite-core\tii \tmysuite\t20480\tno\tsuite-shared\t\n"
+            "suite-data\tii \tmysuite\t5120\tno\t\t\n"
+            "suite-shared\tii \tmysuite\t2048\tno\t\t\n"
+            "other-desktop\tii \tmysuite\t4096\tno\t\t\n"
+            "unrelated-pkg\tii \tunrelated\t512\tno\tsuite-shared\t\n"
+            "libc6\tii \tglibc\t4096\tyes\t\t\n"
+        )
+        pol_local_only = (
+            "suite-main:\n  Installed: 1.0\n  Version table:\n *** 1.0 100\n        100 /var/lib/dpkg/status\n"
+            "suite-core:\n  Installed: 1.0\n  Version table:\n *** 1.0 100\n        100 /var/lib/dpkg/status\n"
+            "suite-data:\n  Installed: 1.0\n  Version table:\n *** 1.0 100\n        100 /var/lib/dpkg/status\n"
+            "suite-shared:\n  Installed: 1.0\n  Version table:\n *** 1.0 100\n        100 /var/lib/dpkg/status\n"
+            "libc6:\n  Installed: 2.39\n  Version table:\n *** 2.39 500\n        500 http://archive.ubuntu.com/ubuntu noble/main amd64 Packages\n"
+        )
+
+        def fake_run(cmd, *args, **kwargs):
+            if cmd[:2] == ["dpkg-query", "-W"]:
+                return subprocess.CompletedProcess(cmd, 0, stdout=dpkg_all, stderr="")
+            if cmd[:2] == ["dpkg-query", "-S"] and "/opt/mysuite/bin/run" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, stdout="suite-main: /opt/mysuite/bin/run\n", stderr="")
+            if cmd[:2] == ["dpkg-query", "-L"]:
+                return subprocess.CompletedProcess(
+                    cmd, 0, stdout="/opt/mysuite\n/opt/mysuite/bin\n/opt/mysuite/bin/run\n/opt/mysuite/share\n", stderr=""
+                )
+            if cmd[:2] == ["dpkg-query", "-S"] and "/opt/mysuite/*" in cmd:
+                return subprocess.CompletedProcess(
+                    cmd, 0, stdout="suite-main, suite-core: /opt/mysuite\n", stderr=""
+                )
+            if cmd[:2] == ["apt-cache", "policy"]:
+                return subprocess.CompletedProcess(cmd, 0, stdout=pol_local_only, stderr="")
+            raise AssertionError(f"Unexpected cmd: {cmd}")
+
+        with (
+            mock.patch.object(gui.subprocess, "run", side_effect=fake_run),
+            mock.patch.object(gui.os.path, "realpath", side_effect=lambda p: p),
+        ):
+            self.assertEqual(gui.discover_related_split_packages([sys_app]), ([], 0))
+            rel_pkgs, total_b = gui.discover_related_split_packages(
+                [menu_app], all_desktop_pkgs={"suite-menus", "other-desktop"}
+            )
+            # suite-shared is protected by unrelated-pkg; other-desktop & libc6 are excluded
+            self.assertEqual(rel_pkgs, ["suite-core", "suite-data", "suite-main"])
+            self.assertEqual(total_b, (10240 + 20480 + 5120) * 1024)
 
     def test_root_helper_diagnostics_locale_independent(self) -> None:
         emitted: list[dict] = []
@@ -660,7 +866,7 @@ print "PERL_OK:$cap:$go_ret:$gval\n";
 )
 class TestDebPilotGUI(unittest.TestCase):
     def test_gui_dialogs_and_diagnostics(self) -> None:
-        from gi.repository import Adw, Gio, GLib
+        from gi.repository import Adw, Gio, GLib, Gtk
 
         gui.set_language("C")
         errors: list[BaseException] = []
@@ -669,6 +875,7 @@ class TestDebPilotGUI(unittest.TestCase):
         with (
             mock.patch.object(gui, "_settings_path", return_value=outer_cfg / "settings.json"),
             mock.patch.object(gui, "_default_prompt_skip_path", return_value=outer_cfg / "skip-default-prompt"),
+            mock.patch.object(gui, "_installed_apps_cache_path", return_value=outer_cfg / "installed_apps.json"),
         ):
             app = gui.DebInstallerApp()
             app.set_flags(app.get_flags() | Gio.ApplicationFlags.NON_UNIQUE)
@@ -677,6 +884,29 @@ class TestDebPilotGUI(unittest.TestCase):
             try:
                 win = app.props.active_window
                 self.assertIsNotNone(win)
+
+                # Standalone launch opens directly on Installed Desktop Apps with top-left open buttons
+                self.assertEqual(win.get_default_size(), (gui.DEFAULT_WINDOW_WIDTH, gui.DEFAULT_WINDOW_HEIGHT))
+                self.assertEqual(gui.resolve_window_size({}), (820, 780))
+                self.assertEqual(gui.resolve_window_size({"window_width": 910, "window_height": 820}), (910, 820))
+                self.assertEqual(gui.resolve_window_size({"window_width": 100, "window_height": True}), (460, 780))
+                self.assertEqual(win.stack.get_visible_child_name(), "installed")
+                init_focus = win.get_focus()
+                self.assertFalse(
+                    init_focus is not None
+                    and (init_focus is win.installed_search_entry or init_focus.is_ancestor(win.installed_search_entry))
+                )
+                self.assertTrue(win.open_btn.get_visible())
+                expected_open_icon = (
+                    "x-office-document-symbolic"
+                    if win._has_theme_icon("x-office-document-symbolic")
+                    else "document-open-symbolic"
+                )
+                self.assertEqual(win.open_btn.get_icon_name(), expected_open_icon)
+                self.assertTrue(win.open_dir_btn.get_visible())
+                self.assertEqual(win.open_dir_btn.get_icon_name(), "folder-open-symbolic")
+                self.assertFalse(win.back_btn.get_visible())
+                self.assertFalse(win.installed_nav_btn.get_visible())
 
                 replies: list[tuple[int, int, dict]] = []
                 payload = {
@@ -1110,6 +1340,339 @@ class TestDebPilotGUI(unittest.TestCase):
                                 win.language_dropdown.set_selected(gui.SUPPORTED_LANG_CODES.index("system"))
                                 gui.set_language("C")
 
+                        # Installed Desktop Apps manager view, search, filtering, selection, and reparented exec slots
+                        fake_apps = [
+                            gui.InstalledDesktopApp(
+                                package="local-demo",
+                                app_name="Local Demo",
+                                desktop_names=["Local Demo"],
+                                icon_value="",
+                                version="1.2.0",
+                                arch="amd64",
+                                summary="Local app",
+                                installed_size_bytes=5 * 1024 * 1024,
+                                installed_size="5.0 MB",
+                                origin_kind="local",
+                                origin_detail="",
+                                is_manual=True,
+                            ),
+                            gui.InstalledDesktopApp(
+                                package="code",
+                                app_name="VS Code",
+                                desktop_names=["VS Code"],
+                                icon_value="vscode",
+                                version="1.90.0",
+                                arch="amd64",
+                                summary="Editor",
+                                installed_size_bytes=200 * 1024 * 1024,
+                                installed_size="200.0 MB",
+                                origin_kind="third_party",
+                                origin_detail="packages.microsoft.com",
+                                is_manual=True,
+                            ),
+                            gui.InstalledDesktopApp(
+                                package="gnome-clocks",
+                                app_name="Clocks",
+                                desktop_names=["Clocks"],
+                                icon_value="",
+                                version="49.0",
+                                arch="amd64",
+                                summary="World clocks",
+                                installed_size_bytes=2 * 1024 * 1024,
+                                installed_size="2.0 MB",
+                                origin_kind="system",
+                                origin_detail="",
+                                is_manual=False,
+                            ),
+                        ]
+                        with mock.patch.object(win, "_reload_installed_apps"):
+                            win._on_open_installed_clicked(None)
+                        self.assertEqual(win.stack.get_visible_child_name(), "installed")
+                        self.assertTrue(win.open_btn.get_visible())
+                        self.assertTrue(win.open_dir_btn.get_visible())
+                        self.assertTrue(win.back_btn.get_visible())
+                        self.assertFalse(win.installed_nav_btn.get_visible())
+                        self.assertIs(win.progress_box.get_parent(), win.installed_progress_slot)
+                        self.assertIs(win.log_group.get_parent(), win.installed_log_slot)
+                        self.assertFalse(win.log_group.get_visible())
+
+                        win._installed_load_seq += 1
+                        win._on_installed_apps_loaded(win._installed_load_seq, fake_apps)
+                        self.assertEqual(
+                            win._get_installed_filter_labels(),
+                            ("Local & 3rd-Party (2)", "All (3)"),
+                        )
+
+                        def visible_installed_pkgs() -> list[str]:
+                            return [
+                                pkg
+                                for pkg, chk in win._installed_checks.items()
+                                if chk.get_ancestor(Adw.ActionRow).get_child_visible()
+                            ]
+
+                        self.assertEqual(visible_installed_pkgs(), ["local-demo", "code"])
+                        self.assertTrue((outer_cfg / "installed_apps.json").is_file())
+
+                        # Instant cache restore + non-blocking background sync + no-op re-render skip
+                        win.installed_loaded = False
+                        win._installed_loaded_lang = ""
+                        win.installed_apps = []
+                        win.installed_selected.clear()
+                        with mock.patch.object(gui.threading, "Thread", side_effect=lambda *a, **kw: mock.Mock()):
+                            win._reload_installed_apps()
+                        self.assertTrue(win.installed_loaded)
+                        self.assertTrue(win.installed_loading)
+                        self.assertEqual(win.installed_apps, fake_apps)
+                        self.assertFalse(win.installed_loading_box.get_visible())
+                        # Startup cache-hit scan stays silent until user clicks Refresh
+                        self.assertFalse(win.installed_sync_box.get_visible())
+                        self.assertTrue(win.installed_refresh_btn.get_sensitive())
+                        self.assertTrue(win.installed_list.get_visible())
+                        self.assertFalse(win.installed_actions_revealer.get_reveal_child())
+                        self.assertEqual(visible_installed_pkgs(), ["local-demo", "code"])
+
+                        first_check = win._installed_checks["local-demo"]
+                        self.assertIsInstance(first_check.get_next_sibling(), Gtk.Image)
+                        self.assertIsNone(first_check.get_prev_sibling())
+
+                        # Manual refresh reveals header sync indicator without hiding the list
+                        win._on_installed_refresh_clicked(None)
+                        self.assertTrue(win.installed_sync_box.get_visible())
+                        self.assertFalse(win.installed_refresh_btn.get_sensitive())
+
+                        first_check.set_active(True)
+                        self.assertEqual(win.installed_selected, {"local-demo"})
+                        self.assertTrue(win.installed_actions_revealer.get_reveal_child())
+
+                        # Identical background scan finishes -> sync badge hides without rebuilding list rows
+                        win._on_installed_apps_loaded(win._installed_load_seq, [gui.InstalledDesktopApp(**vars(a)) for a in fake_apps])
+                        self.assertFalse(win.installed_loading)
+                        self.assertFalse(win.installed_sync_box.get_visible())
+                        self.assertTrue(win.installed_refresh_btn.get_sensitive())
+                        self.assertIs(win._installed_checks["local-demo"], first_check)
+                        self.assertEqual(win.installed_selected, {"local-demo"})
+                        win.installed_selected.clear()
+                        first_check.set_active(False)
+                        self.assertFalse(win.installed_actions_revealer.get_reveal_child())
+                        self.assertTrue(win._focus_installed_search())
+                        focus_w = win.get_focus()
+                        self.assertIsNotNone(focus_w)
+                        self.assertTrue(
+                            focus_w is win.installed_search_entry or focus_w.is_ancestor(win.installed_search_entry)
+                        )
+
+                        # Changed background scan updates list and removes vanished selections while keeping valid ones
+                        updated_apps = [
+                            fake_apps[0],
+                            gui.InstalledDesktopApp(
+                                package="code",
+                                app_name="VS Code",
+                                desktop_names=["VS Code"],
+                                icon_value="vscode",
+                                version="1.91.0",
+                                arch="amd64",
+                                summary="Editor",
+                                installed_size_bytes=200 * 1024 * 1024,
+                                installed_size="200.0 MB",
+                                origin_kind="third_party",
+                                origin_detail="packages.microsoft.com",
+                                is_manual=True,
+                            ),
+                        ]
+                        win.installed_selected = {"local-demo", "gnome-clocks"}
+                        win._installed_load_seq += 1
+                        win._on_installed_apps_loaded(win._installed_load_seq, updated_apps)
+                        self.assertEqual(win.installed_selected, {"local-demo"})
+                        self.assertEqual(win._get_installed_filter_labels()[1], "All (2)")
+                        win.installed_selected.clear()
+
+                        win._installed_load_seq += 1
+                        win._on_installed_apps_loaded(win._installed_load_seq, fake_apps)
+
+                        def row_tags(pkg: str) -> list[str]:
+                            row = win._installed_checks[pkg].get_ancestor(Adw.ActionRow)
+                            found: list[str] = []
+                            stack = [row]
+                            while stack:
+                                cur = stack.pop()
+                                if cur is None:
+                                    continue
+                                if isinstance(cur, Gtk.Label) and "status-tag" in cur.get_css_classes() and cur.get_visible():
+                                    found.append(cur.get_text())
+                                child = cur.get_first_child()
+                                while child is not None:
+                                    stack.append(child)
+                                    child = child.get_next_sibling()
+                            return found
+
+                        # Local & 3rd-Party view hides repetitive "Local .deb" tag while keeping "3rd-Party"
+                        self.assertEqual(row_tags("local-demo"), [])
+                        self.assertEqual(row_tags("code"), ["3rd-Party"])
+
+                        win._set_installed_filter_mode("all")
+                        self.assertEqual(visible_installed_pkgs(), ["local-demo", "code", "gnome-clocks"])
+                        self.assertEqual(row_tags("local-demo"), ["Local .deb"])
+                        self.assertEqual(row_tags("code"), ["3rd-Party"])
+                        self.assertEqual(row_tags("gnome-clocks"), ["System"])
+
+                        win.installed_search_entry.set_text("code")
+                        win._on_installed_search_changed(win.installed_search_entry)
+                        self.assertEqual(visible_installed_pkgs(), ["code"])
+                        win.installed_search_entry.set_text("")
+                        win._on_installed_search_changed(win.installed_search_entry)
+                        win._set_installed_filter_mode("local_third")
+
+                        # Log group remains hidden until an operation begins
+                        self.assertFalse(win.log_group.get_visible())
+                        win._set_busy(True)
+                        self.assertTrue(win.log_group.get_visible())
+                        win._set_busy(False)
+                        win.log_group.set_visible(False)
+
+                        win.installed_toggle_all_btn.emit("clicked")
+                        self.assertEqual(win.installed_selected, {"local-demo", "code"})
+                        self.assertEqual(win.installed_uninstall_btn.get_label(), "Uninstall Selected (2)")
+
+                        dlg_inst, purge_inst, impact_inst = win._build_remove_dialog_with_impact(
+                            batch_items=[
+                                gui.DebInfo(
+                                    path="",
+                                    package="local-demo",
+                                    version="1.2.0",
+                                    arch="amd64",
+                                    maintainer="",
+                                    homepage="",
+                                    installed_size="5.0 MB",
+                                    file_size="0 B",
+                                    summary="Local Demo",
+                                    description="",
+                                    depends="",
+                                    installed_version="1.2.0",
+                                    installed_status="ii",
+                                    relation="same",
+                                )
+                            ],
+                            display_names=["Local Demo"],
+                        )
+                        self.assertIsNotNone(purge_inst)
+                        self.assertIsNotNone(impact_inst)
+                        self.assertEqual(dlg_inst.get_body(), "")
+                        with (
+                            mock.patch.object(
+                                gui,
+                                "discover_related_split_packages",
+                                return_value=(["local-demo-core", "local-demo-data"], 50 * 1024 * 1024),
+                            ),
+                            mock.patch.object(gui, "simulate_apt_remove", return_value=(True, [], "")) as sim_mock,
+                            mock.patch.object(
+                                gui.threading,
+                                "Thread",
+                                side_effect=lambda target, daemon=True: mock.Mock(start=target),
+                            ),
+                        ):
+                            win._present_remove_dialog_with_impact(
+                                dlg_inst, ["local-demo"], impact_inst, companion_apps=[fake_apps[0]]
+                            )
+                            while GLib.MainContext.default().pending():
+                                GLib.MainContext.default().iteration(False)
+
+                            comp_ui = dlg_inst._debpilot_remove_state
+                            comp_row = comp_ui["companion_row"]
+                            comp_exp = comp_ui["companion_expander"]
+                            self.assertTrue(comp_row.get_visible())
+                            self.assertTrue(comp_row.get_active())
+                            self.assertEqual(comp_row.get_title(), "Include related packages")
+                            self.assertEqual(comp_row.get_subtitle(), "2 packages · ~50.0 MB")
+                            self.assertEqual(comp_exp.get_label(), "View related packages (2)")
+                            self.assertTrue(comp_exp.get_visible())
+                            self.assertEqual(
+                                win._pending_remove_pkgs,
+                                ["local-demo", "local-demo-core", "local-demo-data"],
+                            )
+                            self.assertEqual(
+                                sim_mock.call_args_list[-1].args[0],
+                                ["local-demo", "local-demo-core", "local-demo-data"],
+                            )
+
+                            # Toggling companion switch off reverts to base package only and re-simulates
+                            comp_row.set_active(False)
+                            while GLib.MainContext.default().pending():
+                                GLib.MainContext.default().iteration(False)
+                            self.assertEqual(win._pending_remove_pkgs, ["local-demo"])
+                            self.assertEqual(sim_mock.call_args_list[-1].args[0], ["local-demo"])
+
+                            # Re-enable companions and confirm dispatch carries all 3 packages
+                            comp_row.set_active(True)
+                            while GLib.MainContext.default().pending():
+                                GLib.MainContext.default().iteration(False)
+                            dispatched_comp: list[tuple[str, object]] = []
+                            with mock.patch.object(
+                                win,
+                                "_start_privileged_action",
+                                side_effect=lambda a, t: dispatched_comp.append((a, t)),
+                            ):
+                                dlg_inst.emit("response", "confirm")
+                            self.assertEqual(
+                                dispatched_comp,
+                                [("remove", ["local-demo", "local-demo-core", "local-demo-data"])],
+                            )
+                            dlg_inst.force_close()
+
+                        dlg_inst2, _p2, _i2 = win._build_remove_dialog_with_impact(
+                            batch_items=[
+                                gui.DebInfo(
+                                    path="",
+                                    package="local-demo",
+                                    version="1.2.0",
+                                    arch="amd64",
+                                    maintainer="",
+                                    homepage="",
+                                    installed_size="5.0 MB",
+                                    file_size="0 B",
+                                    summary="Local Demo",
+                                    description="",
+                                    depends="",
+                                    installed_version="1.2.0",
+                                    installed_status="ii",
+                                    relation="same",
+                                )
+                            ],
+                            display_names=["Local Demo"],
+                        )
+                        dispatched_inst: list[tuple[str, object]] = []
+                        with mock.patch.object(
+                            win,
+                            "_start_privileged_action",
+                            side_effect=lambda a, t: dispatched_inst.append((a, t)),
+                        ):
+                            win._on_remove_confirmed("confirm", True)
+                        self.assertEqual(dispatched_inst, [("purge", "local-demo")])
+
+                        win._on_installed_back_clicked(None)
+                        self.assertNotEqual(win.stack.get_visible_child_name(), "installed")
+                        self.assertIs(win.progress_box.get_parent(), win.main_progress_slot)
+                        self.assertIs(win.log_group.get_parent(), win.main_log_slot)
+
+                        # Window size persistence (ignores maximized windows)
+                        with (
+                            mock.patch.object(win, "is_maximized", return_value=False),
+                            mock.patch.object(win, "is_fullscreen", return_value=False),
+                            mock.patch.object(win, "get_width", return_value=880),
+                            mock.patch.object(win, "get_height", return_value=790),
+                        ):
+                            win._save_window_size()
+                        self.assertEqual(gui.load_settings().get("window_width"), 880)
+                        self.assertEqual(gui.load_settings().get("window_height"), 790)
+
+                        with (
+                            mock.patch.object(win, "is_maximized", return_value=True),
+                            mock.patch.object(win, "get_width", return_value=1920),
+                            mock.patch.object(win, "get_height", return_value=1080),
+                        ):
+                            win._save_window_size()
+                        self.assertEqual(gui.load_settings().get("window_width"), 880)
+                        self.assertEqual(gui.load_settings().get("window_height"), 790)
+
                 about_dlg = win._build_about_dialog()
                 self.assertEqual(about_dlg.get_application_name(), "DebPilot")
                 self.assertEqual(about_dlg.get_version(), gui.APP_VERSION)
@@ -1124,6 +1687,7 @@ class TestDebPilotGUI(unittest.TestCase):
             with (
                 mock.patch.object(gui, "_settings_path", return_value=outer_cfg / "settings.json"),
                 mock.patch.object(gui, "_default_prompt_skip_path", return_value=outer_cfg / "skip-default-prompt"),
+                mock.patch.object(gui, "_installed_apps_cache_path", return_value=outer_cfg / "installed_apps.json"),
             ):
                 rc = app.run(["debpilot"])
         finally:
