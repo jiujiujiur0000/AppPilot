@@ -1,3 +1,20 @@
+debpilot (0.5.0-1) unstable; urgency=medium
+
+  * Add multi-package and folder batch .deb installation support in both GUI
+    and CLI, including per-package selection checkboxes, aggregate summary, and
+    batched apt-get simulation/install/remove.
+  * Add Installed Desktop Apps manager as the default standalone view with
+    instant local caching, silent background parallel scanning, Adw.ToggleGroup
+    in-place filtering, and Ctrl+F search.
+  * Detect safe companion split-suite packages (e.g. LibreOffice /opt suites
+    and Exec-linked backends) in the uninstall confirmation dialog with live
+    apt-get simulation updates.
+  * Persist non-maximized window dimensions (default 820x780), hide the empty
+    log panel until execution starts, and polish dialog copy and header icons
+    across all 10 locales.
+
+ -- ren_pingjing <1458858779@qq.com>  Fri, 18 Dec 2026 15:45:09 +0800
+
 debpilot (0.4.9-1) unstable; urgency=medium
 
   * Estimate unpacked Installed-Size from .deb payload tar stream when control
