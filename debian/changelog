@@ -1,3 +1,16 @@
+debpilot (0.5.1-1) unstable; urgency=medium
+
+  * Speed up startup by lazy-importing non-initial modules (GdkPixbuf,
+    concurrent.futures, email.parser, tarfile, gzip, shlex, shutil) and caching
+    Gtk.IconTheme lookups.
+  * Render only the first 12 viewport-visible installed app rows synchronously
+    and batch-build remaining rows on low-priority idle frames, while staggering
+    the silent background rescan on cache hits.
+  * Split GitHub Pages deployment into a dedicated workflow job to prevent
+    artifact indexing races during tag releases.
+
+ -- ren_pingjing <1458858779@qq.com>  Fri, 18 Dec 2026 16:27:17 +0800
+
 debpilot (0.5.0-1) unstable; urgency=medium
 
   * Add multi-package and folder batch .deb installation support in both GUI
