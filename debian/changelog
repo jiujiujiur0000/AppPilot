@@ -1,3 +1,20 @@
+debpilot (0.6.1-1) unstable; urgency=medium
+
+  * Detect high-confidence AppImage portable sidecar and exact-match XDG user
+    data/config directories for opt-in cleanup in the uninstall dialog, with
+    concise switch copy and a clean "Uninstall" button when no purge option
+    applies.
+  * Speed up apt-get removal simulation by skipping remote package lists and
+    cache companion suite lookups (by package=version) and reverse-dependency
+    impacts (by /var/lib/dpkg/status fingerprint) on disk.
+  * Hide static "Safe to remove" rows across all package formats so .deb
+    impact rows appear only while checking or on warnings/errors.
+  * Simplify verbose Debian packaging version suffixes in Installed Desktop Apps
+    row subtitles while preserving full raw versions in tooltips and cache keys.
+  * Build and publish aarch64 AppImage alongside x86_64 AppImage and .deb.
+
+ -- ren_pingjing <1458858779@qq.com>  Sat, 19 Dec 2026 14:20:33 +0800
+
 debpilot (0.6.0-1) unstable; urgency=medium
 
   * Add AppImage and Flatpak (.flatpakref / .flatpak) inspection, installation,

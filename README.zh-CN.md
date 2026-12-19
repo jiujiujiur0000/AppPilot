@@ -52,9 +52,9 @@ sudo apt update && sudo apt install debpilot
 sudo apt install ./debpilot_*_all.deb
 ```
 
-### 方式三：下载 AppImage（`x86_64` 便携单文件）
+### 方式三：下载 AppImage（`x86_64` / `aarch64` 便携单文件）
 
-前往 [GitHub Releases](https://github.com/jiujiujiur0000/DebPilot/releases) 下载最新的 `DebPilot-*-x86_64.AppImage`，赋予执行权限后直接运行（复用系统 Python 3 与 GTK 4 / Libadwaita）：
+前往 [GitHub Releases](https://github.com/jiujiujiur0000/DebPilot/releases) 下载最新的 `DebPilot-*-x86_64.AppImage` 或 `DebPilot-*-aarch64.AppImage`，赋予执行权限后直接运行（复用系统 Python 3 与 GTK 4 / Libadwaita）：
 
 ```bash
 chmod +x DebPilot-*-x86_64.AppImage

@@ -1183,13 +1183,154 @@ def discover_installed_appimages(
     return results
 
 
+_GENERIC_DATA_DIR_NAMES = frozenset(
+    {
+        "app",
+        "apps",
+        "application",
+        "applications",
+        "bin",
+        "cache",
+        "config",
+        "data",
+        "debpilot-appimage",
+        "demo",
+        "desktop",
+        "gui",
+        "home",
+        "icon",
+        "icons",
+        "linux",
+        "local",
+        "main",
+        "run",
+        "share",
+        "system",
+        "test",
+        "tool",
+        "tmp",
+        "user",
+    }
+)
+
+
+def _protected_user_roots(
+    home: Path,
+    cfg: Path | None = None,
+    data: Path | None = None,
+    cache: Path | None = None,
+) -> set[str]:
+    roots = [
+        home,
+        home / ".config",
+        home / ".local",
+        home / ".local" / "share",
+        home / ".cache",
+        user_applications_dir(),
+        user_appimage_icons_dir(),
+        appimage_apps_dir(),
+    ]
+    for extra in (cfg, data, cache):
+        if extra is not None:
+            roots.append(extra)
+    for env_key in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"):
+        raw = os.environ.get(env_key, "").strip()
+        if raw:
+            roots.append(Path(raw))
+    return {os.path.realpath(str(p)) for p in roots}
+
+
+def discover_appimage_data_dirs(
+    app_id: str,
+    app_name: str = "",
+    appimage_path: str = "",
+    *,
+    home_dir: Path | None = None,
+    config_home: Path | None = None,
+    data_home: Path | None = None,
+    cache_home: Path | None = None,
+) -> list[str]:
+    """Detect high-confidence portable sidecar and exact-match XDG user data dirs for an AppImage."""
+    home = home_dir if home_dir is not None else Path.home()
+    cfg = config_home if config_home is not None else Path(os.environ.get("XDG_CONFIG_HOME") or (home / ".config"))
+    data = data_home if data_home is not None else Path(os.environ.get("XDG_DATA_HOME") or (home / ".local" / "share"))
+    cache = cache_home if cache_home is not None else Path(os.environ.get("XDG_CACHE_HOME") or (home / ".cache"))
+    protected = _protected_user_roots(home, cfg, data, cache)
+
+    found: list[str] = []
+    seen_real: set[str] = set()
+
+    def _add_if_valid(path: Path) -> None:
+        if path.is_symlink() or not path.is_dir():
+            return
+        real = os.path.realpath(str(path))
+        if real in protected or real in seen_real:
+            return
+        seen_real.add(real)
+        found.append(str(path))
+
+    # 1. Official portable sidecar directories
+    if appimage_path:
+        for suffix in (".home", ".config"):
+            _add_if_valid(Path(f"{appimage_path}{suffix}"))
+
+    # 2. Exact-name matches directly inside XDG user dirs
+    raw_tokens = [app_id.strip(), app_name.strip()]
+    if " " in app_name.strip():
+        raw_tokens.append(app_name.strip().replace(" ", "-"))
+    candidates: set[str] = set()
+    for raw in raw_tokens:
+        low = raw.lower()
+        if len(low) >= 3 and "/" not in low and "\\" not in low and ".." not in low and low not in _GENERIC_DATA_DIR_NAMES:
+            candidates.add(low)
+
+    if candidates:
+        for root in (cfg, data, cache):
+            if not root.is_dir():
+                continue
+            try:
+                children = sorted(root.iterdir(), key=lambda p: p.name.lower())
+            except OSError:
+                continue
+            for child in children:
+                if child.name.lower() in candidates:
+                    _add_if_valid(child)
+    return found
+
+
+def _is_safe_appimage_data_dir(
+    dpath: str,
+    appimage_path: str = "",
+    *,
+    home_dir: Path | None = None,
+) -> bool:
+    if not dpath or os.path.islink(dpath) or not os.path.isdir(dpath):
+        return False
+    real = os.path.realpath(dpath)
+    if appimage_path:
+        sidecars = {
+            os.path.realpath(f"{appimage_path}.home"),
+            os.path.realpath(f"{appimage_path}.config"),
+        }
+        if real in sidecars:
+            return True
+    home = home_dir if home_dir is not None else Path.home()
+    home_real = os.path.realpath(str(home))
+    if not real.startswith(home_real + os.sep):
+        return False
+    if real in _protected_user_roots(home):
+        return False
+    return True
+
+
 def uninstall_appimage(
     appimage_path: str,
     desktop_path: str,
     icon_path: str = "",
     log_cb: Callable[[str], None] | None = None,
+    data_dirs: list[str] | None = None,
 ) -> tuple[bool, str]:
-    """Remove an AppImage binary, its desktop shortcut, and its managed icon."""
+    """Remove an AppImage binary, its desktop shortcut, its managed icon, and optional data dirs."""
     errors: list[str] = []
     if desktop_path and os.path.isfile(desktop_path):
         try:
@@ -1215,6 +1356,16 @@ def uninstall_appimage(
                 os.unlink(ico_real)
                 if log_cb:
                     log_cb(_("Removed managed icon: {path}").format(path=ico_real))
+        except OSError as exc:
+            errors.append(str(exc))
+
+    for dpath in data_dirs or []:
+        if not _is_safe_appimage_data_dir(dpath, appimage_path=appimage_path):
+            continue
+        try:
+            shutil.rmtree(dpath)
+            if log_cb:
+                log_cb(_("Removed app data folder: {path}").format(path=dpath))
         except OSError as exc:
             errors.append(str(exc))
 

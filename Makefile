@@ -73,7 +73,8 @@ deb:
 	mv -f ../debpilot_*_all.deb ../debpilot_*.buildinfo ../debpilot_*.changes dist/
 
 appimage: all
-	bash scripts/build-appimage.sh dist
+	bash scripts/build-appimage.sh dist --arch x86_64
+	bash scripts/build-appimage.sh dist --arch aarch64
 
 apt-repo: deb
 	bash scripts/build-apt-repo.sh dist apt-repo

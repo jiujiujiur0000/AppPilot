@@ -2162,55 +2162,167 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                 self.assertEqual(helper.main(), 0)
             self.assertEqual(cmds, [(["snap", "remove", "--purge", "firefox", "mission-center"], False)])
 
+    def test_appimage_data_dirs_and_safe_cleanup(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            home = Path(tmpdir) / "home"
+            cfg = home / ".config"
+            data = home / ".local" / "share"
+            cache = home / ".cache"
+            apps_dir = home / "Applications"
+            for d in (cfg / "giligili", data / "GiliGili", cache / "giligili", cfg / "other", cfg / "app", apps_dir):
+                d.mkdir(parents=True)
+            ai_bin = apps_dir / "giligili.AppImage"
+            ai_bin.write_bytes(b"bin")
+            portable = apps_dir / "giligili.AppImage.config"
+            portable.mkdir()
+            sym_target = home / "real_target"
+            sym_target.mkdir()
+            os.symlink(sym_target, cfg / "giligili-link")
+            os.symlink(sym_target, data / "giligili")
+
+            found = fmt.discover_appimage_data_dirs(
+                "giligili",
+                "GiliGili",
+                str(ai_bin),
+                home_dir=home,
+                config_home=cfg,
+                data_home=data,
+                cache_home=cache,
+            )
+            self.assertEqual(
+                found,
+                [str(portable), str(cfg / "giligili"), str(data / "GiliGili"), str(cache / "giligili")],
+            )
+
+            with (
+                mock.patch.object(fmt.Path, "home", return_value=home),
+                mock.patch.object(fmt, "user_applications_dir", return_value=data / "applications"),
+                mock.patch.object(fmt, "user_appimage_icons_dir", return_value=data / "icons" / "debpilot-appimage"),
+                mock.patch.object(fmt, "appimage_apps_dir", return_value=apps_dir),
+            ):
+                ok, err = fmt.uninstall_appimage(
+                    str(ai_bin),
+                    "",
+                    "",
+                    data_dirs=[*found, str(home), str(cfg)],
+                )
+                self.assertTrue(ok, err)
+            self.assertFalse(portable.exists())
+            self.assertFalse((cfg / "giligili").exists())
+            self.assertFalse((data / "GiliGili").exists())
+            self.assertFalse((cache / "giligili").exists())
+            self.assertTrue(home.is_dir())
+            self.assertTrue(cfg.is_dir())
+            self.assertTrue((cfg / "other").is_dir())
+            self.assertTrue(sym_target.is_dir())
+
+    def test_remove_preview_cache_and_fast_simulate(self) -> None:
+        seen_cmds: list[list[str]] = []
+
+        def fake_run(cmd, *args, **kwargs):
+            seen_cmds.append(list(cmd))
+            return subprocess.CompletedProcess(cmd, 0, stdout="Remv pkg-a [1.0]\nRemv dep-x [2.0]\n", stderr="")
+
+        with mock.patch.object(gui.subprocess, "run", side_effect=fake_run):
+            ok, extra, err = gui.simulate_apt_remove(["pkg-a"])
+        self.assertTrue(ok)
+        self.assertEqual(extra, ["dep-x"])
+        self.assertEqual(err, "")
+        self.assertIn("Dir::State::Lists=/nonexistent", seen_cmds[0])
+
+        cases = [
+            ("0.12.3+~0+20250330+~0.30.0+~0.37.2+~0.3.5-6", "0.12.3"),
+            ("8:7.1.2.18+dfsg1-1", "7.1.2.18"),
+            ("6.4.13-5ubuntu0.1", "6.4.13"),
+            ("10.7.0-1~resolute", "10.7.0"),
+            ("1.151.0-1797318014", "1.151.0"),
+            ("0.9.5+2026112607", "0.9.5"),
+            ("0.228build1", "0.228"),
+            ("2.6.0-rc", "2.6.0-rc"),
+            ("1.5.34~rc2-1ubuntu0.1", "1.5.34~rc2"),
+            ("0+git.bbc2ed78", "0+git.bbc2ed78"),
+        ]
+        for raw, expected in cases:
+            self.assertEqual(gui._format_display_version(raw), expected, raw)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cache_file = Path(tmpdir) / "remove_preview.json"
+            app_v1 = gui.InstalledDesktopApp(
+                package="pkg-a", app_name="Pkg A", desktop_names=["Pkg A"], icon_value="",
+                version="1.0", arch="amd64", summary="", installed_size_bytes=1024,
+                installed_size="1.0 KB", origin_kind="local", origin_detail="", is_manual=True,
+            )
+            app_v2 = gui.InstalledDesktopApp(**{**vars(app_v1), "version": "2.0"})
+            with mock.patch.object(gui, "_remove_preview_cache_path", return_value=cache_file):
+                self.assertIsNone(gui._get_cached_companions([app_v1]))
+                gui._store_cached_companions([app_v1], ["pkg-a-data"], 4096)
+                self.assertEqual(gui._get_cached_companions([app_v1]), (["pkg-a-data"], 4096))
+                self.assertIsNone(gui._get_cached_companions([app_v2]))
+
+                gui._store_cached_remove_impact(["pkg-a"], True, ["dep-x"], "", dpkg_sig="11:22")
+                self.assertEqual(
+                    gui._get_cached_remove_impact(["pkg-a"], dpkg_sig="11:22"),
+                    (True, True, ["dep-x"], ""),
+                )
+                self.assertEqual(
+                    gui._get_cached_remove_impact(["pkg-a"], dpkg_sig="33:44"),
+                    (False, True, ["dep-x"], ""),
+                )
+
     def test_build_appimage_script(self) -> None:
         import struct
 
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = Path(tmpdir)
-            stub = tmp / "runtime-x86_64"
-            header = bytearray(192)
-            header[0:4] = b"\x7fELF"
-            header[4] = 2  # ELFCLASS64
-            header[5] = 1  # ELFDATA2LSB
-            header[6] = 1  # EV_CURRENT
-            header[8:11] = b"AI\x02"
-            struct.pack_into("<H", header, 16, 2)
-            struct.pack_into("<H", header, 18, 62)
-            struct.pack_into("<Q", header, 40, 128)
-            struct.pack_into("<H", header, 52, 64)
-            struct.pack_into("<H", header, 58, 64)
-            struct.pack_into("<H", header, 60, 1)
-            marker = b"libfuse3.so.3\x00"
-            header[64 : 64 + len(marker)] = marker
-            stub.write_bytes(bytes(header))
-
             out_dir = tmp / "out"
-            subprocess.run(
-                [
-                    "bash",
-                    str(REPO_ROOT / "scripts" / "build-appimage.sh"),
-                    str(out_dir),
-                    "--version",
-                    "0.6.0",
-                    "--runtime",
-                    str(stub),
-                ],
-                check=True,
-                capture_output=True,
-            )
-            out_file = out_dir / "DebPilot-0.6.0-x86_64.AppImage"
-            self.assertTrue(out_file.is_file())
-            self.assertTrue(os.access(out_file, os.X_OK))
+            for arch, e_machine, expected_deb_arch in (("x86_64", 62, "amd64"), ("aarch64", 183, "arm64")):
+                stub = tmp / f"runtime-{arch}"
+                header = bytearray(192)
+                header[0:4] = b"\x7fELF"
+                header[4] = 2  # ELFCLASS64
+                header[5] = 1  # ELFDATA2LSB
+                header[6] = 1  # EV_CURRENT
+                header[8:11] = b"AI\x02"
+                struct.pack_into("<H", header, 16, 2)
+                struct.pack_into("<H", header, 18, e_machine)
+                struct.pack_into("<Q", header, 40, 128)
+                struct.pack_into("<H", header, 52, 64)
+                struct.pack_into("<H", header, 58, 64)
+                struct.pack_into("<H", header, 60, 1)
+                marker = b"libfuse3.so.3\x00"
+                header[64 : 64 + len(marker)] = marker
+                stub.write_bytes(bytes(header))
 
+                subprocess.run(
+                    [
+                        "bash",
+                        str(REPO_ROOT / "scripts" / "build-appimage.sh"),
+                        str(out_dir),
+                        "--version",
+                        "0.6.1",
+                        "--arch",
+                        arch,
+                        "--runtime",
+                        str(stub),
+                    ],
+                    check=True,
+                    capture_output=True,
+                )
+                out_file = out_dir / f"DebPilot-0.6.1-{arch}.AppImage"
+                self.assertTrue(out_file.is_file())
+                self.assertTrue(os.access(out_file, os.X_OK))
+
+                info = fmt.inspect_appimage(str(out_file))
+                self.assertEqual(info.app_name, "DebPilot")
+                self.assertEqual(info.version, "0.6.1")
+                self.assertEqual(info.arch, expected_deb_arch)
+                self.assertFalse(info.needs_fuse2)
+                self.assertIsNotNone(info.extracted_icon)
+                ext = info.extracted_icon["ext"] if isinstance(info.extracted_icon, dict) else info.extracted_icon.ext
+                self.assertEqual(ext, ".svg")
+
+            out_file = out_dir / "DebPilot-0.6.1-x86_64.AppImage"
             info = fmt.inspect_appimage(str(out_file))
-            self.assertEqual(info.app_name, "DebPilot")
-            self.assertEqual(info.version, "0.6.0")
-            self.assertEqual(info.arch, "amd64")
-            self.assertFalse(info.needs_fuse2)
-            self.assertIsNotNone(info.extracted_icon)
-            ext = info.extracted_icon["ext"] if isinstance(info.extracted_icon, dict) else info.extracted_icon.ext
-            self.assertEqual(ext, ".svg")
-
             listing = subprocess.run(
                 ["unsquashfs", "-q", "-o", str(info.squashfs_offset), "-l", str(out_file)],
                 check=True,
@@ -2568,6 +2680,144 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                     dispatched_snap,
                     [("snap-remove", ["mission-center"]), ("snap-purge", ["mission-center"])],
                 )
+
+                # Verify AppImage dialog without data dirs uses "Uninstall" and has no switch
+                ai_app = mixed[1]
+                captured_ai_dialogs: list[Adw.AlertDialog] = []
+                with (
+                    mock.patch.object(fmt, "discover_appimage_data_dirs", return_value=[]),
+                    mock.patch.object(
+                        Adw.AlertDialog,
+                        "present",
+                        lambda dlg, _parent=None: captured_ai_dialogs.append(dlg),
+                    ),
+                ):
+                    win._open_installed_remove_dialog([ai_app])
+                ai_dlg_clean = captured_ai_dialogs[-1]
+                self.assertIsNone(ai_dlg_clean.get_extra_child())
+                self.assertEqual(ai_dlg_clean.get_response_label("confirm"), "Uninstall")
+
+                # Verify AppImage dialog WITH detected data dirs offers opt-in purge & passes data_dirs
+                fake_data_dir = str(tmp / "giligili-cfg")
+                with (
+                    mock.patch.object(fmt, "discover_appimage_data_dirs", return_value=[fake_data_dir]),
+                    mock.patch.object(
+                        Adw.AlertDialog,
+                        "present",
+                        lambda dlg, _parent=None: captured_ai_dialogs.append(dlg),
+                    ),
+                ):
+                    win._open_installed_remove_dialog([ai_app])
+                ai_dlg_data = captured_ai_dialogs[-1]
+                ai_switch = find_switch_row(ai_dlg_data.get_extra_child())
+                self.assertIsNotNone(ai_switch)
+                # No static "Safe to remove" ActionRow (only SwitchRow is inside extra_child)
+                found_action_rows = []
+                w_stack = [ai_dlg_data.get_extra_child()]
+                while w_stack:
+                    cur = w_stack.pop()
+                    if cur is None:
+                        continue
+                    if type(cur) is Adw.ActionRow:
+                        found_action_rows.append(cur)
+                    ch = cur.get_first_child()
+                    while ch is not None:
+                        w_stack.append(ch)
+                        ch = ch.get_next_sibling()
+                self.assertEqual(found_action_rows, [])
+                self.assertFalse(ai_switch.get_active())
+                self.assertEqual(ai_dlg_data.get_response_label("confirm"), "Uninstall Only")
+                ai_switch.set_active(True)
+                self.assertEqual(ai_dlg_data.get_response_label("confirm"), "Purge Completely")
+                with mock.patch.object(win, "_dispatch_next_queued_action"):
+                    ai_dlg_data.emit("response", "confirm")
+                self.assertEqual(win._action_queue[0][0], "appimage-remove")
+                self.assertEqual(win._action_queue[0][1][0][3], [fake_data_dir])
+                win._action_queue.clear()
+
+                # Verify two-tier .deb remove preview cache (companions by pkg=ver, impact by dpkg_sig)
+                deb_cached_app = mixed[0]
+                cache_file = tmp / "remove_preview.json"
+                with (
+                    mock.patch.object(gui, "_remove_preview_cache_path", return_value=cache_file),
+                    mock.patch.object(gui, "_dpkg_status_fingerprint", return_value="100:500"),
+                    mock.patch.object(gui, "discover_related_split_packages", return_value=([], 0)) as comp_m,
+                    mock.patch.object(gui, "simulate_apt_remove", return_value=(True, [], "")) as sim_m,
+                    mock.patch.object(
+                        gui.threading,
+                        "Thread",
+                        side_effect=lambda target, daemon=True: mock.Mock(start=target),
+                    ),
+                ):
+                    dlg_c1, _pc1, imp_c1 = win._build_remove_dialog_with_impact(
+                        batch_items=[
+                            gui.DebInfo(
+                                path="", package="local-demo", version="1.0", arch="amd64",
+                                maintainer="", homepage="", installed_size="1.0 KB", file_size="0 B",
+                                summary="Local Demo", description="", depends="",
+                                installed_version="1.0", installed_status="ii", relation="same",
+                            )
+                        ],
+                        display_names=["Local Demo"],
+                    )
+                    win._present_remove_dialog_with_impact(dlg_c1, ["local-demo"], imp_c1, companion_apps=[deb_cached_app])
+                    while GLib.MainContext.default().pending():
+                        GLib.MainContext.default().iteration(False)
+                    self.assertEqual(comp_m.call_count, 1)
+                    self.assertEqual(sim_m.call_count, 1)
+                    dlg_c1.force_close()
+
+                    # Exact dpkg_sig hit -> 0 companion scans, 0 simulations
+                    comp_m.reset_mock()
+                    sim_m.reset_mock()
+                    dlg_c2, _pc2, imp_c2 = win._build_remove_dialog_with_impact(
+                        batch_items=[
+                            gui.DebInfo(
+                                path="", package="local-demo", version="1.0", arch="amd64",
+                                maintainer="", homepage="", installed_size="1.0 KB", file_size="0 B",
+                                summary="Local Demo", description="", depends="",
+                                installed_version="1.0", installed_status="ii", relation="same",
+                            )
+                        ],
+                        display_names=["Local Demo"],
+                    )
+                    win._present_remove_dialog_with_impact(dlg_c2, ["local-demo"], imp_c2, companion_apps=[deb_cached_app])
+                    self.assertEqual(comp_m.call_count, 0)
+                    self.assertEqual(sim_m.call_count, 0)
+                    self.assertFalse(imp_c2.get_visible())
+                    dlg_c2.force_close()
+
+                # Stale dpkg_sig with same app version -> 0 companion scans, 1 fast simulation
+                with (
+                    mock.patch.object(gui, "_remove_preview_cache_path", return_value=cache_file),
+                    mock.patch.object(gui, "_dpkg_status_fingerprint", return_value="200:600"),
+                    mock.patch.object(gui, "discover_related_split_packages", return_value=([], 0)) as comp_m,
+                    mock.patch.object(gui, "simulate_apt_remove", return_value=(True, ["dep-b"], "")) as sim_m,
+                    mock.patch.object(
+                        gui.threading,
+                        "Thread",
+                        side_effect=lambda target, daemon=True: mock.Mock(start=target),
+                    ),
+                ):
+                    dlg_c3, _pc3, imp_c3 = win._build_remove_dialog_with_impact(
+                        batch_items=[
+                            gui.DebInfo(
+                                path="", package="local-demo", version="1.0", arch="amd64",
+                                maintainer="", homepage="", installed_size="1.0 KB", file_size="0 B",
+                                summary="Local Demo", description="", depends="",
+                                installed_version="1.0", installed_status="ii", relation="same",
+                            )
+                        ],
+                        display_names=["Local Demo"],
+                    )
+                    win._present_remove_dialog_with_impact(dlg_c3, ["local-demo"], imp_c3, companion_apps=[deb_cached_app])
+                    while GLib.MainContext.default().pending():
+                        GLib.MainContext.default().iteration(False)
+                    self.assertEqual(comp_m.call_count, 0)
+                    self.assertEqual(sim_m.call_count, 1)
+                    self.assertTrue(imp_c3.get_visible())
+                    self.assertIn("dep-b", imp_c3.get_subtitle())
+                    dlg_c3.force_close()
 
                 # Verify HeaderBar navigation ordering: installed_nav_btn precedes open_btn
                 self.assertIs(win.installed_nav_btn.get_next_sibling(), win.open_btn)

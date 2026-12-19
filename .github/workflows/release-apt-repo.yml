@@ -37,9 +37,10 @@ jobs:
           cp ../debpilot_*.deb dist/
           lintian --info dist/debpilot_*.deb || true
 
-      - name: Build AppImage package
+      - name: Build AppImage packages
         run: |
-          bash scripts/build-appimage.sh dist
+          bash scripts/build-appimage.sh dist --arch x86_64
+          bash scripts/build-appimage.sh dist --arch aarch64
           ls -lh dist/DebPilot-*.AppImage
 
       - name: Generate static APT repository

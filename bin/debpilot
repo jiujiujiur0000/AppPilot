@@ -50,7 +50,7 @@ except (ImportError, ValueError):
     GioUnix = None
 
 
-APP_VERSION = "0.6.0"
+APP_VERSION = "0.6.1"
 APP_ID = "dev.debpilot.DebPilot"
 DESKTOP_ID = f"{APP_ID}.desktop"
 DEB_MIME_TYPES = ("application/vnd.debian.binary-package", "application/x-deb")
@@ -469,6 +469,27 @@ def format_kib(kib_str: str) -> str:
     return format_bytes(size_bytes) if size_bytes is not None else _("Unknown")
 
 
+def _format_display_version(raw_version: str) -> str:
+    raw = (raw_version or "").strip()
+    if not raw or raw == _("Unknown"):
+        return raw
+    ver = re.sub(r"^\d+:", "", raw)
+    stripped_rev = re.sub(r"-\d[^-]*$", "", ver)
+    if stripped_rev:
+        ver = stripped_rev
+    stripped_mut = re.sub(r"\+(?:~|dfsg|ds|repack|deb|ubuntu|nmu).*$", "", ver, flags=re.IGNORECASE)
+    if stripped_mut:
+        ver = stripped_mut
+    if "+" in ver:
+        prefix = ver.split("+", 1)[0]
+        if prefix and "." in prefix:
+            ver = prefix
+    stripped_build = re.sub(r"build\d+$", "", ver)
+    if stripped_build:
+        ver = stripped_build
+    return ver or raw
+
+
 @dataclass
 class ExtractedIcon:
     data: bytes | None = None
@@ -655,6 +676,163 @@ def save_installed_apps_cache(apps: list[InstalledDesktopApp], lang: str | None 
             tmp_path.unlink(missing_ok=True)
         except OSError:
             pass
+
+
+REMOVE_PREVIEW_CACHE_SCHEMA = 1
+REMOVE_PREVIEW_CACHE_MAX_ENTRIES = 200
+_REMOVE_PREVIEW_CACHE_LOCK = threading.Lock()
+
+
+def _remove_preview_cache_path() -> Path:
+    return _installed_apps_cache_path().parent / "remove_preview.json"
+
+
+def _dpkg_status_fingerprint(status_path: str = "/var/lib/dpkg/status") -> str:
+    try:
+        st = os.stat(status_path)
+        return f"{st.st_mtime_ns}:{st.st_size}"
+    except OSError:
+        return ""
+
+
+def _companion_cache_key(apps: list[InstalledDesktopApp]) -> str:
+    seed_apps = [a for a in apps if a.origin_kind in ("local", "third_party")]
+    return ",".join(f"{a.package}={a.version}" for a in sorted(seed_apps, key=lambda x: x.package))
+
+
+def _impact_cache_key(pkgs: list[str]) -> str:
+    return ",".join(sorted(dict.fromkeys(pkgs)))
+
+
+def _empty_remove_preview_cache() -> dict:
+    return {"schema": REMOVE_PREVIEW_CACHE_SCHEMA, "companions": {}, "impacts": {}}
+
+
+def load_remove_preview_cache() -> dict:
+    path = _remove_preview_cache_path()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return _empty_remove_preview_cache()
+    if not isinstance(data, dict) or data.get("schema") != REMOVE_PREVIEW_CACHE_SCHEMA:
+        return _empty_remove_preview_cache()
+    companions = data.get("companions")
+    impacts = data.get("impacts")
+    return {
+        "schema": REMOVE_PREVIEW_CACHE_SCHEMA,
+        "companions": companions if isinstance(companions, dict) else {},
+        "impacts": impacts if isinstance(impacts, dict) else {},
+    }
+
+
+def save_remove_preview_cache(cache: dict) -> None:
+    path = _remove_preview_cache_path()
+    companions = cache.get("companions")
+    impacts = cache.get("impacts")
+    if not isinstance(companions, dict):
+        companions = {}
+    if not isinstance(impacts, dict):
+        impacts = {}
+    for bucket in (companions, impacts):
+        if len(bucket) > REMOVE_PREVIEW_CACHE_MAX_ENTRIES:
+            ordered = sorted(
+                bucket.items(),
+                key=lambda kv: kv[1].get("ts", 0) if isinstance(kv[1], dict) else 0,
+            )
+            drop_n = len(bucket) - REMOVE_PREVIEW_CACHE_MAX_ENTRIES
+            for k, _v in ordered[:drop_n]:
+                bucket.pop(k, None)
+    payload = {
+        "schema": REMOVE_PREVIEW_CACHE_SCHEMA,
+        "companions": companions,
+        "impacts": impacts,
+    }
+    tmp_path = path.with_suffix(f".tmp.{os.getpid()}.{threading.get_ident()}")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp_path, path)
+    except OSError:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def _get_cached_companions(apps: list[InstalledDesktopApp]) -> tuple[list[str], int] | None:
+    key = _companion_cache_key(apps)
+    if not key:
+        return None
+    with _REMOVE_PREVIEW_CACHE_LOCK:
+        entry = load_remove_preview_cache()["companions"].get(key)
+    if not isinstance(entry, dict):
+        return None
+    pkgs = entry.get("pkgs")
+    total_bytes = entry.get("bytes", 0)
+    if not isinstance(pkgs, list) or not all(isinstance(p, str) for p in pkgs):
+        return None
+    if isinstance(total_bytes, bool) or not isinstance(total_bytes, (int, float)):
+        total_bytes = 0
+    return list(pkgs), int(total_bytes)
+
+
+def _store_cached_companions(apps: list[InstalledDesktopApp], pkgs: list[str], total_bytes: int) -> None:
+    key = _companion_cache_key(apps)
+    if not key:
+        return
+    with _REMOVE_PREVIEW_CACHE_LOCK:
+        cache = load_remove_preview_cache()
+        cache["companions"][key] = {
+            "pkgs": list(pkgs),
+            "bytes": int(total_bytes),
+            "ts": round(time.time(), 3),
+        }
+        save_remove_preview_cache(cache)
+
+
+def _get_cached_remove_impact(
+    pkgs: list[str],
+    dpkg_sig: str | None = None,
+) -> tuple[bool, bool, list[str], str] | None:
+    key = _impact_cache_key(pkgs)
+    if not key:
+        return None
+    sig = _dpkg_status_fingerprint() if dpkg_sig is None else dpkg_sig
+    with _REMOVE_PREVIEW_CACHE_LOCK:
+        entry = load_remove_preview_cache()["impacts"].get(key)
+    if not isinstance(entry, dict):
+        return None
+    ok = entry.get("ok")
+    extra = entry.get("extra")
+    err = entry.get("err", "")
+    cached_sig = entry.get("dpkg_sig", "")
+    if not isinstance(ok, bool) or not isinstance(extra, list) or not all(isinstance(p, str) for p in extra):
+        return None
+    exact_sig = bool(sig and cached_sig and sig == cached_sig)
+    return exact_sig, ok, list(extra), str(err or "")
+
+
+def _store_cached_remove_impact(
+    pkgs: list[str],
+    ok: bool,
+    extra_removed: list[str],
+    err: str,
+    dpkg_sig: str | None = None,
+) -> None:
+    key = _impact_cache_key(pkgs)
+    if not key:
+        return
+    sig = _dpkg_status_fingerprint() if dpkg_sig is None else dpkg_sig
+    with _REMOVE_PREVIEW_CACHE_LOCK:
+        cache = load_remove_preview_cache()
+        cache["impacts"][key] = {
+            "ok": bool(ok),
+            "extra": list(extra_removed),
+            "err": str(err or ""),
+            "dpkg_sig": sig,
+            "ts": round(time.time(), 3),
+        }
+        save_remove_preview_cache(cache)
 
 
 def _norm_archive_path(path: str) -> str:
@@ -1974,7 +2152,18 @@ def simulate_apt_remove(packages: list[str], purge: bool = False) -> tuple[bool,
         return True, [], ""
     env = os.environ.copy()
     env["LC_ALL"] = "C.UTF-8"
-    cmd = ["apt-get", "--simulate", "purge" if purge else "remove", *packages]
+    cmd = [
+        "apt-get",
+        "--simulate",
+        "purge" if purge else "remove",
+        "-o",
+        "Dir::State::Lists=/nonexistent",
+        "-o",
+        "Dir::Cache::pkgcache=",
+        "-o",
+        "Dir::Cache::srcpkgcache=",
+        *packages,
+    ]
     res = subprocess.run(cmd, capture_output=True, text=True, env=env)
     combined = (res.stdout + "\n" + res.stderr).strip()
     if res.returncode != 0:
@@ -3457,7 +3646,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         if app.installed_size and app.installed_size != _("Unknown"):
             sub_parts.append(app.installed_size)
         if app.version and app.version != _("Unknown"):
-            sub_parts.append(app.version)
+            sub_parts.append(_format_display_version(app.version))
         source_lbl = self._installed_app_source_label(app)
         if source_lbl:
             sub_parts.append(source_lbl)
@@ -3615,7 +3804,17 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             )
             return
 
-        # AppImage, Flatpak, or mixed multi-format uninstall
+        # AppImage, Flatpak, Snap, or mixed multi-format uninstall
+        ai_data_map: dict[str, list[str]] = {
+            a.package: fmt.discover_appimage_data_dirs(a.package, a.app_name, a.appimage_path)
+            for a in ai_apps
+        }
+        all_ai_data_dirs = [p for paths in ai_data_map.values() for p in paths]
+
+        def _shorten_home(path: str) -> str:
+            home_prefix = str(Path.home()) + os.sep
+            return "~/" + path[len(home_prefix) :] if path.startswith(home_prefix) else path
+
         is_multi = len(apps) > 1
         heading = (
             _("Uninstall {count} apps?").format(count=len(apps))
@@ -3636,13 +3835,19 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         opts_list.add_css_class("boxed-list")
 
         purge_row: Adw.SwitchRow | None = None
-        if deb_apps or fp_apps or snap_apps:
-            if snap_apps and not deb_apps and not fp_apps:
+        if deb_apps or fp_apps or snap_apps or all_ai_data_dirs:
+            if ai_apps and not deb_apps and not fp_apps and not snap_apps:
+                purge_title = _("Delete user data & config")
+                purge_sub = _shorten_home(all_ai_data_dirs[0]) if len(all_ai_data_dirs) == 1 else ""
+            elif snap_apps and not deb_apps and not fp_apps and not all_ai_data_dirs:
                 purge_title = _("Purge app data & snapshot")
                 purge_sub = _("Removes Snap without saving a backup snapshot (snap remove --purge)")
-            elif fp_apps and not deb_apps and not snap_apps:
+            elif fp_apps and not deb_apps and not snap_apps and not all_ai_data_dirs:
                 purge_title = _("Delete app data & configuration")
                 purge_sub = _("Also remove Flatpak user data (~/.var/app)")
+            elif all_ai_data_dirs:
+                purge_title = _("Purge configuration files & app data")
+                purge_sub = _("Also remove configs, user data, and detected folders")
             elif snap_apps:
                 purge_title = _("Purge configuration files & app data")
                 purge_sub = _("Also remove configs, user data, and Snap snapshots")
@@ -3652,37 +3857,41 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             purge_row = Adw.SwitchRow(title=esc(purge_title), subtitle=esc(purge_sub))
             opts_list.append(purge_row)
 
-        impact_row = Adw.ActionRow(title=esc(_("Removal Impact")))
-        impact_row.set_subtitle_selectable(True)
-        if ai_apps and not deb_apps and not fp_apps and not snap_apps:
-            impact_row.set_title(esc(_("Safe to remove")))
-            impact_row.set_subtitle(esc(_("Removes the AppImage copy, desktop shortcut, and extracted icon")))
-        elif fp_apps and not deb_apps and not ai_apps and not snap_apps:
-            impact_row.set_title(esc(_("Safe to remove")))
-            impact_row.set_subtitle(esc(_("Removes the Flatpak app; user data is kept unless enabled above")))
-        elif snap_apps and not deb_apps and not ai_apps and not fp_apps:
-            impact_row.set_title(esc(_("Safe to remove")))
-            impact_row.set_subtitle(esc(_("Removes the Snap app; a snapshot is saved unless purged above")))
-        elif deb_apps:
-            impact_row.set_subtitle(esc(_("Checking dependent .deb packages affected by removal…")))
-        else:
-            impact_row.set_title(esc(_("Safe to remove")))
-            parts: list[str] = []
-            if ai_apps:
-                parts.append(_("{count} AppImage").format(count=len(ai_apps)))
-            if fp_apps:
-                parts.append(_("{count} Flatpak").format(count=len(fp_apps)))
-            if snap_apps:
-                parts.append(_("{count} Snap").format(count=len(snap_apps)))
-            impact_row.set_subtitle(
-                esc(_("Will remove: {items}").format(items=", ".join(parts)))
+        impact_row: Adw.ActionRow | None = None
+        if deb_apps:
+            impact_row = Adw.ActionRow(
+                title=esc(_("Removal Impact")),
+                subtitle=esc(_("Checking dependent .deb packages affected by removal…")),
             )
-        opts_list.append(impact_row)
-        extra_box.append(opts_list)
-        dialog.set_extra_child(extra_box)
+            impact_row.set_subtitle_selectable(True)
+            opts_list.append(impact_row)
+        if purge_row is not None or impact_row is not None:
+            extra_box.append(opts_list)
+
+        show_data_expander = bool(all_ai_data_dirs) and not (
+            ai_apps and not deb_apps and not fp_apps and not snap_apps and len(all_ai_data_dirs) == 1
+        )
+        if show_data_expander:
+            data_expander = Gtk.Expander(
+                label=_("View data folders ({count})").format(count=len(all_ai_data_dirs))
+            )
+            data_scroll = Gtk.ScrolledWindow(max_content_height=140, propagate_natural_height=True)
+            data_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+            data_lbl = Gtk.Label(xalign=0, wrap=True, selectable=True)
+            data_lbl.add_css_class("dim-label")
+            data_lbl.add_css_class("caption")
+            data_lbl.set_margin_top(4)
+            data_lbl.set_text("\n".join(_shorten_home(p) for p in all_ai_data_dirs))
+            data_scroll.set_child(data_lbl)
+            data_expander.set_child(data_scroll)
+            extra_box.append(data_expander)
+
+        if purge_row is not None or impact_row is not None or show_data_expander:
+            dialog.set_extra_child(extra_box)
 
         dialog.add_response("cancel", _("Cancel"))
-        dialog.add_response("confirm", _("Uninstall Only"))
+        confirm_label = _("Uninstall Only") if purge_row is not None else _("Uninstall")
+        dialog.add_response("confirm", confirm_label)
         dialog.set_response_appearance("confirm", Adw.ResponseAppearance.DESTRUCTIVE)
         dialog.set_default_response("cancel")
         dialog.set_close_response("cancel")
@@ -3697,7 +3906,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             if resp != "confirm" or self.busy:
                 return
             purge = purge_row.get_active() if purge_row is not None else False
-            self._start_mixed_uninstall(apps, purge=purge)
+            self._start_mixed_uninstall(apps, purge=purge, ai_data_map=ai_data_map)
 
         dialog.connect("response", on_resp)
         dialog_open = True
@@ -3707,16 +3916,30 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             dialog_open = False
 
         dialog.connect("closed", on_closed)
+
+        need_deb_sim = False
+        cur_sig = ""
+        deb_pkgs: list[str] = []
+        if deb_apps and impact_row is not None:
+            deb_pkgs = [a.package for a in deb_apps]
+            cur_sig = _dpkg_status_fingerprint()
+            cached_imp = _get_cached_remove_impact(deb_pkgs, dpkg_sig=cur_sig)
+            if cached_imp is not None:
+                exact_sig, ok, extra_removed, err = cached_imp
+                self._update_remove_impact_row(impact_row, ok, extra_removed, err)
+                need_deb_sim = not exact_sig
+            else:
+                need_deb_sim = True
+
         dialog.present(self)
 
-        if deb_apps:
-            deb_pkgs = [a.package for a in deb_apps]
-
+        if deb_apps and need_deb_sim and impact_row is not None:
             def sim_worker() -> None:
                 ok, extra_removed, err = simulate_apt_remove(deb_pkgs)
+                _store_cached_remove_impact(deb_pkgs, ok, extra_removed, err, dpkg_sig=cur_sig)
 
                 def apply_sim() -> bool:
-                    if not dialog_open:
+                    if not dialog_open or impact_row is None:
                         return False
                     self._update_remove_impact_row(impact_row, ok, extra_removed, err)
                     return False
@@ -5124,6 +5347,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             impact_row.add_css_class("impact-warn-row")
             impact_row.set_title(esc(_("Unable to simulate removal")))
             impact_row.set_subtitle(esc(err or _("Unknown simulation error")))
+            impact_row.set_visible(True)
         elif extra_removed:
             impact_row.add_css_class("impact-warn-row")
             preview = ", ".join(extra_removed[:10])
@@ -5133,10 +5357,10 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 esc(_("⚠ Also removes {count} dependent packages").format(count=len(extra_removed)))
             )
             impact_row.set_subtitle(esc(preview))
+            impact_row.set_visible(True)
         else:
             impact_row.remove_css_class("impact-warn-row")
-            impact_row.set_title(esc(_("Safe to remove")))
-            impact_row.set_subtitle(esc(_("No additional dependent packages will be removed")))
+            impact_row.set_visible(False)
 
     def _present_remove_dialog_with_impact(
         self,
@@ -5147,6 +5371,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
     ) -> None:
         dialog_open = True
         sim_seq = 0
+        comp_bound = False
 
         def on_closed(_d) -> None:
             nonlocal dialog_open
@@ -5156,23 +5381,23 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         check_companions = bool(
             companion_apps and any(a.origin_kind in ("local", "third_party") for a in companion_apps)
         )
-        if check_companions and impact_row is not None:
-            dialog.set_response_enabled("confirm", False)
-            impact_row.set_subtitle(esc(_("Checking suite components & dependent packages…")))
-        dialog.present(self)
-
-        if impact_row is None or not pkgs:
-            return
-
         state = getattr(dialog, "_debpilot_remove_state", None)
         all_desktop_pkgs = {a.package for a in self.installed_apps}
+        cur_sig = _dpkg_status_fingerprint()
 
         def run_impact_async(target_list: list[str], seq_val: int) -> None:
+            cached = _get_cached_remove_impact(target_list, dpkg_sig=cur_sig)
+            if cached is not None and cached[0]:
+                if dialog_open and seq_val == sim_seq and impact_row is not None:
+                    self._update_remove_impact_row(impact_row, cached[1], cached[2], cached[3])
+                return
+
             def sim_worker() -> None:
                 ok, extra_removed, err = simulate_apt_remove(target_list)
+                _store_cached_remove_impact(target_list, ok, extra_removed, err, dpkg_sig=cur_sig)
 
                 def apply_sim() -> bool:
-                    if not dialog_open or seq_val != sim_seq:
+                    if not dialog_open or seq_val != sim_seq or impact_row is None:
                         return False
                     self._update_remove_impact_row(impact_row, ok, extra_removed, err)
                     return False
@@ -5181,64 +5406,114 @@ class DebInstallerWindow(Adw.ApplicationWindow):
 
             threading.Thread(target=sim_worker, daemon=True).start()
 
+        def apply_companions_ui(
+            companion_pkgs: list[str],
+            companion_bytes: int,
+            effective_pkgs: list[str],
+        ) -> None:
+            nonlocal comp_bound
+            if not companion_pkgs or not isinstance(state, dict) or impact_row is None:
+                return
+            comp_row: Adw.SwitchRow = state["companion_row"]
+            comp_exp: Gtk.Expander = state["companion_expander"]
+            comp_lbl: Gtk.Label = state["companion_list_label"]
+            active_pkgs: list[str] = state["active_pkgs"]
+
+            if companion_bytes > 0:
+                comp_subtitle = _("{count} packages · ~{size}").format(
+                    count=len(companion_pkgs),
+                    size=format_bytes(companion_bytes),
+                )
+            else:
+                comp_subtitle = _("{count} packages").format(count=len(companion_pkgs))
+
+            comp_row.set_title(esc(_("Include related packages")))
+            comp_row.set_subtitle(esc(comp_subtitle))
+            comp_row.set_tooltip_text("\n".join(companion_pkgs))
+            comp_lbl.set_text("\n".join(companion_pkgs))
+            comp_exp.set_label(_("View related packages ({count})").format(count=len(companion_pkgs)))
+            comp_row.set_active(True)
+            comp_row.set_visible(True)
+            comp_exp.set_visible(True)
+
+            active_pkgs[:] = effective_pkgs
+            self._pending_remove_pkgs = list(effective_pkgs)
+
+            if not comp_bound:
+                comp_bound = True
+
+                def on_comp_toggled(row: Adw.SwitchRow, _pspec) -> None:
+                    nonlocal sim_seq
+                    sim_seq += 1
+                    cur_seq = sim_seq
+                    updated = list(dict.fromkeys([*pkgs, *(companion_pkgs if row.get_active() else ())]))
+                    active_pkgs[:] = updated
+                    self._pending_remove_pkgs = list(updated)
+                    cached_t = _get_cached_remove_impact(updated, dpkg_sig=cur_sig)
+                    if cached_t is not None:
+                        self._update_remove_impact_row(impact_row, cached_t[1], cached_t[2], cached_t[3])
+                        if cached_t[0]:
+                            return
+                    else:
+                        impact_row.remove_css_class("impact-warn-row")
+                        impact_row.set_title(esc(_("Removal Impact")))
+                        impact_row.set_subtitle(esc(_("Checking dependent packages affected by removal…")))
+                        impact_row.set_visible(True)
+                    run_impact_async(updated, cur_seq)
+
+                comp_row.connect("notify::active", on_comp_toggled)
+
+        if impact_row is None or not pkgs:
+            dialog.present(self)
+            return
+
+        cached_comp: tuple[list[str], int] | None = (
+            _get_cached_companions(companion_apps) if (check_companions and companion_apps) else ([], 0)
+        )
+        if cached_comp is not None:
+            companion_pkgs, companion_bytes = cached_comp
+            effective_pkgs = list(dict.fromkeys([*pkgs, *companion_pkgs]))
+            if companion_pkgs:
+                apply_companions_ui(companion_pkgs, companion_bytes, effective_pkgs)
+            cached_imp = _get_cached_remove_impact(effective_pkgs, dpkg_sig=cur_sig)
+            if cached_imp is not None:
+                exact_sig, ok, extra_removed, err = cached_imp
+                self._update_remove_impact_row(impact_row, ok, extra_removed, err)
+                dialog.present(self)
+                if not exact_sig:
+                    run_impact_async(effective_pkgs, sim_seq)
+                return
+            dialog.present(self)
+            run_impact_async(effective_pkgs, sim_seq)
+            return
+
+        dialog.set_response_enabled("confirm", False)
+        impact_row.set_subtitle(esc(_("Checking suite components & dependent packages…")))
+        dialog.present(self)
+
         def worker() -> None:
-            nonlocal sim_seq
             companion_pkgs: list[str] = []
             companion_bytes = 0
             if check_companions and companion_apps:
                 try:
                     companion_pkgs, companion_bytes = discover_related_split_packages(companion_apps, all_desktop_pkgs)
+                    _store_cached_companions(companion_apps, companion_pkgs, companion_bytes)
                 except Exception:
                     companion_pkgs, companion_bytes = [], 0
             effective_pkgs = list(dict.fromkeys([*pkgs, *companion_pkgs]))
-            ok, extra_removed, err = simulate_apt_remove(effective_pkgs)
+            cached_imp = _get_cached_remove_impact(effective_pkgs, dpkg_sig=cur_sig)
+            if cached_imp is not None and cached_imp[0]:
+                ok, extra_removed, err = cached_imp[1], cached_imp[2], cached_imp[3]
+            else:
+                ok, extra_removed, err = simulate_apt_remove(effective_pkgs)
+                _store_cached_remove_impact(effective_pkgs, ok, extra_removed, err, dpkg_sig=cur_sig)
 
             def apply_ui() -> bool:
-                nonlocal sim_seq
                 if not dialog_open:
                     return False
-                if check_companions:
-                    dialog.set_response_enabled("confirm", True)
-                if companion_pkgs and isinstance(state, dict):
-                    comp_row: Adw.SwitchRow = state["companion_row"]
-                    comp_exp: Gtk.Expander = state["companion_expander"]
-                    comp_lbl: Gtk.Label = state["companion_list_label"]
-                    active_pkgs: list[str] = state["active_pkgs"]
-
-                    if companion_bytes > 0:
-                        comp_subtitle = _("{count} packages · ~{size}").format(
-                            count=len(companion_pkgs),
-                            size=format_bytes(companion_bytes),
-                        )
-                    else:
-                        comp_subtitle = _("{count} packages").format(count=len(companion_pkgs))
-
-                    comp_row.set_title(esc(_("Include related packages")))
-                    comp_row.set_subtitle(esc(comp_subtitle))
-                    comp_row.set_tooltip_text("\n".join(companion_pkgs))
-                    comp_lbl.set_text("\n".join(companion_pkgs))
-                    comp_exp.set_label(_("View related packages ({count})").format(count=len(companion_pkgs)))
-                    comp_row.set_active(True)
-                    comp_row.set_visible(True)
-                    comp_exp.set_visible(True)
-
-                    active_pkgs[:] = effective_pkgs
-                    self._pending_remove_pkgs = list(effective_pkgs)
-
-                    def on_comp_toggled(row: Adw.SwitchRow, _pspec) -> None:
-                        nonlocal sim_seq
-                        sim_seq += 1
-                        cur_seq = sim_seq
-                        updated = list(dict.fromkeys([*pkgs, *(companion_pkgs if row.get_active() else ())]))
-                        active_pkgs[:] = updated
-                        self._pending_remove_pkgs = list(updated)
-                        impact_row.remove_css_class("impact-warn-row")
-                        impact_row.set_title(esc(_("Removal Impact")))
-                        impact_row.set_subtitle(esc(_("Checking dependent packages affected by removal…")))
-                        run_impact_async(updated, cur_seq)
-
-                    comp_row.connect("notify::active", on_comp_toggled)
-
+                dialog.set_response_enabled("confirm", True)
+                if companion_pkgs:
+                    apply_companions_ui(companion_pkgs, companion_bytes, effective_pkgs)
                 self._update_remove_impact_row(impact_row, ok, extra_removed, err)
                 return False
 
@@ -5482,17 +5757,23 @@ class DebInstallerWindow(Adw.ApplicationWindow):
 
         self._start_unprivileged_task("appimage-install", _("Installing AppImage…"), worker)
 
-    def _run_appimage_uninstall(self, items: list[tuple[str, str, str]]) -> None:
+    def _run_appimage_uninstall(self, items: list[tuple]) -> None:
         def worker(emit_log, emit_progress) -> int:
             all_ok = True
             total = max(1, len(items))
-            for idx, (ai_path, d_path, ico_path) in enumerate(items):
+            for idx, entry in enumerate(items):
+                if len(entry) >= 4:
+                    ai_path, d_path, ico_path, data_dirs = entry[0], entry[1], entry[2], entry[3]
+                else:
+                    ai_path, d_path, ico_path = entry[0], entry[1], entry[2]
+                    data_dirs = []
                 emit_progress(idx / total, _("Removing AppImage…"))
                 ok, err = fmt.uninstall_appimage(
                     ai_path,
                     d_path,
                     ico_path,
                     log_cb=lambda line: emit_log(line, True),
+                    data_dirs=data_dirs,
                 )
                 if not ok:
                     all_ok = False
@@ -5589,8 +5870,23 @@ class DebInstallerWindow(Adw.ApplicationWindow):
 
         self._start_unprivileged_task(action, _("Removing Flatpak application…"), worker)
 
-    def _start_mixed_uninstall(self, apps: list[InstalledDesktopApp], *, purge: bool) -> None:
-        ai_items = [(a.appimage_path, a.desktop_path, a.managed_icon_path) for a in apps if a.pkg_kind == "appimage"]
+    def _start_mixed_uninstall(
+        self,
+        apps: list[InstalledDesktopApp],
+        *,
+        purge: bool,
+        ai_data_map: dict[str, list[str]] | None = None,
+    ) -> None:
+        ai_items = [
+            (
+                a.appimage_path,
+                a.desktop_path,
+                a.managed_icon_path,
+                list((ai_data_map or {}).get(a.package, [])) if purge else [],
+            )
+            for a in apps
+            if a.pkg_kind == "appimage"
+        ]
         fp_user = [a.package for a in apps if a.pkg_kind == "flatpak" and a.install_scope == "user"]
         fp_sys = [a.package for a in apps if a.pkg_kind == "flatpak" and a.install_scope != "user"]
         snap_names = [a.package for a in apps if a.pkg_kind == "snap"]

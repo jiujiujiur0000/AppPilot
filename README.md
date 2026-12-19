@@ -52,9 +52,9 @@ Download the latest `debpilot_*_all.deb` from [GitHub Releases](https://github.c
 sudo apt install ./debpilot_*_all.deb
 ```
 
-### Option 3: Download AppImage (Portable `x86_64`)
+### Option 3: Download AppImage (Portable `x86_64` / `aarch64`)
 
-Download `DebPilot-*-x86_64.AppImage` from [GitHub Releases](https://github.com/jiujiujiur0000/DebPilot/releases) and run it directly (reuses your system Python 3, GTK 4, and Libadwaita):
+Download `DebPilot-*-x86_64.AppImage` or `DebPilot-*-aarch64.AppImage` from [GitHub Releases](https://github.com/jiujiujiur0000/DebPilot/releases) and run it directly (reuses your system Python 3, GTK 4, and Libadwaita):
 
 ```bash
 chmod +x DebPilot-*-x86_64.AppImage

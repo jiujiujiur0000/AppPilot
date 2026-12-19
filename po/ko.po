@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: DebPilot 0.4.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-19 13:47+0800\n"
+"POT-Creation-Date: 2026-12-19 14:10+0800\n"
 "PO-Revision-Date: 2026-12-02 16:55+0800\n"
 "Last-Translator: DebPilot Contributors\n"
 "Language-Team: Korean\n"
@@ -16,156 +16,156 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
-#: bin/debpilot:469 bin/debpilot:1219 bin/debpilot:1220 bin/debpilot:1224
-#: bin/debpilot:1449 bin/debpilot:1592 bin/debpilot:1593 bin/debpilot:1637
-#: bin/debpilot:3457 bin/debpilot:3459 bin/debpilot:4227 bin/debpilot:4420
-#: bin/debpilot:4421 bin/debpilot:5286 lib/debpilot_formats.py:269
+#: bin/debpilot:469 bin/debpilot:1376 bin/debpilot:1377 bin/debpilot:1381
+#: bin/debpilot:1606 bin/debpilot:1749 bin/debpilot:1750 bin/debpilot:1794
+#: bin/debpilot:3625 bin/debpilot:3627 bin/debpilot:4429 bin/debpilot:4622
+#: bin/debpilot:4623 bin/debpilot:5540 lib/debpilot_formats.py:269
 #: lib/debpilot_formats.py:290 lib/debpilot_formats.py:713
 #: lib/debpilot_formats.py:780 lib/debpilot_formats.py:1153
-#: lib/debpilot_formats.py:1171 lib/debpilot_formats.py:1392
-#: lib/debpilot_formats.py:1394 lib/debpilot_formats.py:1516
-#: lib/debpilot_formats.py:1517 lib/debpilot_formats.py:1520
-#: lib/debpilot_formats.py:1655 lib/debpilot_formats.py:1659
+#: lib/debpilot_formats.py:1171 lib/debpilot_formats.py:1543
+#: lib/debpilot_formats.py:1545 lib/debpilot_formats.py:1667
+#: lib/debpilot_formats.py:1668 lib/debpilot_formats.py:1671
+#: lib/debpilot_formats.py:1806 lib/debpilot_formats.py:1810
 #: bin/debpilot-cli:120
 msgid "Unknown"
 msgstr "알 수 없음"
 
-#: bin/debpilot:1108 bin/debpilot:1109
+#: bin/debpilot:1265 bin/debpilot:1266
 msgid "No summary"
 msgstr "요약 없음"
 
-#: bin/debpilot:1134
+#: bin/debpilot:1291
 #, python-brace-format
 msgid "Unable to read folder: {err}"
 msgstr "폴더를 읽을 수 없습니다: {err}"
 
-#: bin/debpilot:1171
+#: bin/debpilot:1328
 #, python-brace-format
 msgid "No .deb packages found in folder: {path}"
 msgstr "폴더에서 .deb 패키지를 찾을 수 없습니다: {path}"
 
-#: bin/debpilot:1198
+#: bin/debpilot:1355
 msgid "No .deb package files found in selection"
 msgstr "선택 항목에서 .deb 패키지를 찾을 수 없습니다"
 
-#: bin/debpilot:1205 lib/debpilot_formats.py:614 lib/debpilot_formats.py:1290
+#: bin/debpilot:1362 lib/debpilot_formats.py:614 lib/debpilot_formats.py:1441
 #, python-brace-format
 msgid "File not found: {path}"
 msgstr "파일을 찾을 수 없습니다: {path}"
 
-#: bin/debpilot:1209
+#: bin/debpilot:1366
 msgid "Not a valid .deb package archive"
 msgstr "유효한 .deb 패키지 아카이브가 아닙니다"
 
-#: bin/debpilot:1217
+#: bin/debpilot:1374
 msgid "Unable to read package name (empty Package field)"
 msgstr "패키지 이름을 읽을 수 없습니다 (Package 필드가 비어 있음)"
 
-#: bin/debpilot:1221
+#: bin/debpilot:1378
 msgid "Not provided"
 msgstr "제공되지 않음"
 
-#: bin/debpilot:2004 libexec/debpilot-root-helper:148
+#: bin/debpilot:2172 libexec/debpilot-root-helper:148
 msgid "Package Configuration"
 msgstr "패키지 설정"
 
-#: bin/debpilot:2018
+#: bin/debpilot:2186
 msgid "Back / Cancel"
 msgstr "뒤로 / 취소"
 
-#: bin/debpilot:2022 bin/debpilot:4065
+#: bin/debpilot:2190 bin/debpilot:4267
 msgid "OK"
 msgstr "확인"
 
-#: bin/debpilot:2073
+#: bin/debpilot:2241
 msgid "Yes / Accept"
 msgstr "예 / 동의"
 
-#: bin/debpilot:2074
+#: bin/debpilot:2242
 msgid "No / Decline"
 msgstr "아니요 / 거부"
 
-#: bin/debpilot:2279 bin/debpilot:2353
+#: bin/debpilot:2447 bin/debpilot:2521
 msgid "Follow system"
 msgstr "시스템 설정 따르기"
 
-#: bin/debpilot:2280
+#: bin/debpilot:2448
 msgid "Light"
 msgstr "라이트"
 
-#: bin/debpilot:2281
+#: bin/debpilot:2449
 msgid "Dark"
 msgstr "다크"
 
-#: bin/debpilot:2305
+#: bin/debpilot:2473
 msgid "Appearance"
 msgstr "테마"
 
-#: bin/debpilot:2351
+#: bin/debpilot:2519
 msgid "Language"
 msgstr "표시 언어"
 
-#: bin/debpilot:2375
+#: bin/debpilot:2543
 msgid "Refresh APT sources"
 msgstr "설치 전 APT 소스 새로고침"
 
-#: bin/debpilot:2375
+#: bin/debpilot:2543
 msgid "Update package index before installing"
 msgstr "설치 전 패키지 목록 업데이트"
 
-#: bin/debpilot:2398
+#: bin/debpilot:2566
 msgid "Default .deb handler"
 msgstr "기본 .deb 연결 앱"
 
-#: bin/debpilot:2404
+#: bin/debpilot:2572
 msgid "Active"
 msgstr "설정됨"
 
-#: bin/debpilot:2409
+#: bin/debpilot:2577
 msgid "Set Default"
 msgstr "기본 설정"
 
-#: bin/debpilot:2414
+#: bin/debpilot:2582
 msgid "Not registered"
 msgstr "등록되지 않음"
 
-#: bin/debpilot:2431
+#: bin/debpilot:2599
 msgid "About DebPilot"
 msgstr "DebPilot 정보"
 
-#: bin/debpilot:2447
+#: bin/debpilot:2615
 msgid "Back"
 msgstr "뒤로"
 
-#: bin/debpilot:2454 bin/debpilot:2843
+#: bin/debpilot:2622 bin/debpilot:3011
 msgid "Installed Desktop Apps"
 msgstr "설치된 데스크톱 앱"
 
-#: bin/debpilot:2464
+#: bin/debpilot:2632
 msgid "Open package files (.deb, .AppImage, Flatpak)…"
 msgstr "패키지 파일 열기 (.deb, .AppImage, Flatpak)…"
 
-#: bin/debpilot:2468
+#: bin/debpilot:2636
 msgid "Open folder containing .deb packages…"
 msgstr ".deb 패키지가 있는 폴더 열기…"
 
-#: bin/debpilot:2476
+#: bin/debpilot:2644
 msgid "Menu"
 msgstr "메뉴"
 
-#: bin/debpilot:2499
+#: bin/debpilot:2667
 msgid "DebPilot is not currently the default handler for .deb files"
 msgstr "DebPilot이 현재 .deb 파일의 기본 연결 프로그램이 아닙니다"
 
-#: bin/debpilot:2507
+#: bin/debpilot:2675
 msgid "Set as Default"
 msgstr "기본값으로 설정"
 
-#: bin/debpilot:2514
+#: bin/debpilot:2682
 msgid "Do not ask again"
 msgstr "다시 묻지 않기"
 
-#: bin/debpilot:2535
+#: bin/debpilot:2703
 msgid ""
 "Choose or drop .deb, .AppImage, .flatpakref, .flatpak files, or a package "
 "folder here to install."
@@ -173,250 +173,251 @@ msgstr ""
 "설치할 .deb, .AppImage, .flatpakref, .flatpak 파일 또는 폴더를 선택하거나 끌"
 "어다 놓으세요."
 
-#: bin/debpilot:2543
+#: bin/debpilot:2711
 msgid "Unable to Read Package"
 msgstr "패키지를 읽을 수 없음"
 
-#: bin/debpilot:2579 bin/debpilot:4466
+#: bin/debpilot:2747 bin/debpilot:4668
 msgid "Install"
 msgstr "설치"
 
-#: bin/debpilot:2585 bin/debpilot:3925 bin/debpilot:4059 bin/debpilot:4470
+#: bin/debpilot:2753 bin/debpilot:3872 bin/debpilot:4127 bin/debpilot:4261
+#: bin/debpilot:4672
 msgid "Uninstall"
 msgstr "제거"
 
-#: bin/debpilot:2624
+#: bin/debpilot:2792
 msgid "Dismiss"
 msgstr "닫기"
 
-#: bin/debpilot:2642
+#: bin/debpilot:2810
 msgid "Package Information"
 msgstr "패키지 정보"
 
-#: bin/debpilot:2651 bin/debpilot-cli:139
+#: bin/debpilot:2819 bin/debpilot-cli:139
 msgid "Version"
 msgstr "버전"
 
-#: bin/debpilot:2671 bin/debpilot-cli:140
+#: bin/debpilot:2839 bin/debpilot-cli:140
 msgid "Architecture"
 msgstr "아키텍처"
 
-#: bin/debpilot:2672
+#: bin/debpilot:2840
 msgid "Size"
 msgstr "크기"
 
-#: bin/debpilot:2673 bin/debpilot:4148 bin/debpilot:4695 bin/debpilot:4747
+#: bin/debpilot:2841 bin/debpilot:4350 bin/debpilot:4897 bin/debpilot:4949
 msgid "Maintainer"
 msgstr "관리자"
 
-#: bin/debpilot:2674
+#: bin/debpilot:2842
 msgid "Package Path"
 msgstr "패키지 경로"
 
-#: bin/debpilot:2680 bin/debpilot-cli:147
+#: bin/debpilot:2848 bin/debpilot-cli:147
 msgid "Packages"
 msgstr "패키지 목록"
 
-#: bin/debpilot:2681 bin/debpilot:4383
+#: bin/debpilot:2849 bin/debpilot:4585
 msgid "Deselect All"
 msgstr "전체 해제"
 
-#: bin/debpilot:2705
+#: bin/debpilot:2873
 msgid "AppImage Integration Options"
 msgstr "AppImage 통합 옵션"
 
-#: bin/debpilot:2707
+#: bin/debpilot:2875
 msgid "Run without FUSE (compatibility mode)"
 msgstr "FUSE 없이 실행 (호환 모드)"
 
-#: bin/debpilot:2708
+#: bin/debpilot:2876
 msgid "Sets APPIMAGE_EXTRACT_AND_RUN=1 so it launches without libfuse2"
 msgstr "APPIMAGE_EXTRACT_AND_RUN=1을 설정해 libfuse2 없이 실행합니다"
 
-#: bin/debpilot:2711
+#: bin/debpilot:2879
 msgid "Launch with --no-sandbox"
 msgstr "--no-sandbox 옵션으로 실행"
 
-#: bin/debpilot:2712
+#: bin/debpilot:2880
 msgid "Optional workaround for Electron AppImages restricted by AppArmor"
 msgstr "AppArmor 제한을 받는 Electron AppImage용 선택적 우회 옵션"
 
-#: bin/debpilot:2714
+#: bin/debpilot:2882
 msgid "Install Location"
 msgstr "설치 위치"
 
-#: bin/debpilot:2718
+#: bin/debpilot:2886
 msgid "Reset to default folder"
 msgstr "기본 폴더로 복원"
 
-#: bin/debpilot:2727
+#: bin/debpilot:2895
 msgid "Change"
 msgstr "변경"
 
-#: bin/debpilot:2728
+#: bin/debpilot:2896
 msgid "Change install folder…"
 msgstr "설치 폴더 변경…"
 
-#: bin/debpilot:2736
+#: bin/debpilot:2904
 msgid "Desktop Shortcut"
 msgstr "데스크톱 바로가기"
 
-#: bin/debpilot:2745
+#: bin/debpilot:2913
 msgid "APT Dependency Analysis"
 msgstr "APT 의존성 분석"
 
-#: bin/debpilot:2747 bin/debpilot:4153 bin/debpilot:4308
+#: bin/debpilot:2915 bin/debpilot:4355 bin/debpilot:4510
 msgid "Analyzing dependencies…"
 msgstr "의존성 분석 중…"
 
-#: bin/debpilot:2748 bin/debpilot:4154 bin/debpilot:4309
+#: bin/debpilot:2916 bin/debpilot:4356 bin/debpilot:4511
 msgid "Checking required packages…"
 msgstr "필요한 패키지 확인 중…"
 
-#: bin/debpilot:2765
+#: bin/debpilot:2933
 msgid "Details"
 msgstr "세부 정보"
 
-#: bin/debpilot:2782
+#: bin/debpilot:2950
 msgid "Execution Log & Terminal Input"
 msgstr "실행 로그 및 터미널 입력"
 
-#: bin/debpilot:2784
+#: bin/debpilot:2952
 msgid "APT Output Details"
 msgstr "APT 출력 세부 정보"
 
-#: bin/debpilot:2785
+#: bin/debpilot:2953
 msgid "Click to view log and terminal input"
 msgstr "클릭하여 로그 및 터미널 입력 보기"
 
-#: bin/debpilot:2809
+#: bin/debpilot:2977
 msgid "Send input to background terminal (e.g. y / n / option), press Enter…"
 msgstr "백그라운드 터미널에 입력 전송 (예: y / n / 옵션), Enter로 전송…"
 
-#: bin/debpilot:2815
+#: bin/debpilot:2983
 msgid "Enter"
 msgstr "Enter"
 
-#: bin/debpilot:2820
+#: bin/debpilot:2988
 msgid "Send"
 msgstr "전송"
 
-#: bin/debpilot:2849
+#: bin/debpilot:3017
 msgid "Refreshing…"
 msgstr "새로고침 중…"
 
-#: bin/debpilot:2859
+#: bin/debpilot:3027
 msgid "Refresh installed apps"
 msgstr "설치된 앱 새로고침"
 
-#: bin/debpilot:2870
+#: bin/debpilot:3038
 msgid "Search app name, package name, or summary…"
 msgstr "앱 이름, 패키지 이름 또는 설명 검색…"
 
-#: bin/debpilot:2884 bin/debpilot:2895
+#: bin/debpilot:3052 bin/debpilot:3063
 msgid "User Installed"
 msgstr "사용자 설치"
 
-#: bin/debpilot:2885 bin/debpilot:2896
+#: bin/debpilot:3053 bin/debpilot:3064
 msgid "System Apps"
 msgstr "시스템 앱"
 
-#: bin/debpilot:2917 bin/debpilot:3557
+#: bin/debpilot:3085 bin/debpilot:3725
 msgid "Uninstall Selected"
 msgstr "선택 항목 제거"
 
-#: bin/debpilot:2939
+#: bin/debpilot:3107
 msgid "Scanning installed desktop applications…"
 msgstr "설치된 데스크톱 앱을 검색하는 중…"
 
-#: bin/debpilot:2951
+#: bin/debpilot:3119
 msgid "No matching installed desktop apps"
 msgstr "일치하는 설치된 데스크톱 앱이 없습니다"
 
-#: bin/debpilot:3002
+#: bin/debpilot:3170
 msgid "Choose Package Files…"
 msgstr "패키지 파일 선택…"
 
-#: bin/debpilot:3008
+#: bin/debpilot:3176
 msgid "Open Folder…"
 msgstr "폴더 열기…"
 
-#: bin/debpilot:3016
+#: bin/debpilot:3184
 msgid "Installed Desktop Apps…"
 msgstr "설치된 앱 관리…"
 
-#: bin/debpilot:3429
+#: bin/debpilot:3597
 msgid "AppImage"
 msgstr "AppImage"
 
-#: bin/debpilot:3431 bin/debpilot:3443 bin/debpilot:4079
+#: bin/debpilot:3599 bin/debpilot:3611 bin/debpilot:4281
 msgid "Flatpak"
 msgstr "Flatpak"
 
-#: bin/debpilot:3433
+#: bin/debpilot:3601
 msgid "Snap"
 msgstr "Snap"
 
-#: bin/debpilot:3441
+#: bin/debpilot:3609
 msgid "Local"
 msgstr "로컬"
 
-#: bin/debpilot:3445
+#: bin/debpilot:3613
 msgid "Snap Store"
 msgstr "Snap Store"
 
-#: bin/debpilot:3447
+#: bin/debpilot:3615
 msgid "3rd-Party"
 msgstr "서드파티"
 
-#: bin/debpilot:3449
+#: bin/debpilot:3617
 msgid "Official Repo"
 msgstr "공식 저장소"
 
-#: bin/debpilot:3477
+#: bin/debpilot:3645
 #, python-brace-format
 msgid "Shortcuts: {names}"
 msgstr "바로 가기: {names}"
 
-#: bin/debpilot:3481
+#: bin/debpilot:3649
 msgid "Publisher"
 msgstr "게시자"
 
-#: bin/debpilot:3483 bin/debpilot:3936 bin/debpilot:4078
+#: bin/debpilot:3651 bin/debpilot:4138 bin/debpilot:4280
 msgid "Source"
 msgstr "출처"
 
-#: bin/debpilot:3507
+#: bin/debpilot:3675
 #, python-brace-format
 msgid "Uninstall {app}…"
 msgstr "{app} 제거…"
 
-#: bin/debpilot:3530
+#: bin/debpilot:3698
 #, python-brace-format
 msgid "User Installed ({count})"
 msgstr "사용자 설치 ({count})"
 
-#: bin/debpilot:3531
+#: bin/debpilot:3699
 #, python-brace-format
 msgid "System Apps ({count})"
 msgstr "시스템 앱 ({count})"
 
-#: bin/debpilot:3557
+#: bin/debpilot:3725
 #, python-brace-format
 msgid "Uninstall Selected ({count})"
 msgstr "선택 항목 제거 ({count})"
 
-#: bin/debpilot:3621
+#: bin/debpilot:3799
 #, python-brace-format
 msgid "Uninstall {count} apps?"
 msgstr "앱 {count}개를 제거하시겠습니까?"
 
-#: bin/debpilot:3623 bin/debpilot:5048
+#: bin/debpilot:3801 bin/debpilot:5250
 #, python-brace-format
 msgid "Uninstall {pkg}?"
 msgstr "{pkg}을(를) 제거하시겠습니까?"
 
-#: bin/debpilot:3627 bin/debpilot:5053
+#: bin/debpilot:3805 bin/debpilot:5255
 #, python-brace-format
 msgid ""
 "⚠ Warning: Essential system packages are included ({pkgs}). Removing them "
@@ -425,209 +426,185 @@ msgstr ""
 "⚠ 경고: 필수 시스템 패키지({pkgs})가 포함되어 있습니다. 제거하면 시스템이 손"
 "상될 수 있습니다."
 
-#: bin/debpilot:3641
+#: bin/debpilot:3819
+msgid "Delete user data & config"
+msgstr "사용자 데이터 및 설정 삭제"
+
+#: bin/debpilot:3822
 msgid "Purge app data & snapshot"
 msgstr "앱 데이터 및 스냅샷 삭제"
 
-#: bin/debpilot:3642
+#: bin/debpilot:3823
 msgid "Removes Snap without saving a backup snapshot (snap remove --purge)"
 msgstr "백업 스냅샷을 저장하지 않고 Snap을 제거합니다 (snap remove --purge)"
 
-#: bin/debpilot:3644
+#: bin/debpilot:3825
 msgid "Delete app data & configuration"
 msgstr "앱 데이터 및 설정 삭제"
 
-#: bin/debpilot:3645
+#: bin/debpilot:3826
 msgid "Also remove Flatpak user data (~/.var/app)"
 msgstr "Flatpak 사용자 데이터(~/.var/app)도 함께 삭제"
 
-#: bin/debpilot:3647 bin/debpilot:3650
+#: bin/debpilot:3828 bin/debpilot:3831 bin/debpilot:3834
 msgid "Purge configuration files & app data"
 msgstr "설정 파일 및 앱 데이터 완전 삭제"
 
-#: bin/debpilot:3648
+#: bin/debpilot:3829
+msgid "Also remove configs, user data, and detected folders"
+msgstr "설정, 사용자 데이터 및 감지된 폴더도 함께 삭제"
+
+#: bin/debpilot:3832
 msgid "Also remove configs, user data, and Snap snapshots"
 msgstr "설정 파일, 사용자 데이터 및 Snap 스냅샷도 함께 삭제"
 
-#: bin/debpilot:3651
+#: bin/debpilot:3835
 msgid "Also remove .deb configs and Flatpak user data"
 msgstr ".deb 설정 및 Flatpak 사용자 데이터도 함께 삭제"
 
-#: bin/debpilot:3655 bin/debpilot:5071 bin/debpilot:5236
+#: bin/debpilot:3842 bin/debpilot:5273 bin/debpilot:5438
 msgid "Removal Impact"
 msgstr "제거 영향 확인"
 
-#: bin/debpilot:3658 bin/debpilot:3661 bin/debpilot:3664 bin/debpilot:3669
-#: bin/debpilot:5138
-msgid "Safe to remove"
-msgstr "안전하게 제거 가능"
-
-#: bin/debpilot:3659
-msgid "Removes the AppImage copy, desktop shortcut, and extracted icon"
-msgstr "AppImage 복사본, 바로가기, 추출된 아이콘을 삭제합니다"
-
-#: bin/debpilot:3662
-msgid "Removes the Flatpak app; user data is kept unless enabled above"
-msgstr "Flatpak 앱을 제거합니다(위 옵션을 켜지 않으면 데이터 유지)"
-
-#: bin/debpilot:3665
-msgid "Removes the Snap app; a snapshot is saved unless purged above"
-msgstr "Snap 앱을 제거합니다. 위 옵션을 켜지 않으면 스냅샷이 유지됩니다"
-
-#: bin/debpilot:3667
+#: bin/debpilot:3843
 msgid "Checking dependent .deb packages affected by removal…"
 msgstr "영향을 받는 .deb 의존성 패키지 확인 중…"
 
-#: bin/debpilot:3672
+#: bin/debpilot:3855
 #, python-brace-format
-msgid "{count} AppImage"
-msgstr "AppImage {count}개"
+msgid "View data folders ({count})"
+msgstr "데이터 폴더 보기 ({count})"
 
-#: bin/debpilot:3674
-#, python-brace-format
-msgid "{count} Flatpak"
-msgstr "Flatpak {count}개"
-
-#: bin/debpilot:3676
-#, python-brace-format
-msgid "{count} Snap"
-msgstr "Snap {count}개"
-
-#: bin/debpilot:3678
-#, python-brace-format
-msgid "Will remove: {items}"
-msgstr "제거 대상: {items}"
-
-#: bin/debpilot:3684 bin/debpilot:4965 bin/debpilot:5036 bin/debpilot:5092
+#: bin/debpilot:3871 bin/debpilot:5167 bin/debpilot:5238 bin/debpilot:5294
 msgid "Cancel"
 msgstr "취소"
 
-#: bin/debpilot:3685 bin/debpilot:3692 bin/debpilot:5093 bin/debpilot:5099
+#: bin/debpilot:3872 bin/debpilot:3880 bin/debpilot:5295 bin/debpilot:5301
 msgid "Uninstall Only"
 msgstr "제거만"
 
-#: bin/debpilot:3692 bin/debpilot:5099
+#: bin/debpilot:3880 bin/debpilot:5301
 msgid "Purge Completely"
 msgstr "완전 제거"
 
-#: bin/debpilot:3736
+#: bin/debpilot:3938
 msgid "An operation is in progress, please wait"
 msgstr "작업이 진행 중입니다. 잠시 기다려 주세요"
 
-#: bin/debpilot:3747 bin/debpilot:3753
+#: bin/debpilot:3949 bin/debpilot:3955
 msgid "Please drop .deb, .AppImage, .flatpakref, .flatpak files, or a folder"
 msgstr ".deb, .AppImage, .flatpakref, .flatpak 파일 또는 폴더를 놓아 주세요"
 
-#: bin/debpilot:3762
+#: bin/debpilot:3964
 msgid "Choose Package Files"
 msgstr "패키지 파일 선택"
 
-#: bin/debpilot:3766
+#: bin/debpilot:3968
 msgid "Supported Packages (*.deb, *.AppImage, *.flatpakref, *.flatpak)"
 msgstr "지원 패키지 (*.deb, *.AppImage, *.flatpakref, *.flatpak)"
 
-#: bin/debpilot:3772
+#: bin/debpilot:3974
 msgid "Debian Packages (*.deb)"
 msgstr "Debian 패키지 (*.deb)"
 
-#: bin/debpilot:3777
+#: bin/debpilot:3979
 msgid "AppImage (*.AppImage)"
 msgstr "AppImage (*.AppImage)"
 
-#: bin/debpilot:3783
+#: bin/debpilot:3985
 msgid "Flatpak (*.flatpakref, *.flatpak)"
 msgstr "Flatpak (*.flatpakref, *.flatpak)"
 
-#: bin/debpilot:3809
+#: bin/debpilot:4011
 msgid "Choose Folder Containing .deb Packages"
 msgstr ".deb 패키지가 들어 있는 폴더 선택"
 
-#: bin/debpilot:3831
+#: bin/debpilot:4033
 #, python-brace-format
 msgid "Extracted package icon: /{path}"
 msgstr "패키지 내부 앱 아이콘 추출됨: /{path}"
 
-#: bin/debpilot:3833
+#: bin/debpilot:4035
 msgid "Extracted application icon from package"
 msgstr "패키지에서 앱 아이콘을 추출했습니다"
 
-#: bin/debpilot:3848
+#: bin/debpilot:4050
 #, python-brace-format
 msgid "Theme icon: {name}"
 msgstr "테마 아이콘: {name}"
 
-#: bin/debpilot:3866
+#: bin/debpilot:4068
 msgid "No standalone application icon found; showing default package icon"
 msgstr "별도 앱 아이콘을 찾을 수 없어 기본 패키지 아이콘을 표시합니다"
 
-#: bin/debpilot:3907
+#: bin/debpilot:4109
 msgid "AppImage portable desktop application"
 msgstr "AppImage 포터블 데스크톱 앱"
 
-#: bin/debpilot:3916 bin/debpilot:3921
+#: bin/debpilot:4118 bin/debpilot:4123
 msgid "Install AppImage"
 msgstr "AppImage 설치"
 
-#: bin/debpilot:3917
+#: bin/debpilot:4119
 msgid "Upgrade AppImage"
 msgstr "AppImage 업그레이드"
 
-#: bin/debpilot:3918
+#: bin/debpilot:4120
 msgid "Reinstall AppImage"
 msgstr "AppImage 재설치"
 
-#: bin/debpilot:3919
+#: bin/debpilot:4121
 msgid "Downgrade AppImage"
 msgstr "AppImage 다운그레이드"
 
-#: bin/debpilot:3937
+#: bin/debpilot:4139
 msgid "Local AppImage file (no root required)"
 msgstr "로컬 AppImage 파일 (관리자 권한 불필요)"
 
-#: bin/debpilot:3943
+#: bin/debpilot:4145
 msgid "Extracted from embedded .desktop"
 msgstr "내장 .desktop에서 추출됨"
 
-#: bin/debpilot:3945
+#: bin/debpilot:4147
 msgid "Auto-generated fallback shortcut"
 msgstr "자동 생성된 기본 바로가기"
 
-#: bin/debpilot:3953
+#: bin/debpilot:4155
 msgid ""
 "libfuse2 is not installed; compatibility mode is enabled by default, or "
 "install libfuse2"
 msgstr ""
 "libfuse2가 설치되어 있지 않아 호환 모드를 기본 활성화했습니다(설치 가능)"
 
-#: bin/debpilot:3954
+#: bin/debpilot:4156
 msgid "Install libfuse2"
 msgstr "libfuse2 설치"
 
-#: bin/debpilot:3987
+#: bin/debpilot:4189
 msgid "Choose AppImage Install Folder"
 msgstr "AppImage 설치 폴더 선택"
 
-#: bin/debpilot:4036
+#: bin/debpilot:4238
 msgid "Flatpak application"
 msgstr "Flatpak 애플리케이션"
 
-#: bin/debpilot:4045
+#: bin/debpilot:4247
 msgid "Install Flatpak Runtime & Flathub"
 msgstr "Flatpak 런타임 및 Flathub 설치"
 
-#: bin/debpilot:4049
+#: bin/debpilot:4251
 msgid "Flatpak runtime is not installed yet"
 msgstr "Flatpak 런타임이 아직 설치되지 않았습니다"
 
-#: bin/debpilot:4050 bin/debpilot:4055
+#: bin/debpilot:4252 bin/debpilot:4257
 msgid "Install Flatpak"
 msgstr "Flatpak 설치"
 
-#: bin/debpilot:4055
+#: bin/debpilot:4257
 msgid "Reinstall Flatpak"
 msgstr "Flatpak 재설치"
 
-#: bin/debpilot:4064
+#: bin/debpilot:4266
 msgid ""
 "Flatpak installed. Log out and back in once so your app menu picks up "
 "Flatpak shortcuts."
@@ -635,247 +612,247 @@ msgstr ""
 "Flatpak이 설치되었습니다. 메뉴에 바로가기가 표시되도록 한 번 로그아웃 후 다"
 "시 로그인하세요."
 
-#: bin/debpilot:4073
+#: bin/debpilot:4275
 #, python-brace-format
 msgid "{size} (metadata file)"
 msgstr "{size} (메타데이터 파일)"
 
-#: bin/debpilot:4102
+#: bin/debpilot:4304
 msgid "Not run yet"
 msgstr "아직 실행되지 않음"
 
-#: bin/debpilot:4119
+#: bin/debpilot:4321
 msgid ""
 "Cannot mix .deb packages with AppImage or Flatpak files. Please open them "
 "separately."
 msgstr ""
 ".deb 패키지와 AppImage/Flatpak 파일은 함께 열 수 없습니다. 따로 열어 주세요."
 
-#: bin/debpilot:4156 bin/debpilot:4311
+#: bin/debpilot:4358 bin/debpilot:4513
 msgid "Analyzing…"
 msgstr "분석 중…"
 
-#: bin/debpilot:4209
+#: bin/debpilot:4411
 msgid "Batch package bundle"
 msgstr "일괄 패키지 묶음"
 
-#: bin/debpilot:4220
+#: bin/debpilot:4422
 msgid "New Install"
 msgstr "새 설치"
 
-#: bin/debpilot:4221
+#: bin/debpilot:4423
 msgid "Upgrade"
 msgstr "업그레이드"
 
-#: bin/debpilot:4222
+#: bin/debpilot:4424
 msgid "Same Version"
 msgstr "동일 버전"
 
-#: bin/debpilot:4223
+#: bin/debpilot:4425
 msgid "Downgrade"
 msgstr "다운그레이드"
 
-#: bin/debpilot:4224
+#: bin/debpilot:4426
 msgid "Needs Repair"
 msgstr "복구 필요"
 
-#: bin/debpilot:4225
+#: bin/debpilot:4427
 msgid "Residual Config"
 msgstr "설정 남음"
 
-#: bin/debpilot:4302
+#: bin/debpilot:4504
 msgid "No packages selected"
 msgstr "선택된 패키지가 없습니다"
 
-#: bin/debpilot:4303
+#: bin/debpilot:4505
 msgid "Select one or more packages above"
 msgstr "위에서 하나 이상의 패키지를 선택하세요"
 
-#: bin/debpilot:4327 bin/debpilot:4734
+#: bin/debpilot:4529 bin/debpilot:4936
 #, python-brace-format
 msgid "{count} packages selected"
 msgstr "{count}개 패키지 선택됨"
 
-#: bin/debpilot:4339
+#: bin/debpilot:4541
 #, python-brace-format
 msgid "{count} Selected Packages"
 msgstr "선택된 패키지 {count}개"
 
-#: bin/debpilot:4352
+#: bin/debpilot:4554
 #, python-brace-format
 msgid "No packages selected ({total} available)"
 msgstr "선택 안 됨 (총 {total}개)"
 
-#: bin/debpilot:4355
+#: bin/debpilot:4557
 #, python-brace-format
 msgid "{total} packages"
 msgstr "총 {total}개 패키지"
 
-#: bin/debpilot:4357
+#: bin/debpilot:4559
 #, python-brace-format
 msgid "{selected} / {total} selected"
 msgstr "{selected} / {total}개 선택됨"
 
-#: bin/debpilot:4365
+#: bin/debpilot:4567
 #, python-brace-format
 msgid "{count} new"
 msgstr "신규 {count}"
 
-#: bin/debpilot:4367
+#: bin/debpilot:4569
 #, python-brace-format
 msgid "{count} upgrade"
 msgstr "업그레이드 {count}"
 
-#: bin/debpilot:4369
+#: bin/debpilot:4571
 #, python-brace-format
 msgid "{count} installed"
 msgstr "설치됨 {count}"
 
-#: bin/debpilot:4371
+#: bin/debpilot:4573
 #, python-brace-format
 msgid "{count} downgrade"
 msgstr "다운그레이드 {count}"
 
-#: bin/debpilot:4375
+#: bin/debpilot:4577
 #, python-brace-format
 msgid "{pkg_size} · Installed {inst_size}"
 msgstr "패키지 {pkg_size} · 설치 크기 {inst_size}"
 
-#: bin/debpilot:4381
+#: bin/debpilot:4583
 #, python-brace-format
 msgid "Packages ({selected}/{total})"
 msgstr "패키지 ({selected}/{total})"
 
-#: bin/debpilot:4383
+#: bin/debpilot:4585
 msgid "Select All"
 msgstr "전체 선택"
 
-#: bin/debpilot:4387
+#: bin/debpilot:4589
 msgid "Install Packages"
 msgstr "패키지 설치"
 
-#: bin/debpilot:4394
+#: bin/debpilot:4596
 #, python-brace-format
 msgid "Reinstall ({count})"
 msgstr "재설치 ({count})"
 
-#: bin/debpilot:4396
+#: bin/debpilot:4598
 #, python-brace-format
 msgid "Install / Downgrade ({count})"
 msgstr "설치 / 다운그레이드 ({count})"
 
-#: bin/debpilot:4398
+#: bin/debpilot:4600
 #, python-brace-format
 msgid "Upgrade ({count})"
 msgstr "업그레이드 ({count})"
 
-#: bin/debpilot:4400
+#: bin/debpilot:4602
 #, python-brace-format
 msgid "Install ({count})"
 msgstr "설치 ({count})"
 
-#: bin/debpilot:4407
+#: bin/debpilot:4609
 #, python-brace-format
 msgid "Purge ({count})"
 msgstr "완전 제거 ({count})"
 
-#: bin/debpilot:4409
+#: bin/debpilot:4611
 #, python-brace-format
 msgid "Uninstall ({count})"
 msgstr "제거 ({count})"
 
-#: bin/debpilot:4418
+#: bin/debpilot:4620
 #, python-brace-format
 msgid "~{size}"
 msgstr "약 {size}"
 
-#: bin/debpilot:4426
+#: bin/debpilot:4628
 #, python-brace-format
 msgid "Package {file_size}  /  Installed {inst_size}"
 msgstr "패키지 {file_size}  /  설치 크기 {inst_size}"
 
-#: bin/debpilot:4459 bin/debpilot:4464
+#: bin/debpilot:4661 bin/debpilot:4666
 msgid "Install Package"
 msgstr "패키지 설치"
 
-#: bin/debpilot:4460
+#: bin/debpilot:4662
 msgid "Upgrade Package"
 msgstr "패키지 업그레이드"
 
-#: bin/debpilot:4461
+#: bin/debpilot:4663
 msgid "Reinstall Package"
 msgstr "패키지 재설치"
 
-#: bin/debpilot:4462
+#: bin/debpilot:4664
 msgid "Downgrade Package"
 msgstr "다운그레이드 설치"
 
-#: bin/debpilot:4463
+#: bin/debpilot:4665
 msgid "Repair & Install"
 msgstr "복구 및 설치"
 
-#: bin/debpilot:4470 bin/debpilot:5037
+#: bin/debpilot:4672 bin/debpilot:5239
 msgid "Purge Config"
 msgstr "설정 완전 삭제"
 
-#: bin/debpilot:4476
+#: bin/debpilot:4678
 #, python-brace-format
 msgid "{version} (residual config from {installed})"
 msgstr "{version} ({installed}의 잔여 설정 파일 있음)"
 
-#: bin/debpilot:4480
+#: bin/debpilot:4682
 #, python-brace-format
 msgid "{version} (residual config files present)"
 msgstr "{version} (잔여 설정 파일 있음)"
 
-#: bin/debpilot:4486
+#: bin/debpilot:4688
 #, python-brace-format
 msgid "{version} (installed: {installed})"
 msgstr "{version} (설치됨: {installed})"
 
-#: bin/debpilot:4512
+#: bin/debpilot:4714
 #, python-brace-format
 msgid "Declared dependencies: {deps}"
 msgstr "선언된 의존성: {deps}"
 
-#: bin/debpilot:4512
+#: bin/debpilot:4714
 msgid "None"
 msgstr "없음"
 
-#: bin/debpilot:4526
+#: bin/debpilot:4728
 msgid "Dependency simulation failed"
 msgstr "의존성 시뮬레이션 실패"
 
-#: bin/debpilot:4527
+#: bin/debpilot:4729
 msgid "Expand for details, or try refreshing apt sources"
 msgstr "세부 정보를 펼치거나 apt 소스를 새로고친 후 설치해 보세요"
 
-#: bin/debpilot:4528 bin/debpilot:5126
+#: bin/debpilot:4730 bin/debpilot:5328
 msgid "Unknown simulation error"
 msgstr "알 수 없는 시뮬레이션 오류"
 
-#: bin/debpilot:4532
+#: bin/debpilot:4734
 msgid "Previous dpkg run was interrupted and must be repaired first"
 msgstr "이전 dpkg 작업이 중단되었습니다. 먼저 복구해야 합니다"
 
-#: bin/debpilot:4533 bin/debpilot:5838
+#: bin/debpilot:4735 bin/debpilot:6113
 msgid "Repair dpkg"
 msgstr "dpkg 복구"
 
-#: bin/debpilot:4538
+#: bin/debpilot:4740
 msgid "Dependency resolution failed; package index may be outdated"
 msgstr "의존성 확인 실패: 패키지 인덱스가 오래되었을 수 있습니다"
 
-#: bin/debpilot:4539
+#: bin/debpilot:4741
 msgid "Update & Install"
 msgstr "업데이트 후 설치"
 
-#: bin/debpilot:4547
+#: bin/debpilot:4749
 #, python-brace-format
 msgid "{count} new dependencies"
 msgstr "새 의존성 패키지 {count}개 필요"
 
-#: bin/debpilot:4548
+#: bin/debpilot:4750
 msgid ""
 "Packages to be installed:\n"
 "  "
@@ -883,12 +860,12 @@ msgstr ""
 "설치될 패키지:\n"
 "  "
 
-#: bin/debpilot:4550
+#: bin/debpilot:4752
 #, python-brace-format
 msgid "{count} packages to upgrade"
 msgstr "{count}개 패키지 업그레이드"
 
-#: bin/debpilot:4551
+#: bin/debpilot:4753
 msgid ""
 "Packages to be upgraded:\n"
 "  "
@@ -896,12 +873,12 @@ msgstr ""
 "업그레이드될 패키지:\n"
 "  "
 
-#: bin/debpilot:4553
+#: bin/debpilot:4755
 #, python-brace-format
 msgid "{count} conflicting packages to remove"
 msgstr "제거될 충돌 패키지 {count}개"
 
-#: bin/debpilot:4554
+#: bin/debpilot:4756
 msgid ""
 "⚠ Conflicting packages to be removed:\n"
 "  "
@@ -909,70 +886,70 @@ msgstr ""
 "⚠ 제거될 충돌 패키지:\n"
 "  "
 
-#: bin/debpilot:4557
+#: bin/debpilot:4759
 msgid "All dependencies satisfied"
 msgstr "모든 의존성이 충족되었습니다"
 
-#: bin/debpilot:4558
+#: bin/debpilot:4760
 msgid "No additional packages required"
 msgstr "추가 패키지가 필요하지 않습니다"
 
-#: bin/debpilot:4562
+#: bin/debpilot:4764
 msgid "Click to expand dependency list"
 msgstr "클릭하여 의존성 목록 펼치기"
 
-#: bin/debpilot:4766 bin/debpilot:5867
+#: bin/debpilot:4968 bin/debpilot:6142
 msgid "Finished (click to view log)"
 msgstr "완료됨 (클릭하여 로그 보기)"
 
-#: bin/debpilot:4773 bin/debpilot:4776 bin/debpilot:5500 bin/debpilot:5866
+#: bin/debpilot:4975 bin/debpilot:4978 bin/debpilot:5760 bin/debpilot:6141
 #: lib/debpilot_formats.py:1081
 msgid "Completed"
 msgstr "완료됨"
 
-#: bin/debpilot:4778 bin/debpilot:5926
+#: bin/debpilot:4980 bin/debpilot:6201
 #, python-brace-format
 msgid "Failed (exit code: {code})"
 msgstr "실패 (종료 코드: {code})"
 
-#: bin/debpilot:4838
+#: bin/debpilot:5040
 msgid ""
 "Modern GTK4/Libadwaita GUI installer for local .deb, AppImage, and Flatpak "
 "packages."
 msgstr ""
 "로컬 .deb, AppImage, Flatpak을 지원하는 모던 GTK4/Libadwaita 설치 관리자."
 
-#: bin/debpilot:4848
+#: bin/debpilot:5050
 msgid "DebPilot opens .deb files"
 msgstr "현재 DebPilot으로 .deb 파일을 엽니다"
 
-#: bin/debpilot:4853
+#: bin/debpilot:5055
 msgid "Not currently the default app"
 msgstr "현재 기본 앱으로 설정되지 않음"
 
-#: bin/debpilot:4858
+#: bin/debpilot:5060
 msgid "Desktop entry not installed"
 msgstr "데스크톱 항목이 설치되지 않음"
 
-#: bin/debpilot:4868
+#: bin/debpilot:5070
 msgid "DebPilot set as default handler for .deb files"
 msgstr "DebPilot을 .deb 파일의 기본 연결 프로그램으로 설정했습니다"
 
-#: bin/debpilot:4870
+#: bin/debpilot:5072
 msgid "Failed to set default handler; please set it via file manager"
 msgstr "기본 연결 설정에 실패했습니다. 파일 관리자에서 수동으로 설정하세요"
 
-#: bin/debpilot:4934 bin/debpilot:5131
+#: bin/debpilot:5136 bin/debpilot:5334
 #, python-brace-format
 msgid ", and {more} more"
 msgstr " 외 {more}개"
 
-#: bin/debpilot:4935
+#: bin/debpilot:5137
 #, python-brace-format
 msgid "Continuing will downgrade: {pkgs}."
 msgstr "계속하면 다음 패키지가 다운그레이드됩니다: {pkgs}."
 
-#: bin/debpilot:4942
+#: bin/debpilot:5144
 #, python-brace-format
 msgid ""
 "{pkg} {installed} is currently installed. Continuing will downgrade it to "
@@ -981,7 +958,7 @@ msgstr ""
 "현재 {pkg} {installed} 버전이 설치되어 있습니다. 계속하면 {version} 버전으로 "
 "다운그레이드됩니다."
 
-#: bin/debpilot:4953
+#: bin/debpilot:5155
 msgid ""
 "Due to dependency conflicts, the following packages will be removed:\n"
 "• "
@@ -989,25 +966,25 @@ msgstr ""
 "의존성 충돌로 인해 다음 패키지가 제거됩니다:\n"
 "• "
 
-#: bin/debpilot:4962
+#: bin/debpilot:5164
 msgid "Continue Installation?"
 msgstr "설치를 계속하시겠습니까?"
 
-#: bin/debpilot:4966
+#: bin/debpilot:5168
 msgid "Continue"
 msgstr "계속"
 
-#: bin/debpilot:5028
+#: bin/debpilot:5230
 #, python-brace-format
 msgid "Purge residual config for {count} packages?"
 msgstr "{count}개 패키지의 잔여 설정을 완전히 삭제할까요?"
 
-#: bin/debpilot:5030
+#: bin/debpilot:5232
 #, python-brace-format
 msgid "Purge residual config for {pkg}?"
 msgstr "{pkg}의 잔여 설정을 완전 삭제하시겠습니까?"
 
-#: bin/debpilot:5034
+#: bin/debpilot:5236
 msgid ""
 "This package is removed, but configuration files remain. Purging will delete "
 "them completely."
@@ -1015,131 +992,127 @@ msgstr ""
 "패키지는 제거되었지만 설정 파일이 남아 있습니다. 완전 제거하면 모두 삭제됩니"
 "다."
 
-#: bin/debpilot:5046
+#: bin/debpilot:5248
 #, python-brace-format
 msgid "Uninstall {count} packages?"
 msgstr "{count}개 패키지를 제거할까요?"
 
-#: bin/debpilot:5061
+#: bin/debpilot:5263
 msgid "Purge configuration files"
 msgstr "설정 파일 완전 삭제"
 
-#: bin/debpilot:5062
+#: bin/debpilot:5264
 msgid "Also remove configuration and state data"
 msgstr "설정 및 상태 데이터도 함께 삭제"
 
-#: bin/debpilot:5072 bin/debpilot:5237
+#: bin/debpilot:5274 bin/debpilot:5439
 msgid "Checking dependent packages affected by removal…"
 msgstr "제거 시 영향을 받는 종속 패키지 확인 중…"
 
-#: bin/debpilot:5078
+#: bin/debpilot:5280
 msgid "View related packages"
 msgstr "관련 패키지 보기"
 
-#: bin/debpilot:5125
+#: bin/debpilot:5327
 msgid "Unable to simulate removal"
 msgstr "제거 시뮬레이션 실패"
 
-#: bin/debpilot:5133
+#: bin/debpilot:5336
 #, python-brace-format
 msgid "⚠ Also removes {count} dependent packages"
 msgstr "⚠ 종속 패키지 {count}개도 함께 제거됩니다"
 
-#: bin/debpilot:5139
-msgid "No additional dependent packages will be removed"
-msgstr "추가 패키지가 함께 제거되지 않습니다"
-
-#: bin/debpilot:5161
-msgid "Checking suite components & dependent packages…"
-msgstr "연관 구성 요소 및 종속 패키지 확인 중…"
-
-#: bin/debpilot:5209
+#: bin/debpilot:5402
 #, python-brace-format
 msgid "{count} packages · ~{size}"
 msgstr "{count}개 패키지 · 약 {size}"
 
-#: bin/debpilot:5214
+#: bin/debpilot:5407
 #, python-brace-format
 msgid "{count} packages"
 msgstr "{count}개 패키지"
 
-#: bin/debpilot:5216
+#: bin/debpilot:5409
 msgid "Include related packages"
 msgstr "관련 패키지 포함"
 
-#: bin/debpilot:5220
+#: bin/debpilot:5413
 #, python-brace-format
 msgid "View related packages ({count})"
 msgstr "관련 패키지 보기 ({count})"
 
-#: bin/debpilot:5434
+#: bin/debpilot:5470
+msgid "Checking suite components & dependent packages…"
+msgstr "연관 구성 요소 및 종속 패키지 확인 중…"
+
+#: bin/debpilot:5688
 msgid "Waiting for administrator authorization…"
 msgstr "관리자 인증 대기 중…"
 
-#: bin/debpilot:5439
+#: bin/debpilot:5693
 msgid "Running…"
 msgstr "실행 중…"
 
-#: bin/debpilot:5460
+#: bin/debpilot:5714
 #, python-brace-format
 msgid "Operation failed: {err}"
 msgstr "작업 실패: {err}"
 
-#: bin/debpilot:5483
+#: bin/debpilot:5737
 msgid "Installing AppImage…"
 msgstr "AppImage 설치 중…"
 
-#: bin/debpilot:5490 bin/debpilot:5503
+#: bin/debpilot:5749 bin/debpilot:5763
 msgid "Removing AppImage…"
 msgstr "AppImage 제거 중…"
 
-#: bin/debpilot:5499
+#: bin/debpilot:5759
 #, python-brace-format
 msgid "Error removing AppImage: {err}"
 msgstr "AppImage 제거 오류: {err}"
 
-#: bin/debpilot:5500
+#: bin/debpilot:5760
 msgid "Failed"
 msgstr "실패"
 
-#: bin/debpilot:5514
+#: bin/debpilot:5774
 msgid "Adding Flathub repository (user)…"
 msgstr "Flathub 사용자 저장소 추가 중…"
 
-#: bin/debpilot:5537 bin/debpilot:5557
+#: bin/debpilot:5797 bin/debpilot:5817
 msgid "Installing Flatpak application…"
 msgstr "Flatpak 앱 설치 중…"
 
-#: bin/debpilot:5570 bin/debpilot:5590
+#: bin/debpilot:5830 bin/debpilot:5850
 msgid "Removing Flatpak application…"
 msgstr "Flatpak 앱 제거 중…"
 
-#: bin/debpilot:5688
+#: bin/debpilot:5963
 #, python-brace-format
 msgid "Failed to start privileged helper: {err}"
 msgstr "권한 도우미를 시작하지 못했습니다: {err}"
 
-#: bin/debpilot:5723
+#: bin/debpilot:5998
 msgid "(Configuration file conflict detected; inspect log or choose an action)"
 msgstr "(설정 파일 충돌이 감지되었습니다. 로그를 확인하거나 작업을 선택하세요)"
 
-#: bin/debpilot:5729
+#: bin/debpilot:6004
 msgid "Terminal prompt waiting for input — enter response in the log bar below"
 msgstr "터미널이 입력을 기다리고 있습니다. 아래 로그 표시줄에 입력하세요"
 
-#: bin/debpilot:5746
+#: bin/debpilot:6021
 msgid "Waiting for package configuration…"
 msgstr "패키지 설정 완료 대기 중…"
 
-#: bin/debpilot:5750
+#: bin/debpilot:6025
 msgid "Continuing installation…"
 msgstr "설치 계속 진행 중…"
 
-#: bin/debpilot:5761
+#: bin/debpilot:6036
 msgid "Configuration File Conflict"
 msgstr "설정 파일 충돌"
 
-#: bin/debpilot:5763
+#: bin/debpilot:6038
 #, python-brace-format
 msgid ""
 "The configuration file {path} has been modified locally and differs from the "
@@ -1152,112 +1125,112 @@ msgstr ""
 "\n"
 "로컬 파일을 유지하거나 차이점을 먼저 확인하는 것을 권장합니다."
 
-#: bin/debpilot:5767
+#: bin/debpilot:6042
 msgid "Keep Local (N)"
 msgstr "로컬 유지 (N)"
 
-#: bin/debpilot:5768
+#: bin/debpilot:6043
 msgid "View Diff (D)"
 msgstr "차이 보기 (D)"
 
-#: bin/debpilot:5769
+#: bin/debpilot:6044
 msgid "Use Package Version (Y)"
 msgstr "패키지 버전 사용 (Y)"
 
-#: bin/debpilot:5806
+#: bin/debpilot:6081
 #, python-brace-format
 msgid "Refreshing package sources: {msg}"
 msgstr "패키지 소스 새로고침 중: {msg}"
 
-#: bin/debpilot:5808
+#: bin/debpilot:6083
 msgid "Refreshing package sources…"
 msgstr "패키지 소스 새로고침 중…"
 
-#: bin/debpilot:5815
+#: bin/debpilot:6090
 #, python-brace-format
 msgid "Downloading dependencies: {msg}"
 msgstr "종속성 다운로드 중: {msg}"
 
-#: bin/debpilot:5817
+#: bin/debpilot:6092
 msgid "Downloading dependencies…"
 msgstr "종속성 다운로드 중…"
 
-#: bin/debpilot:5820
+#: bin/debpilot:6095
 #, python-brace-format
 msgid "Downloading: {msg}"
 msgstr "다운로드 중: {msg}"
 
-#: bin/debpilot:5820
+#: bin/debpilot:6095
 msgid "Downloading…"
 msgstr "다운로드 중…"
 
-#: bin/debpilot:5828 bin/debpilot:5874
+#: bin/debpilot:6103 bin/debpilot:6149
 msgid "Installing package…"
 msgstr "패키지 설치 중…"
 
-#: bin/debpilot:5831
+#: bin/debpilot:6106
 #, python-brace-format
 msgid "[dpkg error] {msg}"
 msgstr "[dpkg 오류] {msg}"
 
-#: bin/debpilot:5837
+#: bin/debpilot:6112
 msgid ""
 "Previous dpkg installation was interrupted; repair is required before "
 "continuing"
 msgstr "이전 dpkg 설치가 중단되어 계속하려면 먼저 복구해야 합니다"
 
-#: bin/debpilot:5846
+#: bin/debpilot:6121
 #, python-brace-format
 msgid "APT/dpkg lock is held by {holders}"
 msgstr "APT/dpkg 잠금이 {holders}에 의해 사용 중입니다"
 
-#: bin/debpilot:5847 bin/debpilot:5853
+#: bin/debpilot:6122 bin/debpilot:6128
 msgid "Retry"
 msgstr "재시도"
 
-#: bin/debpilot:5852
+#: bin/debpilot:6127
 msgid "APT/dpkg lock is held by another process; please wait and retry"
 msgstr "다른 프로세스가 APT/dpkg 잠금을 사용 중입니다. 잠시 후 다시 시도하세요"
 
-#: bin/debpilot:5859
+#: bin/debpilot:6134
 msgid "Package index may be outdated; refresh sources and retry"
 msgstr ""
 "패키지 인덱스가 오래되었을 수 있습니다. 소스를 새로고친 후 다시 시도하세요"
 
-#: bin/debpilot:5860 bin/debpilot:5938
+#: bin/debpilot:6135 bin/debpilot:6213
 msgid "Update & Retry"
 msgstr "업데이트 후 재시도"
 
-#: bin/debpilot:5868
+#: bin/debpilot:6143
 msgid "Operation completed successfully"
 msgstr "작업이 성공적으로 완료되었습니다"
 
-#: bin/debpilot:5923
+#: bin/debpilot:6198
 msgid "Authorization cancelled"
 msgstr "인증이 취소되었습니다"
 
-#: bin/debpilot:5924
+#: bin/debpilot:6199
 msgid "Administrator authorization cancelled"
 msgstr "관리자 권한 인증이 취소되었습니다"
 
-#: bin/debpilot:5927
+#: bin/debpilot:6202
 msgid "Error occurred; click to view details"
 msgstr "오류가 발생했습니다. 클릭하여 세부 정보를 확인하세요"
 
-#: bin/debpilot:5937
+#: bin/debpilot:6212
 msgid "Installation failed; try refreshing apt sources and retrying"
 msgstr "설치에 실패했습니다. apt 소스를 새로고친 후 다시 시도해 보세요"
 
-#: bin/debpilot:5941
+#: bin/debpilot:6216
 #, python-brace-format
 msgid "Operation failed (exit code: {code})"
 msgstr "작업 실패 (종료 코드: {code})"
 
-#: bin/debpilot:5946
+#: bin/debpilot:6221
 msgid "Flatpak installed. Log out and back in once for menu shortcuts."
 msgstr "Flatpak이 설치되었습니다. 메뉴 표시를 위해 다시 로그인하세요."
 
-#: bin/debpilot:6022
+#: bin/debpilot:6297
 msgid ""
 "An apt operation is still running; please wait so package state stays "
 "consistent"
@@ -1345,46 +1318,51 @@ msgstr "데스크톱 바로가기 생성 중…"
 msgid "Created desktop shortcut: {path}"
 msgstr "데스크톱 바로가기 생성됨: {path}"
 
-#: lib/debpilot_formats.py:1198
+#: lib/debpilot_formats.py:1339
 #, python-brace-format
 msgid "Removed desktop shortcut: {path}"
 msgstr "데스크톱 바로가기 삭제됨: {path}"
 
-#: lib/debpilot_formats.py:1206
+#: lib/debpilot_formats.py:1347
 #, python-brace-format
 msgid "Removed AppImage file: {path}"
 msgstr "AppImage 파일 삭제됨: {path}"
 
-#: lib/debpilot_formats.py:1217
+#: lib/debpilot_formats.py:1358
 #, python-brace-format
 msgid "Removed managed icon: {path}"
 msgstr "관리 아이콘 제거됨: {path}"
 
-#: lib/debpilot_formats.py:1298
+#: lib/debpilot_formats.py:1368
+#, python-brace-format
+msgid "Removed app data folder: {path}"
+msgstr "앱 데이터 폴더 삭제됨: {path}"
+
+#: lib/debpilot_formats.py:1449
 #, python-brace-format
 msgid "Not a supported Flatpak file: {path}"
 msgstr "지원되지 않는 Flatpak 파일: {path}"
 
-#: lib/debpilot_formats.py:1316
+#: lib/debpilot_formats.py:1467
 #, python-brace-format
 msgid "Unable to read Flatpak file: {err}"
 msgstr "Flatpak 파일을 읽을 수 없음: {err}"
 
-#: lib/debpilot_formats.py:1321
+#: lib/debpilot_formats.py:1472
 #, python-brace-format
 msgid "Invalid .flatpakref file: {err}"
 msgstr "잘못된 .flatpakref 파일: {err}"
 
-#: lib/debpilot_formats.py:1323
+#: lib/debpilot_formats.py:1474
 msgid "Invalid .flatpakref file: missing [Flatpak Ref] section"
 msgstr "잘못된 .flatpakref 파일: [Flatpak Ref] 섹션이 없습니다"
 
-#: lib/debpilot_formats.py:1334
+#: lib/debpilot_formats.py:1485
 #, python-brace-format
 msgid "Invalid Flatpak application ID in .flatpakref: {app_id}"
 msgstr ".flatpakref의 Flatpak 앱 ID가 잘못되었습니다: {app_id}"
 
-#: lib/debpilot_formats.py:1370
+#: lib/debpilot_formats.py:1521
 msgid "Offline bundle"
 msgstr "오프라인 번들"
 
@@ -1616,6 +1594,41 @@ msgstr "완료!"
 msgid "Finished (exit code: %s)"
 msgstr "종료됨 (종료 코드: %s)"
 
+#, python-brace-format
+#~ msgid "{count} folders detected (expand below to inspect)"
+#~ msgstr "폴더 {count}개 감지됨 (아래에서 펼쳐 확인)"
+
+#~ msgid "Safe to remove"
+#~ msgstr "안전하게 제거 가능"
+
+#~ msgid "Removes the AppImage copy, desktop shortcut, and extracted icon"
+#~ msgstr "AppImage 복사본, 바로가기, 추출된 아이콘을 삭제합니다"
+
+#~ msgid "Removes the Flatpak app; user data is kept unless enabled above"
+#~ msgstr "Flatpak 앱을 제거합니다(위 옵션을 켜지 않으면 데이터 유지)"
+
+#~ msgid "Removes the Snap app; a snapshot is saved unless purged above"
+#~ msgstr "Snap 앱을 제거합니다. 위 옵션을 켜지 않으면 스냅샷이 유지됩니다"
+
+#, python-brace-format
+#~ msgid "{count} AppImage"
+#~ msgstr "AppImage {count}개"
+
+#, python-brace-format
+#~ msgid "{count} Flatpak"
+#~ msgstr "Flatpak {count}개"
+
+#, python-brace-format
+#~ msgid "{count} Snap"
+#~ msgstr "Snap {count}개"
+
+#, python-brace-format
+#~ msgid "Will remove: {items}"
+#~ msgstr "제거 대상: {items}"
+
+#~ msgid "No additional dependent packages will be removed"
+#~ msgstr "추가 패키지가 함께 제거되지 않습니다"
+
 #~ msgid "Installed desktop apps (.deb, AppImage, Flatpak & Snap)"
 #~ msgstr "설치된 데스크톱 앱 (.deb, AppImage, Flatpak 및 Snap)"
 
@@ -1657,3 +1670,4 @@ msgstr "종료됨 (종료 코드: %s)"
 #, python-brace-format
 #~ msgid "Include {count} related suite packages"
 #~ msgstr "관련 제품군 패키지 {count}개도 함께 삭제"
+
