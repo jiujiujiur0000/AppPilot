@@ -24,6 +24,7 @@ GUI_PATH = REPO_ROOT / "bin" / "debpilot"
 
 helper = SourceFileLoader("debpilot_root_helper", str(HELPER_PATH)).load_module()
 gui = SourceFileLoader("debpilot_gui", str(GUI_PATH)).load_module()
+fmt = gui.fmt
 
 
 # 1x1 transparent PNG
@@ -697,11 +698,11 @@ print "PERL_OK:$cap:$go_ret:$gval\n";
 
             with mock.patch.object(gui.subprocess, "run", side_effect=fake_run):
                 apps = gui.discover_installed_desktop_apps(lang="zh_CN", desktop_dirs=[str(apps_dir)])
-                self.assertEqual([a.package for a in apps], ["local-editor-pkg", "code", "nautilus"])
-                self.assertEqual(apps[0].origin_kind, "local")
-                self.assertEqual(apps[0].app_name, "本地编辑器")
-                self.assertEqual(apps[1].origin_kind, "third_party")
-                self.assertEqual(apps[1].origin_detail, "packages.microsoft.com")
+                self.assertEqual([a.package for a in apps], ["code", "local-editor-pkg", "nautilus"])
+                self.assertEqual(apps[0].origin_kind, "third_party")
+                self.assertEqual(apps[0].origin_detail, "packages.microsoft.com")
+                self.assertEqual(apps[1].origin_kind, "local")
+                self.assertEqual(apps[1].app_name, "本地编辑器")
                 self.assertEqual(apps[2].origin_kind, "system")
                 self.assertEqual(apps[2].app_name, "Files")
                 self.assertEqual(len(apps[2].desktop_names), 2)
@@ -722,6 +723,20 @@ print "PERL_OK:$cap:$go_ret:$gval\n";
                     self.assertIsNone(gui.load_installed_apps_cache(lang="zh_CN"))
                     cache_file.write_text('{"schema": 999, "lang": "zh_CN:zh_CN,zh", "apps": []}', encoding="utf-8")
                     self.assertIsNone(gui.load_installed_apps_cache(lang="zh_CN"))
+
+            # Fallback size estimation from /var/lib/dpkg/info/<pkg>.list (regular files only, ignores symlinks)
+            info_dir = Path(tmpdir) / "dpkg-info"
+            info_dir.mkdir()
+            f_bin = Path(tmpdir) / "sample-bin"
+            f_bin.write_bytes(b"a" * 3000)
+            f_link = Path(tmpdir) / "sample-link"
+            os.symlink(f_bin, f_link)
+            (info_dir / "no-size:amd64.list").write_text(
+                f"/.\n{tmpdir}\n{f_bin}\n{f_link}\n/nonexistent/file\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(gui._estimate_installed_dpkg_size("no-size", "amd64", str(info_dir)), 3000)
+            self.assertIsNone(gui._estimate_installed_dpkg_size("missing-pkg", "amd64", str(info_dir)))
 
     def test_discover_related_split_packages_and_safety_gates(self) -> None:
         # Vendor wrapper dir (/opt/google/chrome) descends cleanly while suite root (/opt/mysuite) stays intact
@@ -1400,7 +1415,7 @@ class TestDebPilotGUI(unittest.TestCase):
                         win._on_installed_apps_loaded(win._installed_load_seq, fake_apps)
                         self.assertEqual(
                             win._get_installed_filter_labels(),
-                            ("Local & 3rd-Party (2)", "All (3)"),
+                            ("User Installed (2)", "System Apps (1)"),
                         )
 
                         def visible_installed_pkgs() -> list[str]:
@@ -1483,7 +1498,7 @@ class TestDebPilotGUI(unittest.TestCase):
                         win._installed_load_seq += 1
                         win._on_installed_apps_loaded(win._installed_load_seq, updated_apps)
                         self.assertEqual(win.installed_selected, {"local-demo"})
-                        self.assertEqual(win._get_installed_filter_labels()[1], "All (2)")
+                        self.assertEqual(win._get_installed_filter_labels(), ("User Installed (2)", "System Apps (0)"))
                         win.installed_selected.clear()
 
                         win._installed_load_seq += 1
@@ -1505,25 +1520,28 @@ class TestDebPilotGUI(unittest.TestCase):
                                     child = child.get_next_sibling()
                             return found
 
-                        # Local & 3rd-Party view defers hidden system rows until idle or switching to All
+                        # User Installed view defers hidden system rows until idle or switching to System Apps
                         self.assertEqual(list(win._installed_checks), ["local-demo", "code"])
                         self.assertEqual(len(win._deferred_installed_apps), 1)
-                        self.assertEqual(row_tags("local-demo"), [])
-                        self.assertEqual(row_tags("code"), ["3rd-Party"])
+                        self.assertEqual(row_tags("local-demo"), ["deb"])
+                        self.assertEqual(row_tags("code"), ["deb"])
+                        code_row = win._installed_checks["code"].get_ancestor(Adw.ActionRow)
+                        self.assertTrue(code_row.get_subtitle().endswith("3rd-Party"))
+                        self.assertNotIn("packages.microsoft.com", code_row.get_subtitle())
+                        self.assertIn("packages.microsoft.com", code_row.get_tooltip_text() or "")
+                        self.assertFalse(hasattr(win, "installed_toggle_all_btn"))
 
-                        win._set_installed_filter_mode("all")
+                        win._set_installed_filter_mode("system")
                         self.assertEqual(win._deferred_installed_apps, [])
-                        self.assertEqual(visible_installed_pkgs(), ["local-demo", "code", "gnome-clocks"])
-                        self.assertEqual(row_tags("local-demo"), ["Local .deb"])
-                        self.assertEqual(row_tags("code"), ["3rd-Party"])
-                        self.assertEqual(row_tags("gnome-clocks"), ["System"])
+                        self.assertEqual(visible_installed_pkgs(), ["gnome-clocks"])
+                        self.assertEqual(row_tags("gnome-clocks"), [])
 
+                        win._set_installed_filter_mode("user")
                         win.installed_search_entry.set_text("code")
                         win._on_installed_search_changed(win.installed_search_entry)
                         self.assertEqual(visible_installed_pkgs(), ["code"])
                         win.installed_search_entry.set_text("")
                         win._on_installed_search_changed(win.installed_search_entry)
-                        win._set_installed_filter_mode("local_third")
 
                         # Log group remains hidden until an operation begins
                         self.assertFalse(win.log_group.get_visible())
@@ -1532,7 +1550,8 @@ class TestDebPilotGUI(unittest.TestCase):
                         win._set_busy(False)
                         win.log_group.set_visible(False)
 
-                        win.installed_toggle_all_btn.emit("clicked")
+                        win._installed_checks["local-demo"].set_active(True)
+                        win._installed_checks["code"].set_active(True)
                         self.assertEqual(win.installed_selected, {"local-demo", "code"})
                         self.assertEqual(win.installed_uninstall_btn.get_label(), "Uninstall Selected (2)")
 
@@ -1696,6 +1715,895 @@ class TestDebPilotGUI(unittest.TestCase):
         finally:
             gui.set_language()
             outer_cfg_tmp.cleanup()
+        self.assertEqual(rc, 0)
+        if errors:
+            raise errors[0]
+
+
+def build_test_appimage(
+    tmpdir: str | Path,
+    filename: str = "DemoApp-1.0.0-x86_64.AppImage",
+    files: dict[str, bytes] | None = None,
+    symlinks: dict[str, str] | None = None,
+    include_fuse2: bool = True,
+) -> Path:
+    import struct
+
+    root = Path(tmpdir) / f"sqfs_{filename}"
+    root.mkdir(parents=True, exist_ok=True)
+    for rel, data in (files or {}).items():
+        dst = root / rel.lstrip("/")
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(data)
+    for rel, target in (symlinks or {}).items():
+        dst = root / rel.lstrip("/")
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        os.symlink(target, dst)
+
+    sqfs_path = Path(tmpdir) / f"{filename}.sqfs"
+    subprocess.run(
+        ["mksquashfs", str(root), str(sqfs_path), "-noappend", "-quiet"],
+        check=True,
+        capture_output=True,
+    )
+    # Build minimal valid ELF64 header (e_machine=62 amd64, AI\x02 magic at offset 8, elf_end=192)
+    header = bytearray(192)
+    header[0:4] = b"\x7fELF"
+    header[4] = 2  # ELFCLASS64
+    header[5] = 1  # ELFDATA2LSB
+    header[6] = 1  # EV_CURRENT
+    header[8:11] = b"AI\x02"
+    struct.pack_into("<H", header, 16, 2)  # ET_EXEC
+    struct.pack_into("<H", header, 18, 62)  # EM_X86_64
+    struct.pack_into("<Q", header, 40, 128)  # e_shoff
+    struct.pack_into("<H", header, 52, 64)  # e_ehsize
+    struct.pack_into("<H", header, 58, 64)  # e_shentsize
+    struct.pack_into("<H", header, 60, 1)  # e_shnum
+    if include_fuse2:
+        marker = b"libfuse.so.2\x00"
+        header[64 : 64 + len(marker)] = marker
+    else:
+        marker = b"libfuse3.so.3\x00"
+        header[64 : 64 + len(marker)] = marker
+
+    out = Path(tmpdir) / filename
+    out.write_bytes(bytes(header) + sqfs_path.read_bytes())
+    return out
+
+
+class TestAppImageAndFlatpak(unittest.TestCase):
+    def test_appimage_inspect_install_upgrade_discover_uninstall(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            apps_root = tmp / "Applications"
+            desktop_dir = tmp / "applications"
+            icons_dir = tmp / "icons" / "debpilot-appimage"
+
+            desktop_bytes = (
+                "[Desktop Entry]\n"
+                "Type=Application\n"
+                "Name=Demo Portable\n"
+                "Comment=Portable test app\n"
+                "Exec=demo-app %U\n"
+                "Icon=demo-app\n"
+                "Categories=Utility;\n"
+                "X-AppImage-Version=1.0.0\n"
+            ).encode("utf-8")
+            ai_v1 = build_test_appimage(
+                tmp,
+                filename="DemoApp-1.0.0-x86_64.AppImage",
+                files={"demo-app.desktop": desktop_bytes, "demo-app.png": SAMPLE_PNG},
+                symlinks={".DirIcon": "demo-app.png"},
+                include_fuse2=True,
+            )
+            ai_v2 = build_test_appimage(
+                tmp,
+                filename="DemoApp-2.0.0-x86_64.AppImage",
+                files={
+                    "demo-app.desktop": desktop_bytes.replace(b"1.0.0", b"2.0.0"),
+                    "demo-app.png": SAMPLE_PNG,
+                },
+                include_fuse2=False,
+            )
+            ai_nodesk = build_test_appimage(
+                tmp,
+                filename="NoDeskTool-0.5.0-x86_64.AppImage",
+                files={"payload.bin": b"hello"},
+                include_fuse2=False,
+            )
+
+            self.assertEqual(fmt.detect_target_kind(str(ai_v1)), "appimage")
+            ai_type, off, arch, needs_f2 = fmt.find_appimage_squashfs_offset(str(ai_v1))
+            self.assertEqual((ai_type, off, arch, needs_f2), (2, 192, "amd64", True))
+            self.assertFalse(fmt.find_appimage_squashfs_offset(str(ai_v2))[3])
+
+            with (
+                mock.patch.object(fmt, "appimage_apps_dir", return_value=apps_root),
+                mock.patch.object(fmt, "user_applications_dir", return_value=desktop_dir),
+                mock.patch.object(fmt, "user_appimage_icons_dir", return_value=icons_dir),
+            ):
+                info = fmt.inspect_appimage(str(ai_v1), icon_cls=gui.ExtractedIcon)
+                self.assertEqual(info.app_id, "demo-app")
+                self.assertEqual(info.app_name, "Demo Portable")
+                self.assertEqual(info.version, "1.0.0")
+                self.assertTrue(info.has_embedded_desktop)
+                self.assertIsNotNone(info.extracted_icon)
+                self.assertEqual(info.relation, "new")
+
+                res = fmt.install_appimage(info, extract_and_run=True, no_sandbox=True)
+                # Copy mode preserves original file
+                self.assertTrue(ai_v1.is_file())
+                self.assertTrue(Path(res.dest_path).is_file())
+                self.assertEqual(os.stat(res.dest_path).st_mode & 0o111, 0o111)
+                self.assertTrue(Path(res.icon_path).is_file())
+                dtxt = Path(res.desktop_path).read_text(encoding="utf-8")
+                self.assertIn("APPIMAGE_EXTRACT_AND_RUN=1", dtxt)
+                self.assertIn("--no-sandbox", dtxt)
+                self.assertIn("X-DebPilot-Managed=appimage", dtxt)
+                if gui.shutil.which("desktop-file-validate") if hasattr(gui, "shutil") else __import__("shutil").which("desktop-file-validate"):
+                    chk = subprocess.run(["desktop-file-validate", res.desktop_path], capture_output=True, text=True)
+                    self.assertEqual(chk.returncode, 0, chk.stdout + chk.stderr)
+
+                # Upgrade detection + cross-directory custom install_dir cleanup
+                self.assertFalse(fmt.validate_appimage_install_dir("")[0])
+                self.assertFalse(fmt.validate_appimage_install_dir("relative/path")[0])
+                self.assertFalse(fmt.validate_appimage_install_dir(ai_v1)[0])
+                with mock.patch.object(fmt.os, "access", return_value=False):
+                    self.assertFalse(fmt.validate_appimage_install_dir(tmp / "custom_apps")[0])
+
+                info_v2 = fmt.inspect_appimage(str(ai_v2), icon_cls=gui.ExtractedIcon)
+                self.assertEqual(info_v2.relation, "upgrade")
+                self.assertEqual(info_v2.installed_version, "1.0.0")
+                custom_dir = tmp / "custom_apps"
+                self.assertTrue(fmt.validate_appimage_install_dir(custom_dir)[0])
+                res_v2 = fmt.install_appimage(
+                    info_v2, extract_and_run=False, no_sandbox=False, install_dir=custom_dir
+                )
+                self.assertTrue(Path(res_v2.dest_path).is_file())
+                self.assertEqual(Path(res_v2.dest_path).parent, custom_dir)
+                self.assertTrue(ai_v2.is_file())
+                self.assertFalse(Path(res.dest_path).exists())
+                res = res_v2
+
+                # Fallback desktop entry when AppImage lacks .desktop
+                info_nd = fmt.inspect_appimage(str(ai_nodesk), icon_cls=gui.ExtractedIcon)
+                self.assertFalse(info_nd.has_embedded_desktop)
+                self.assertEqual(info_nd.app_name, "NoDeskTool")
+                self.assertEqual(info_nd.version, "0.5.0")
+                res_nd = fmt.install_appimage(info_nd, extract_and_run=False, no_sandbox=False)
+                self.assertTrue(Path(res_nd.desktop_path).is_file())
+
+                # Discover skips dangling entries
+                (desktop_dir / "dangling.desktop").write_text(
+                    "[Desktop Entry]\nType=Application\nName=Ghost\nExec=/nonexistent/Ghost.AppImage\n"
+                    "X-DebPilot-Managed=appimage\nX-DebPilot-AppImage-Id=ghost\n"
+                    "X-DebPilot-AppImage-Path=/nonexistent/Ghost.AppImage\n",
+                    encoding="utf-8",
+                )
+                found = fmt.discover_installed_appimages()
+                self.assertEqual(sorted(x["package"] for x in found), ["demo-app", "nodesktool"])
+
+                # Uninstall removes binary, desktop, managed icon, but refuses outside icon path
+                outside_icon = tmp / "keep-me.png"
+                outside_icon.write_bytes(SAMPLE_PNG)
+                ok, err = fmt.uninstall_appimage(res.dest_path, res.desktop_path, str(outside_icon))
+                self.assertTrue(ok, err)
+                self.assertFalse(Path(res.dest_path).exists())
+                self.assertFalse(Path(res.desktop_path).exists())
+                self.assertTrue(outside_icon.exists())
+                ok2, err2 = fmt.uninstall_appimage("", "", res.icon_path)
+                self.assertTrue(ok2, err2)
+                self.assertFalse(Path(res.icon_path).exists())
+
+    def test_flatpak_inspect_discover_and_progress(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            ref = tmp / "demo.flatpakref"
+            ref.write_text(
+                "[Flatpak Ref]\n"
+                "Name=org.example.Demo\n"
+                "Title=Example Demo\n"
+                "Branch=stable\n"
+                "Comment=Sample Flatpak app\n"
+                "Description=Detailed Flatpak description\n"
+                "SuggestRemoteName=flathub\n"
+                "RuntimeRepo=https://dl.flathub.org/repo/flathub.flatpakrepo\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(fmt.detect_target_kind(str(ref)), "flatpakref")
+            with mock.patch.object(fmt, "is_flatpak_installed", return_value=False):
+                fp = fmt.inspect_flatpak_file(str(ref))
+                self.assertEqual(fp.app_id, "org.example.Demo")
+                self.assertEqual(fp.app_name, "Example Demo")
+                self.assertEqual(fp.branch, "stable")
+                self.assertEqual(fp.remote_name, "flathub")
+                self.assertFalse(fp.flatpak_available)
+                self.assertEqual(fp.relation, "new")
+                self.assertEqual(fmt.discover_installed_flatpaks(), [])
+
+            bad_ref = tmp / "bad.flatpakref"
+            bad_ref.write_text("[Wrong]\nName=invalid\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                fmt.inspect_flatpak_file(str(bad_ref))
+
+            bundle = tmp / "my.bundle.flatpak"
+            bundle.write_bytes(
+                b"FLATPAK\x00\x00[Application]\nname=org.example.Bundle\nruntime=org.gnome.Platform/x86_64/47\n\x00"
+            )
+            with mock.patch.object(fmt, "is_flatpak_installed", return_value=False):
+                bp = fmt.inspect_flatpak_file(str(bundle))
+                self.assertEqual(bp.app_id, "org.example.Bundle")
+                self.assertEqual(bp.arch, "x86_64")
+                self.assertEqual(bp.file_kind, "flatpak")
+
+            list_out = (
+                "org.example.Demo\tExample Demo\t2.3.1\tx86_64\tstable\tflathub\tuser\t128.5 MB\tCool app\n"
+            )
+            short_out = "org.example.Demo\t2.3.1\tstable\tuser\n"
+
+            def fake_fp_run(cmd, *args, **kwargs):
+                if "--columns=application,version,branch,installation" in cmd:
+                    return subprocess.CompletedProcess(cmd, 0, stdout=short_out, stderr="")
+                return subprocess.CompletedProcess(cmd, 0, stdout=list_out, stderr="")
+
+            with (
+                mock.patch.object(fmt, "is_flatpak_installed", return_value=True),
+                mock.patch.object(fmt.subprocess, "run", side_effect=fake_fp_run),
+            ):
+                fp_inst = fmt.inspect_flatpak_file(str(ref))
+                self.assertEqual(fp_inst.installed_scope, "user")
+                self.assertEqual(fp_inst.relation, "same")
+                discovered = fmt.discover_installed_flatpaks()
+                self.assertEqual(len(discovered), 1)
+                self.assertEqual(discovered[0]["package"], "org.example.Demo")
+                self.assertEqual(discovered[0]["install_scope"], "user")
+                self.assertEqual(discovered[0]["installed_size_bytes"], 128500000)
+
+            frac, txt = fmt.parse_flatpak_progress("\x1b[32mInstalling 4/6… 75%\x1b[0m")
+            self.assertAlmostEqual(frac or 0.0, 0.75)
+            self.assertIn("75%", txt)
+            self.assertNotIn("\x1b", txt)
+
+    def test_root_helper_appimage_and_flatpak_actions(self) -> None:
+        events: list[dict] = []
+        cmds: list[tuple[list[str], bool]] = []
+
+        def fake_run_cmd(cmd_args, env, use_status_fd=True):
+            cmds.append((list(cmd_args), use_status_fd))
+            return 0, ""
+
+        with (
+            mock.patch.object(helper, "emit", side_effect=events.append),
+            mock.patch.object(helper, "run_cmd", side_effect=fake_run_cmd),
+            mock.patch.object(helper.shutil, "which", return_value="/usr/bin/flatpak"),
+        ):
+            with mock.patch.object(sys, "argv", ["debpilot-root-helper", "flatpak-remove", "bad id!"]):
+                self.assertEqual(helper.main(), 2)
+            cmds.clear()
+            with mock.patch.object(sys, "argv", ["debpilot-root-helper", "flatpak-purge", "org.example.Demo"]):
+                self.assertEqual(helper.main(), 0)
+            self.assertEqual(
+                cmds,
+                [(["flatpak", "uninstall", "--system", "-y", "--delete-data", "org.example.Demo"], False)],
+            )
+            cmds.clear()
+            with (
+                mock.patch.object(
+                    helper.subprocess,
+                    "run",
+                    return_value=subprocess.CompletedProcess(["apt-cache"], 0, stdout="Package: libfuse2t64\n", stderr=""),
+                ),
+                mock.patch.object(sys, "argv", ["debpilot-root-helper", "install-fuse2", "-"]),
+            ):
+                self.assertEqual(helper.main(), 0)
+            self.assertEqual(cmds, [(["apt-get", "install", "-y", "libfuse2t64"], True)])
+            cmds.clear()
+            with mock.patch.object(sys, "argv", ["debpilot-root-helper", "setup-flatpak", "-"]):
+                self.assertEqual(helper.main(), 0)
+            self.assertEqual(
+                cmds,
+                [
+                    (["apt-get", "install", "-y", "flatpak"], True),
+                    (
+                        [
+                            "flatpak",
+                            "remote-add",
+                            "--if-not-exists",
+                            "--system",
+                            "flathub",
+                            helper.FLATHUB_REPO_URL,
+                        ],
+                        False,
+                    ),
+                ],
+            )
+
+    def test_snap_discover_and_root_helper(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            desktop_dir = Path(tmp) / "desktop"
+            snaps_dir = Path(tmp) / "snaps"
+            desktop_dir.mkdir()
+            snaps_dir.mkdir()
+
+            (desktop_dir / "firefox_firefox.desktop").write_text(
+                "[Desktop Entry]\n"
+                "Type=Application\n"
+                "Name=Firefox\n"
+                "Name[zh_CN]=Firefox 浏览器\n"
+                "Comment=Fast browser\n"
+                "Icon=/snap/firefox/current/default256.png\n"
+                "X-SnapInstanceName=firefox\n"
+                "X-SnapAppName=firefox\n"
+                "\n"
+                "[Desktop Action new-profile]\n"
+                "Name=Open Profile Manager\n"
+                "Exec=/snap/bin/firefox --ProfileManager\n",
+                encoding="utf-8",
+            )
+            (desktop_dir / "mission-center_mission-center.desktop").write_text(
+                "[Desktop Entry]\n"
+                "Type=Application\n"
+                "Name=Mission Center\n"
+                "Icon=/snap/mission-center/current/icon.svg\n"
+                "X-SnapInstanceName=mission-center\n",
+                encoding="utf-8",
+            )
+            (desktop_dir / "snap-store_snap-store.desktop").write_text(
+                "[Desktop Entry]\n"
+                "Type=Application\n"
+                "Name=App Center\n"
+                "Icon=/snap/snap-store/current/app-center.png\n"
+                "X-SnapInstanceName=snap-store\n",
+                encoding="utf-8",
+            )
+            (desktop_dir / "snap-store_show-updates.desktop").write_text(
+                "[Desktop Entry]\n"
+                "Type=Application\n"
+                "Name=App Center Updates\n"
+                "NoDisplay=true\n"
+                "X-SnapInstanceName=snap-store\n",
+                encoding="utf-8",
+            )
+            (desktop_dir / "orphan_orphan.desktop").write_text(
+                "[Desktop Entry]\n"
+                "Type=Application\n"
+                "Name=Orphan\n"
+                "X-SnapInstanceName=orphan\n",
+                encoding="utf-8",
+            )
+
+            (snaps_dir / "firefox_9269.snap").write_bytes(b"x" * 3000)
+            (snaps_dir / "mission-center_18.snap").write_bytes(b"x" * 2000)
+            (snaps_dir / "snap-store_1522.snap").write_bytes(b"x" * 1000)
+
+            # When snap is unavailable, return [] without spawning subprocess
+            with (
+                mock.patch.object(fmt, "is_snap_installed", return_value=False),
+                mock.patch.object(fmt.subprocess, "run") as run_mock,
+            ):
+                self.assertEqual(
+                    fmt.discover_installed_snaps(desktop_dir=desktop_dir, snaps_dir=snaps_dir),
+                    [],
+                )
+                run_mock.assert_not_called()
+
+            snap_list_out = (
+                "名称             版本      修订版本  追踪             发布者        注记\n"
+                "bare             1.0       5         latest/stable    canonical**   base\n"
+                "firefox          161.0-1   9269      latest/stable    mozilla**     -\n"
+                "mission-center   1.2.0     18        latest/stable    kicsyromy     -\n"
+                "snap-store       0+git.1   1522      2/stable         canonical**   -\n"
+            )
+            with (
+                mock.patch.object(fmt, "is_snap_installed", return_value=True),
+                mock.patch.object(
+                    fmt.subprocess,
+                    "run",
+                    return_value=subprocess.CompletedProcess(["snap"], 0, stdout=snap_list_out, stderr=""),
+                ),
+            ):
+                items = fmt.discover_installed_snaps(desktop_dir=desktop_dir, snaps_dir=snaps_dir)
+                self.assertEqual([i["package"] for i in items], ["firefox", "mission-center", "snap-store"])
+                by_pkg = {i["package"]: i for i in items}
+                self.assertEqual(by_pkg["firefox"]["app_name"], "Firefox")
+                self.assertEqual(by_pkg["firefox"]["origin_detail"], "mozilla")
+                self.assertEqual(by_pkg["firefox"]["installed_size_bytes"], 3000)
+                self.assertTrue(by_pkg["firefox"]["is_manual"])
+                self.assertEqual(by_pkg["mission-center"]["origin_detail"], "kicsyromy")
+                self.assertEqual(by_pkg["mission-center"]["installed_size_bytes"], 2000)
+                self.assertTrue(by_pkg["mission-center"]["is_manual"])
+                self.assertFalse(by_pkg["snap-store"]["is_manual"])
+                self.assertEqual(by_pkg["snap-store"]["installed_size_bytes"], 1000)
+
+                loc_items = fmt.discover_installed_snaps(
+                    lang="zh_CN",
+                    parse_desktop_fn=lambda txt: gui._parse_desktop_entry_localized(txt, lang="zh_CN"),
+                    desktop_dir=desktop_dir,
+                    snaps_dir=snaps_dir,
+                )
+                loc_by_pkg = {i["package"]: i for i in loc_items}
+                self.assertEqual(loc_by_pkg["firefox"]["app_name"], "Firefox 浏览器")
+
+        # Verify debpilot-root-helper snap-remove / snap-purge validation and dispatch
+        events: list[dict] = []
+        cmds: list[tuple[list[str], bool]] = []
+
+        def fake_run_cmd(cmd_args, env, use_status_fd=True):
+            cmds.append((list(cmd_args), use_status_fd))
+            return 0, ""
+
+        with (
+            mock.patch.object(helper, "emit", side_effect=events.append),
+            mock.patch.object(helper, "run_cmd", side_effect=fake_run_cmd),
+        ):
+            with (
+                mock.patch.object(helper.shutil, "which", return_value="/usr/bin/snap"),
+                mock.patch.object(sys, "argv", ["debpilot-root-helper", "snap-remove", "Bad_Name!"]),
+            ):
+                self.assertEqual(helper.main(), 2)
+            cmds.clear()
+            with (
+                mock.patch.object(helper.shutil, "which", return_value=None),
+                mock.patch.object(sys, "argv", ["debpilot-root-helper", "snap-remove", "firefox"]),
+            ):
+                self.assertEqual(helper.main(), 1)
+            cmds.clear()
+            with (
+                mock.patch.object(helper.shutil, "which", return_value="/usr/bin/snap"),
+                mock.patch.object(sys, "argv", ["debpilot-root-helper", "snap-remove", "firefox"]),
+            ):
+                self.assertEqual(helper.main(), 0)
+            self.assertEqual(cmds, [(["snap", "remove", "firefox"], False)])
+            cmds.clear()
+            with (
+                mock.patch.object(helper.shutil, "which", return_value="/usr/bin/snap"),
+                mock.patch.object(sys, "argv", ["debpilot-root-helper", "snap-purge", "firefox", "mission-center"]),
+            ):
+                self.assertEqual(helper.main(), 0)
+            self.assertEqual(cmds, [(["snap", "remove", "--purge", "firefox", "mission-center"], False)])
+
+    def test_build_appimage_script(self) -> None:
+        import struct
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            stub = tmp / "runtime-x86_64"
+            header = bytearray(192)
+            header[0:4] = b"\x7fELF"
+            header[4] = 2  # ELFCLASS64
+            header[5] = 1  # ELFDATA2LSB
+            header[6] = 1  # EV_CURRENT
+            header[8:11] = b"AI\x02"
+            struct.pack_into("<H", header, 16, 2)
+            struct.pack_into("<H", header, 18, 62)
+            struct.pack_into("<Q", header, 40, 128)
+            struct.pack_into("<H", header, 52, 64)
+            struct.pack_into("<H", header, 58, 64)
+            struct.pack_into("<H", header, 60, 1)
+            marker = b"libfuse3.so.3\x00"
+            header[64 : 64 + len(marker)] = marker
+            stub.write_bytes(bytes(header))
+
+            out_dir = tmp / "out"
+            subprocess.run(
+                [
+                    "bash",
+                    str(REPO_ROOT / "scripts" / "build-appimage.sh"),
+                    str(out_dir),
+                    "--version",
+                    "0.6.0",
+                    "--runtime",
+                    str(stub),
+                ],
+                check=True,
+                capture_output=True,
+            )
+            out_file = out_dir / "DebPilot-0.6.0-x86_64.AppImage"
+            self.assertTrue(out_file.is_file())
+            self.assertTrue(os.access(out_file, os.X_OK))
+
+            info = fmt.inspect_appimage(str(out_file))
+            self.assertEqual(info.app_name, "DebPilot")
+            self.assertEqual(info.version, "0.6.0")
+            self.assertEqual(info.arch, "amd64")
+            self.assertFalse(info.needs_fuse2)
+            self.assertIsNotNone(info.extracted_icon)
+            ext = info.extracted_icon["ext"] if isinstance(info.extracted_icon, dict) else info.extracted_icon.ext
+            self.assertEqual(ext, ".svg")
+
+            listing = subprocess.run(
+                ["unsquashfs", "-q", "-o", str(info.squashfs_offset), "-l", str(out_file)],
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout
+            for expected in (
+                "AppRun",
+                "usr/bin/debpilot",
+                "usr/libexec/debpilot/debpilot-root-helper",
+                "usr/share/debpilot/debpilot_formats.py",
+                "usr/share/locale/zh_CN/LC_MESSAGES/debpilot.mo",
+            ):
+                self.assertIn(expected, listing)
+
+    @unittest.skipUnless(
+        bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")),
+        "GUI display not available in headless environment",
+    )
+    def test_gui_appimage_flatpak_and_mixed_installed_apps(self) -> None:
+        import gi
+
+        gi.require_version("Gtk", "4.0")
+        gi.require_version("Adw", "1")
+        from gi.repository import Adw, GLib, Gtk
+
+        tmp_obj = tempfile.TemporaryDirectory()
+        tmp = Path(tmp_obj.name)
+        ai_file = build_test_appimage(
+            tmp,
+            filename="GuiDemo-1.0.0-x86_64.AppImage",
+            files={
+                "gui-demo.desktop": (
+                    b"[Desktop Entry]\nType=Application\nName=Gui Demo\n"
+                    b"Exec=gui-demo\nIcon=gui-demo\nX-AppImage-Version=1.0.0\n"
+                ),
+                "gui-demo.png": SAMPLE_PNG,
+            },
+            include_fuse2=True,
+        )
+        fp_ref = tmp / "org.example.Gui.flatpakref"
+        fp_ref.write_text(
+            "[Flatpak Ref]\nName=org.example.Gui\nTitle=Gui Flatpak\nBranch=stable\nSuggestRemoteName=flathub\n",
+            encoding="utf-8",
+        )
+
+        app = Adw.Application(application_id="dev.debpilot.FormatsTest")
+        errors: list[BaseException] = []
+
+        def on_activate(_app: Adw.Application) -> None:
+            try:
+                gui.set_language("en")
+                win = gui.DebInstallerWindow(app)
+
+                # 1. Load AppImage needing libfuse2 on a host lacking libfuse2
+                with (
+                    mock.patch.object(fmt, "check_fuse2_available", return_value=False),
+                    mock.patch.object(fmt, "user_applications_dir", return_value=tmp / "apps"),
+                ):
+                    win.load_targets([str(ai_file)])
+                self.assertIsNotNone(win.appimage_info)
+                self.assertTrue(win.appimage_opts_group.get_visible())
+                self.assertFalse(win.dep_group.get_visible())
+                self.assertTrue(win.appimage_fuse_switch.get_active())
+                self.assertEqual(win.banner_action_kind, "install-fuse2")
+                win.appimage_nosandbox_switch.set_active(True)
+                custom_dir = tmp / "custom_install_dir"
+                custom_dir.mkdir(exist_ok=True)
+                self.assertFalse(win.appimage_dest_reset_btn.get_visible())
+                self.assertTrue(win._set_appimage_install_dir(custom_dir))
+                self.assertEqual(
+                    win.appimage_dest_row.get_subtitle(),
+                    str(custom_dir / "gui-demo.AppImage"),
+                )
+                self.assertTrue(win.appimage_dest_reset_btn.get_visible())
+                self.assertEqual(gui.load_settings().get("appimage_install_dir"), str(custom_dir))
+                win._rebuild_ui_preserving_state()
+                self.assertIsNotNone(win.appimage_info)
+                self.assertTrue(win.appimage_nosandbox_switch.get_active())
+                self.assertEqual(
+                    win.appimage_dest_row.get_subtitle(),
+                    str(custom_dir / "gui-demo.AppImage"),
+                )
+                self.assertTrue(win.appimage_dest_reset_btn.get_visible())
+                win._on_appimage_dest_reset_clicked(None)
+                self.assertFalse(win.appimage_dest_reset_btn.get_visible())
+                self.assertNotIn("appimage_install_dir", gui.load_settings())
+                self.assertEqual(
+                    win.appimage_dest_row.get_subtitle(),
+                    str(fmt.appimage_apps_dir() / "gui-demo.AppImage"),
+                )
+
+                # 2. Load Flatpak ref with flatpak missing
+                with mock.patch.object(fmt, "is_flatpak_installed", return_value=False):
+                    win.load_targets([str(fp_ref)])
+                self.assertIsNotNone(win.flatpak_info)
+                self.assertFalse(win.appimage_opts_group.get_visible())
+                self.assertFalse(win.dep_group.get_visible())
+                self.assertEqual(win.banner_action_kind, "setup-flatpak")
+                self.assertEqual(win.primary_btn.get_label(), "Install Flatpak Runtime & Flathub")
+                win._rebuild_ui_preserving_state()
+                self.assertIsNotNone(win.flatpak_info)
+
+                # 3. Mixed Installed Desktop Apps (deb + AppImage + Flatpak + Snap + system deb + system Snap)
+                user_snap = gui.InstalledDesktopApp(
+                    package="mission-center",
+                    app_name="Mission Center",
+                    desktop_names=["Mission Center"],
+                    icon_value="",
+                    version="1.2.0",
+                    arch="",
+                    summary="System monitor",
+                    installed_size_bytes=3072,
+                    installed_size="3.0 KB",
+                    origin_kind="snap",
+                    origin_detail="kicsyromy",
+                    is_manual=True,
+                    pkg_kind="snap",
+                    install_scope="system",
+                )
+                sys_snap = gui.InstalledDesktopApp(
+                    package="snap-store",
+                    app_name="App Center",
+                    desktop_names=["App Center"],
+                    icon_value="",
+                    version="0+git.1",
+                    arch="",
+                    summary="Snap store app",
+                    installed_size_bytes=1024,
+                    installed_size="1.0 KB",
+                    origin_kind="snap",
+                    origin_detail="canonical",
+                    is_manual=False,
+                    pkg_kind="snap",
+                    install_scope="system",
+                )
+                mixed = [
+                    gui.InstalledDesktopApp(
+                        package="local-demo",
+                        app_name="Local Demo",
+                        desktop_names=["Local Demo"],
+                        icon_value="",
+                        version="1.0",
+                        arch="amd64",
+                        summary="Local deb",
+                        installed_size_bytes=1024,
+                        installed_size="1.0 KB",
+                        origin_kind="local",
+                        origin_detail="",
+                        is_manual=True,
+                    ),
+                    gui.InstalledDesktopApp(
+                        package="gui-demo",
+                        app_name="Gui Demo",
+                        desktop_names=["Gui Demo"],
+                        icon_value="",
+                        version="1.0.0",
+                        arch="",
+                        summary="Portable",
+                        installed_size_bytes=2048,
+                        installed_size="2.0 KB",
+                        origin_kind="appimage",
+                        origin_detail=str(tmp),
+                        is_manual=True,
+                        pkg_kind="appimage",
+                        install_scope="user",
+                        appimage_path=str(ai_file),
+                        desktop_path=str(tmp / "gui-demo.desktop"),
+                    ),
+                    gui.InstalledDesktopApp(
+                        package="org.example.Gui",
+                        app_name="Gui Flatpak",
+                        desktop_names=["Gui Flatpak"],
+                        icon_value="",
+                        version="1.2",
+                        arch="x86_64",
+                        summary="Sandboxed",
+                        installed_size_bytes=4096,
+                        installed_size="4.0 KB",
+                        origin_kind="flatpak",
+                        origin_detail="flathub",
+                        is_manual=True,
+                        pkg_kind="flatpak",
+                        install_scope="user",
+                    ),
+                    gui.InstalledDesktopApp(
+                        package="gnome-clocks",
+                        app_name="Clocks",
+                        desktop_names=["Clocks"],
+                        icon_value="",
+                        version="49.0",
+                        arch="amd64",
+                        summary="Clock",
+                        installed_size_bytes=512,
+                        installed_size="512 B",
+                        origin_kind="system",
+                        origin_detail="ubuntu",
+                        is_manual=False,
+                    ),
+                    gui.InstalledDesktopApp(
+                        package="celluloid",
+                        app_name="Celluloid",
+                        desktop_names=["Celluloid"],
+                        icon_value="",
+                        version="0.27",
+                        arch="amd64",
+                        summary="Media player",
+                        installed_size_bytes=2048,
+                        installed_size="2.0 KB",
+                        origin_kind="system",
+                        origin_detail="ubuntu",
+                        is_manual=True,
+                    ),
+                    user_snap,
+                    sys_snap,
+                ]
+                win._apply_installed_apps(mixed, lang_key=gui._installed_cache_lang_key("en"))
+                self.assertEqual(win._get_installed_filter_labels(), ("User Installed (5)", "System Apps (2)"))
+
+                def visible_uids() -> list[str]:
+                    return [
+                        uid
+                        for uid, chk in win._installed_checks.items()
+                        if chk.get_ancestor(Adw.ActionRow).get_child_visible()
+                    ]
+
+                self.assertEqual(
+                    visible_uids(),
+                    [
+                        "local-demo",
+                        "appimage:gui-demo",
+                        "flatpak:user:org.example.Gui",
+                        "celluloid",
+                        "snap:mission-center",
+                    ],
+                )
+                def tags_for(uid: str) -> list[str]:
+                    row = win._installed_checks[uid].get_ancestor(Adw.ActionRow)
+                    found: list[str] = []
+                    stack = [row]
+                    while stack:
+                        cur = stack.pop()
+                        if cur is None:
+                            continue
+                        if isinstance(cur, Gtk.Label) and "status-tag" in cur.get_css_classes() and cur.get_visible():
+                            found.append(cur.get_text())
+                        child = cur.get_first_child()
+                        while child is not None:
+                            stack.append(child)
+                            child = child.get_next_sibling()
+                    return found
+
+                # User Installed badges use a single dimension (package format)
+                self.assertEqual(tags_for("local-demo"), ["deb"])
+                self.assertEqual(tags_for("celluloid"), ["deb"])
+                self.assertEqual(tags_for("appimage:gui-demo"), ["AppImage"])
+                self.assertEqual(tags_for("flatpak:user:org.example.Gui"), ["Flatpak"])
+                self.assertEqual(tags_for("snap:mission-center"), ["Snap"])
+                self.assertEqual(
+                    win._installed_checks["local-demo"].get_ancestor(Adw.ActionRow).get_subtitle(),
+                    "1.0 KB  ·  1.0  ·  Local",
+                )
+                self.assertEqual(
+                    win._installed_checks["celluloid"].get_ancestor(Adw.ActionRow).get_subtitle(),
+                    "2.0 KB  ·  0.27  ·  Official Repo",
+                )
+                self.assertEqual(
+                    win._installed_checks["appimage:gui-demo"].get_ancestor(Adw.ActionRow).get_subtitle(),
+                    "2.0 KB  ·  1.0.0  ·  Local",
+                )
+                self.assertEqual(
+                    win._installed_checks["flatpak:user:org.example.Gui"].get_ancestor(Adw.ActionRow).get_subtitle(),
+                    "4.0 KB  ·  1.2  ·  flathub",
+                )
+                snap_row = win._installed_checks["snap:mission-center"].get_ancestor(Adw.ActionRow)
+                self.assertEqual(snap_row.get_subtitle(), "3.0 KB  ·  1.2.0  ·  Snap Store")
+                self.assertIn("kicsyromy", snap_row.get_tooltip_text() or "")
+                win._set_installed_filter_mode("system")
+                self.assertEqual(
+                    win._installed_checks["gnome-clocks"].get_ancestor(Adw.ActionRow).get_subtitle(),
+                    "512 B  ·  49.0",
+                )
+                self.assertEqual(tags_for("snap:snap-store"), [])
+                win._set_installed_filter_mode("user")
+                self.assertEqual(
+                    [gui._app_uid(a) for a in sorted(mixed, key=gui._installed_app_sort_key)],
+                    [
+                        "celluloid",
+                        "local-demo",
+                        "appimage:gui-demo",
+                        "flatpak:user:org.example.Gui",
+                        "snap:mission-center",
+                        "gnome-clocks",
+                        "snap:snap-store",
+                    ],
+                )
+                win.installed_search_entry.set_text("appimage")
+                win._on_installed_search_changed(win.installed_search_entry)
+                self.assertEqual(visible_uids(), ["appimage:gui-demo"])
+                win.installed_search_entry.set_text("flatpak")
+                win._on_installed_search_changed(win.installed_search_entry)
+                self.assertEqual(visible_uids(), ["flatpak:user:org.example.Gui"])
+                win.installed_search_entry.set_text("snap")
+                win._on_installed_search_changed(win.installed_search_entry)
+                self.assertEqual(visible_uids(), ["snap:mission-center"])
+                win.installed_search_entry.set_text("")
+                win._on_installed_search_changed(win.installed_search_entry)
+
+                # Verify mixed uninstall queue ordering
+                sys_fp = gui.InstalledDesktopApp(**{**vars(mixed[2]), "install_scope": "system"})
+                with mock.patch.object(win, "_dispatch_next_queued_action"):
+                    win._start_mixed_uninstall([mixed[0], mixed[1], mixed[2], sys_fp, user_snap], purge=True)
+                self.assertEqual(
+                    [act for act, _payload in win._action_queue],
+                    ["appimage-remove", "flatpak-user-purge", "flatpak-purge", "snap-purge", "purge"],
+                )
+                win._action_queue.clear()
+
+                # Verify single Snap uninstall dialog dispatches snap-remove / snap-purge
+                def find_switch_row(widget: Gtk.Widget) -> Adw.SwitchRow | None:
+                    stack = [widget]
+                    while stack:
+                        cur = stack.pop()
+                        if cur is None:
+                            continue
+                        if isinstance(cur, Adw.SwitchRow):
+                            return cur
+                        child = cur.get_first_child()
+                        while child is not None:
+                            stack.append(child)
+                            child = child.get_next_sibling()
+                    return None
+
+                captured_snap_dialogs: list[Adw.AlertDialog] = []
+                with mock.patch.object(
+                    Adw.AlertDialog,
+                    "present",
+                    lambda dlg, _parent=None: captured_snap_dialogs.append(dlg),
+                ):
+                    win._open_installed_remove_dialog([user_snap])
+                self.assertEqual(len(captured_snap_dialogs), 1)
+                snap_dlg = captured_snap_dialogs[0]
+                snap_purge_switch = find_switch_row(snap_dlg.get_extra_child())
+                self.assertIsNotNone(snap_purge_switch)
+                dispatched_snap: list[tuple[str, object]] = []
+                with mock.patch.object(
+                    win,
+                    "_start_privileged_action",
+                    side_effect=lambda a, t: dispatched_snap.append((a, t)),
+                ):
+                    snap_dlg.emit("response", "confirm")
+                    snap_purge_switch.set_active(True)
+                    snap_dlg.emit("response", "confirm")
+                self.assertEqual(
+                    dispatched_snap,
+                    [("snap-remove", ["mission-center"]), ("snap-purge", ["mission-center"])],
+                )
+
+                # Verify HeaderBar navigation ordering: installed_nav_btn precedes open_btn
+                self.assertIs(win.installed_nav_btn.get_next_sibling(), win.open_btn)
+
+                # Verify completed progress card and log remain scoped to the page that ran the operation
+                win._switch_to_page("main")
+                win._set_busy(True)
+                win._append_log("done", True)
+                win._set_busy(False)
+                win._finalize_completion_success()
+                self.assertTrue(win.progress_box.get_visible())
+                self.assertTrue(win.log_group.get_visible())
+
+                win._on_open_installed_clicked(None)
+                self.assertFalse(win.progress_box.get_visible())
+                self.assertFalse(win.log_group.get_visible())
+
+                win._on_installed_back_clicked(None)
+                self.assertTrue(win.progress_box.get_visible())
+                self.assertTrue(win.log_group.get_visible())
+            except BaseException as exc:  # pragma: no cover
+                errors.append(exc)
+            finally:
+                app.quit()
+
+        app.connect("activate", on_activate)
+        try:
+            with (
+                mock.patch.object(gui, "_settings_path", return_value=tmp / "settings.json"),
+                mock.patch.object(gui, "_default_prompt_skip_path", return_value=tmp / "skip"),
+                mock.patch.object(gui, "_installed_apps_cache_path", return_value=tmp / "cache.json"),
+            ):
+                rc = app.run(["debpilot"])
+        finally:
+            gui.set_language()
+            tmp_obj.cleanup()
         self.assertEqual(rc, 0)
         if errors:
             raise errors[0]

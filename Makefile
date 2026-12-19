@@ -2,6 +2,7 @@ PREFIX ?= /usr
 BINDIR ?= $(PREFIX)/bin
 LIBEXECDIR ?= $(PREFIX)/libexec/debpilot
 DATADIR ?= $(PREFIX)/share
+PKGDATADIR ?= $(DATADIR)/debpilot
 ICONDIR ?= $(DATADIR)/icons/hicolor/scalable/apps
 APPDIR ?= $(DATADIR)/applications
 POLKITDIR ?= $(DATADIR)/polkit-1/actions
@@ -15,11 +16,11 @@ USER_APPDIR ?= $(HOME)/.local/share/applications
 USER_ICON_THEME ?= $(HOME)/.local/share/icons/hicolor
 USER_ICONDIR ?= $(USER_ICON_THEME)/scalable/apps
 
-.PHONY: all clean install uninstall test deb apt-repo dev-link dev-unlink locales
+.PHONY: all clean install uninstall test deb appimage apt-repo dev-link dev-unlink locales
 
 all: locales
-	python3 -m py_compile bin/debpilot libexec/debpilot-root-helper
-	bash -n bin/debpilot-cli scripts/build-apt-repo.sh
+	python3 -m py_compile bin/debpilot lib/debpilot_formats.py libexec/debpilot-root-helper
+	bash -n bin/debpilot-cli scripts/build-apt-repo.sh scripts/build-appimage.sh
 
 locales: $(MO_FILES)
 
@@ -28,17 +29,19 @@ build/locale/%/LC_MESSAGES/debpilot.mo: po/%.po
 	msgfmt --check -o $@ $<
 
 clean:
-	rm -rf build bin/__pycache__ libexec/__pycache__ tests/__pycache__
+	rm -rf build bin/__pycache__ lib/__pycache__ libexec/__pycache__ tests/__pycache__
 
 install: all
 	install -d "$(DESTDIR)$(BINDIR)"
 	install -d "$(DESTDIR)$(LIBEXECDIR)"
+	install -d "$(DESTDIR)$(PKGDATADIR)"
 	install -d "$(DESTDIR)$(APPDIR)"
 	install -d "$(DESTDIR)$(POLKITDIR)"
 	install -d "$(DESTDIR)$(ICONDIR)"
 	install -m 0755 bin/debpilot "$(DESTDIR)$(BINDIR)/debpilot"
 	install -m 0755 bin/debpilot-cli "$(DESTDIR)$(BINDIR)/debpilot-cli"
 	install -m 0755 libexec/debpilot-root-helper "$(DESTDIR)$(LIBEXECDIR)/debpilot-root-helper"
+	install -m 0644 lib/debpilot_formats.py "$(DESTDIR)$(PKGDATADIR)/debpilot_formats.py"
 	install -m 0644 data/dev.debpilot.DebPilot.desktop "$(DESTDIR)$(APPDIR)/dev.debpilot.DebPilot.desktop"
 	install -m 0644 data/dev.debpilot.DebPilot.policy "$(DESTDIR)$(POLKITDIR)/dev.debpilot.DebPilot.policy"
 	install -m 0644 data/debpilot.svg "$(DESTDIR)$(ICONDIR)/debpilot.svg"
@@ -52,6 +55,8 @@ uninstall:
 	rm -f "$(DESTDIR)$(BINDIR)/debpilot-cli"
 	rm -f "$(DESTDIR)$(LIBEXECDIR)/debpilot-root-helper"
 	rmdir --ignore-fail-on-non-empty "$(DESTDIR)$(LIBEXECDIR)" 2>/dev/null || true
+	rm -f "$(DESTDIR)$(PKGDATADIR)/debpilot_formats.py"
+	rmdir --ignore-fail-on-non-empty "$(DESTDIR)$(PKGDATADIR)" 2>/dev/null || true
 	rm -f "$(DESTDIR)$(APPDIR)/dev.debpilot.DebPilot.desktop"
 	rm -f "$(DESTDIR)$(POLKITDIR)/dev.debpilot.DebPilot.policy"
 	rm -f "$(DESTDIR)$(ICONDIR)/debpilot.svg"
@@ -66,6 +71,9 @@ deb:
 	dpkg-buildpackage -us -uc -b
 	mkdir -p dist
 	mv -f ../debpilot_*_all.deb ../debpilot_*.buildinfo ../debpilot_*.changes dist/
+
+appimage: all
+	bash scripts/build-appimage.sh dist
 
 apt-repo: deb
 	bash scripts/build-apt-repo.sh dist apt-repo

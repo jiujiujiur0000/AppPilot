@@ -31,8 +31,14 @@ _SELF_DIR = Path(__file__).resolve().parent
 
 
 def _resolve_locale_dir() -> str:
+    sibling = (_SELF_DIR / "locale").resolve()
+    if sibling.is_dir():
+        return str(sibling)
     if str(_SELF_DIR).startswith("/usr/"):
         return "/usr/share/locale"
+    share_loc = (_SELF_DIR.parent.parent / "share" / "locale").resolve()
+    if share_loc.is_dir():
+        return str(share_loc)
     candidate = (_SELF_DIR.parent / "build" / "locale").resolve()
     if candidate.is_dir():
         return str(candidate)
@@ -53,6 +59,9 @@ set_language()
 
 
 VALID_PKG_RE = re.compile(r"^[a-z0-9][a-z0-9+.:-]+$")
+VALID_FLATPAK_ID_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]+\.[A-Za-z0-9_-]+$")
+VALID_SNAP_NAME_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:_[a-z0-9]{1,10})?$")
+FLATHUB_REPO_URL = "https://dl.flathub.org/repo/flathub.flatpakrepo"
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][0-9A-Za-z]")
 LOCK_FILES = (
     "/var/lib/dpkg/lock-frontend",
@@ -683,6 +692,111 @@ def main() -> int:
         cmd = ["apt-get", "purge" if action == "purge" else "remove", "-y", *targets]
         rc, log_text = run_cmd(cmd, env, use_status_fd=True)
         emit_diagnostics(rc, log_text)
+        emit({"type": "exit", "code": rc})
+        return rc
+
+    if action in ("install-fuse2", "update-install-fuse2"):
+        if action.startswith("update-"):
+            emit({"type": "phase", "stage": "update", "text": _("Updating package index (apt-get update)...")})
+            rc, log_text = run_cmd(["apt-get", "update"], env, use_status_fd=True)
+            if rc != 0:
+                emit_diagnostics(rc, log_text)
+                emit({"type": "exit", "code": rc})
+                return rc
+        fuse_pkg = "libfuse2"
+        try:
+            chk = subprocess.run(["apt-cache", "show", "libfuse2t64"], capture_output=True, text=True, env=env)
+            if chk.returncode == 0 and "Package: libfuse2t64" in chk.stdout:
+                fuse_pkg = "libfuse2t64"
+        except OSError:
+            pass
+        emit({"type": "phase", "stage": "install", "text": _("Installing FUSE 2 runtime ({pkg})...").format(pkg=fuse_pkg)})
+        rc, log_text = run_cmd(["apt-get", "install", "-y", fuse_pkg], env, use_status_fd=True)
+        emit_diagnostics(rc, log_text)
+        emit({"type": "exit", "code": rc})
+        return rc
+
+    if action in ("setup-flatpak", "update-setup-flatpak"):
+        if action.startswith("update-"):
+            emit({"type": "phase", "stage": "update", "text": _("Updating package index (apt-get update)...")})
+            rc, log_text = run_cmd(["apt-get", "update"], env, use_status_fd=True)
+            if rc != 0:
+                emit_diagnostics(rc, log_text)
+                emit({"type": "exit", "code": rc})
+                return rc
+        emit({"type": "phase", "stage": "install", "text": _("Installing Flatpak runtime...")})
+        rc, log_text = run_cmd(["apt-get", "install", "-y", "flatpak"], env, use_status_fd=True)
+        if rc == 0:
+            emit({"type": "phase", "stage": "configure", "text": _("Adding Flathub repository...")})
+            rc, log_more = run_cmd(
+                ["flatpak", "remote-add", "--if-not-exists", "--system", "flathub", FLATHUB_REPO_URL],
+                env,
+                use_status_fd=False,
+            )
+            log_text += "\n" + log_more
+        emit_diagnostics(rc, log_text)
+        emit({"type": "exit", "code": rc})
+        return rc
+
+    if action in ("flatpak-remove", "flatpak-purge"):
+        for app_id in targets:
+            if not VALID_FLATPAK_ID_RE.match(app_id):
+                emit({"type": "log", "text": _("Error: Invalid Flatpak application ID: {app_id}").format(app_id=app_id), "newline": True})
+                emit({"type": "exit", "code": 2})
+                return 2
+        if not shutil.which("flatpak"):
+            emit({"type": "log", "text": _("Error: Flatpak is not installed"), "newline": True})
+            emit({"type": "exit", "code": 1})
+            return 1
+        if len(targets) > 1:
+            phase_text = (
+                _("Removing {count} Flatpak apps and data...").format(count=len(targets))
+                if action == "flatpak-purge"
+                else _("Removing {count} Flatpak apps...").format(count=len(targets))
+            )
+        else:
+            phase_text = (
+                _("Removing Flatpak app and data ({app_id})...").format(app_id=targets[0])
+                if action == "flatpak-purge"
+                else _("Removing Flatpak app {app_id}...").format(app_id=targets[0])
+            )
+        emit({"type": "phase", "stage": "remove", "text": phase_text})
+        cmd = ["flatpak", "uninstall", "--system", "-y"]
+        if action == "flatpak-purge":
+            cmd.append("--delete-data")
+        cmd.extend(targets)
+        rc, _log_text = run_cmd(cmd, env, use_status_fd=False)
+        emit({"type": "exit", "code": rc})
+        return rc
+
+    if action in ("snap-remove", "snap-purge"):
+        for snap_name in targets:
+            if not VALID_SNAP_NAME_RE.match(snap_name):
+                emit({"type": "log", "text": _("Error: Invalid Snap name: {snap}").format(snap=snap_name), "newline": True})
+                emit({"type": "exit", "code": 2})
+                return 2
+        if not shutil.which("snap"):
+            emit({"type": "log", "text": _("Error: Snap is not installed"), "newline": True})
+            emit({"type": "exit", "code": 1})
+            return 1
+        if len(targets) > 1:
+            phase_text = (
+                _("Removing {count} Snap apps and data...").format(count=len(targets))
+                if action == "snap-purge"
+                else _("Removing {count} Snap apps...").format(count=len(targets))
+            )
+        else:
+            phase_text = (
+                _("Removing Snap app and data ({snap})...").format(snap=targets[0])
+                if action == "snap-purge"
+                else _("Removing Snap app {snap}...").format(snap=targets[0])
+            )
+        emit({"type": "phase", "stage": "remove", "text": phase_text})
+        cmd = ["snap", "remove"]
+        if action == "snap-purge":
+            cmd.append("--purge")
+        cmd.extend(targets)
+        rc, _log_text = run_cmd(cmd, env, use_status_fd=False)
         emit({"type": "exit", "code": rc})
         return rc
 

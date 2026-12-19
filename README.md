@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  A lightweight, modern GUI installer for local <code>.deb</code> packages (<strong>GTK 4 + Libadwaita</strong>), powered directly by native <code>apt-get</code> and <code>dpkg</code>.
+  A lightweight, modern GUI installer for local <code>.deb</code>, <code>AppImage</code>, and <code>Flatpak</code> packages, with unified installed desktop app management for <code>.deb</code>, <code>AppImage</code>, <code>Flatpak</code>, and <code>Snap</code> (<strong>GTK 4 + Libadwaita</strong>).
 </p>
 
 ---
@@ -20,6 +20,7 @@
 - **Live Progress & Transparent Logs**: Native `APT::Status-Fd` progress bar paired with a collapsible full output panel so every step stays clear and inspectable.
 - **Native Interactive Handling**: Renders `debconf` passthrough dialogs (EULA, select, multiselect, boolean, string, password), handles `/etc/` conffile conflict prompts with diff preview, and provides an interactive PTY input bar.
 - **Uninstall, Purge & One-Click Recovery**: Supports both package removal and complete configuration purge, plus one-click `dpkg --configure -a` repair, lock-holder identification, and source-refresh retries.
+- **Unified Installed Desktop Apps Manager**: Browse, filter (*User Installed* vs *System Apps*), search, and uninstall `.deb`, `AppImage`, `Flatpak`, and `Snap` desktop apps with format badges, disk usage, and mixed batch removal.
 - **Multilingual & Theme Support**: Automatically follows your system locale across 10 languages (English, 简体中文, 繁體中文, 日本語, 한국어, Français, Deutsch, Español, Русский, Português (Brasil)) with instant Light / Dark / Follow System appearance switching.
 
 ---
@@ -51,9 +52,18 @@ Download the latest `debpilot_*_all.deb` from [GitHub Releases](https://github.c
 sudo apt install ./debpilot_*_all.deb
 ```
 
+### Option 3: Download AppImage (Portable `x86_64`)
+
+Download `DebPilot-*-x86_64.AppImage` from [GitHub Releases](https://github.com/jiujiujiur0000/DebPilot/releases) and run it directly (reuses your system Python 3, GTK 4, and Libadwaita):
+
+```bash
+chmod +x DebPilot-*-x86_64.AppImage
+./DebPilot-*-x86_64.AppImage
+```
+
 ### Usage
 
-- **GUI Installer**: Double-click any `.deb` file, or run `debpilot [FILE.deb]` and drag-and-drop a package into the window.
+- **GUI Installer**: Double-click any `.deb`, `.AppImage`, `.flatpakref`, or `.flatpak` file, or run `debpilot [FILE]` and drag-and-drop packages into the window.
 - **CLI Companion**: `debpilot-cli [-s|--simulate] [--no-pause] <FILE.deb>`
 
 ---

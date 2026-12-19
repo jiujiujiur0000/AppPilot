@@ -18,13 +18,19 @@ Depends: ${misc:Depends},
          psmisc,
          python3,
          python3-gi
-Description: Modern GTK4/Libadwaita GUI installer for local .deb packages
- DebPilot is a lightweight, fast graphical installer for local Debian (.deb)
- packages built with GTK 4 and Libadwaita, powered directly by native apt/dpkg.
+Recommends: squashfs-tools
+Suggests: flatpak, libfuse2t64 | libfuse2
+Description: Modern GTK4/Libadwaita GUI installer for .deb, AppImage, and Flatpak packages
+ DebPilot is a lightweight, fast graphical installer for local Debian (.deb),
+ AppImage, and Flatpak (.flatpakref / .flatpak) packages built with GTK 4 and
+ Libadwaita, powered directly by native apt/dpkg and optional Flatpak.
  .
  Features include instant metadata and dependency simulation preview,
- automatic extraction of embedded application icons, real-time
- APT::Status-Fd progress tracking, native debconf passthrough dialogs
+ automatic extraction of embedded application icons, AppImage copy-and-integrate
+ desktop shortcuts with FUSE 2 detection, optional Flatpak runtime/Flathub setup,
+ real-time APT::Status-Fd progress tracking, native debconf passthrough dialogs
  (EULA, select, multiselect, boolean, string, password), dpkg conffile
  conflict prompts, an interactive PTY input bar, downgrade/removal/purge
- confirmation, and one-click dpkg repair and lock diagnostics.
+ confirmation, one-click dpkg repair and lock diagnostics, and unified
+ management/uninstallation for installed .deb, AppImage, Flatpak, and Snap
+ desktop applications.

@@ -19,6 +19,7 @@ import os
 from pathlib import Path
 import posixpath
 import re
+import stat
 import subprocess
 import sys
 import threading
@@ -49,7 +50,7 @@ except (ImportError, ValueError):
     GioUnix = None
 
 
-APP_VERSION = "0.5.1"
+APP_VERSION = "0.6.0"
 APP_ID = "dev.debpilot.DebPilot"
 DESKTOP_ID = f"{APP_ID}.desktop"
 DEB_MIME_TYPES = ("application/vnd.debian.binary-package", "application/x-deb")
@@ -57,17 +58,51 @@ _SELF_DIR = Path(__file__).resolve().parent
 
 
 def _resolve_helper_path(system_path: str, repo_rel: str) -> str:
+    env_path = os.environ.get("DEBPILOT_ROOT_HELPER", "").strip()
+    if env_path and os.path.isfile(env_path):
+        return env_path
     if str(_SELF_DIR).startswith("/usr/"):
         return system_path
+    installed_sibling = (_SELF_DIR.parent / "libexec" / "debpilot" / "debpilot-root-helper").resolve()
+    if installed_sibling.is_file():
+        return str(installed_sibling)
     candidate = (_SELF_DIR.parent / repo_rel).resolve()
     if candidate.is_file():
         return str(candidate)
     return system_path
 
 
+def _resolve_lib_dir() -> str:
+    env_dir = os.environ.get("DEBPILOT_LIB_DIR", "").strip()
+    if env_dir and os.path.isdir(env_dir):
+        return env_dir
+    if str(_SELF_DIR).startswith("/usr/"):
+        return "/usr/share/debpilot"
+    share_dir = (_SELF_DIR.parent / "share" / "debpilot").resolve()
+    if share_dir.is_dir():
+        return str(share_dir)
+    candidate = (_SELF_DIR.parent / "lib").resolve()
+    if candidate.is_dir():
+        return str(candidate)
+    return "/usr/share/debpilot"
+
+
+_LIB_DIR = _resolve_lib_dir()
+if _LIB_DIR not in sys.path:
+    sys.path.insert(0, _LIB_DIR)
+
+import debpilot_formats as fmt  # noqa: E402
+
+
 def _resolve_locale_dir() -> str:
+    env_dir = os.environ.get("DEBPILOT_LOCALE_DIR", "").strip()
+    if env_dir and os.path.isdir(env_dir):
+        return env_dir
     if str(_SELF_DIR).startswith("/usr/"):
         return "/usr/share/locale"
+    share_dir = (_SELF_DIR.parent / "share" / "locale").resolve()
+    if share_dir.is_dir():
+        return str(share_dir)
     candidate = (_SELF_DIR.parent / "build" / "locale").resolve()
     if candidate.is_dir():
         return str(candidate)
@@ -82,6 +117,7 @@ def set_language(lang: str | None = None) -> None:
     languages = [lang] if lang and lang != "system" else None
     trans = gettext.translation("debpilot", localedir=LOCALE_DIR, languages=languages, fallback=True)
     _ = trans.gettext
+    fmt.set_translator(_)
 
 
 set_language()
@@ -174,6 +210,15 @@ def resolve_window_size(settings: dict) -> tuple[int, int]:
     )
 
 
+def resolve_appimage_install_dir(settings: dict) -> Path:
+    raw = settings.get("appimage_install_dir")
+    if isinstance(raw, str) and raw.strip():
+        expanded = os.path.expanduser(raw.strip())
+        if os.path.isabs(expanded):
+            return Path(expanded)
+    return fmt.appimage_apps_dir()
+
+
 APP_LANGUAGES: tuple[tuple[str, str | None], ...] = (
     ("system", None),
     ("en", "English"),
@@ -255,6 +300,18 @@ THEME_SWATCH_CSS = """
 .status-tag.tag-neutral {
     background: alpha(currentColor, 0.08);
     color: alpha(currentColor, 0.72);
+}
+.status-tag.tag-appimage {
+    background: alpha(#8b5cf6, 0.14);
+    color: #8b5cf6;
+}
+.status-tag.tag-flatpak {
+    background: alpha(#0ea5a4, 0.14);
+    color: #0e9aa7;
+}
+.status-tag.tag-snap {
+    background: alpha(#e95420, 0.14);
+    color: #d94816;
 }
 button.menu-flat-item {
     background: transparent;
@@ -459,14 +516,44 @@ class InstalledDesktopApp:
     summary: str
     installed_size_bytes: int | None
     installed_size: str
-    origin_kind: str  # local | third_party | system
+    origin_kind: str  # local | third_party | system | appimage | flatpak | snap
     origin_detail: str
     is_manual: bool
     is_essential: bool = False
     exec_targets: list[str] = field(default_factory=list)
+    pkg_kind: str = "deb"  # deb | appimage | flatpak | snap
+    install_scope: str = "system"  # system | user
+    appimage_path: str = ""
+    desktop_path: str = ""
+    managed_icon_path: str = ""
 
 
-INSTALLED_CACHE_SCHEMA = 2
+LOCAL_THIRD_ORIGINS = ("local", "third_party", "appimage", "flatpak")
+PKG_KIND_RANK = {"deb": 0, "appimage": 1, "flatpak": 2, "snap": 3}
+INSTALLED_CACHE_SCHEMA = 4
+
+
+def _is_user_installed_app(app: InstalledDesktopApp) -> bool:
+    return app.origin_kind in LOCAL_THIRD_ORIGINS or app.is_manual
+
+
+def _installed_app_sort_key(app: InstalledDesktopApp) -> tuple[int, int, str, str]:
+    return (
+        0 if _is_user_installed_app(app) else 1,
+        PKG_KIND_RANK.get(app.pkg_kind, 4),
+        app.app_name.lower(),
+        app.package,
+    )
+
+
+def _app_uid(app: InstalledDesktopApp) -> str:
+    if app.pkg_kind == "appimage":
+        return f"appimage:{app.package}"
+    if app.pkg_kind == "flatpak":
+        return f"flatpak:{app.install_scope}:{app.package}"
+    if app.pkg_kind == "snap":
+        return f"snap:{app.package}"
+    return app.package
 
 
 def _installed_cache_lang_key(lang: str | None = None) -> str:
@@ -491,8 +578,14 @@ def _coerce_installed_app(item: object) -> InstalledDesktopApp | None:
     raw_bytes = item.get("installed_size_bytes")
     size_bytes = int(raw_bytes) if isinstance(raw_bytes, int) and not isinstance(raw_bytes, bool) else None
     origin_kind = str(item.get("origin_kind", "system") or "system")
-    if origin_kind not in ("local", "third_party", "system"):
+    if origin_kind not in ("local", "third_party", "system", "appimage", "flatpak", "snap"):
         origin_kind = "system"
+    pkg_kind = str(item.get("pkg_kind", "deb") or "deb")
+    if pkg_kind not in ("deb", "appimage", "flatpak", "snap"):
+        pkg_kind = "deb"
+    install_scope = str(item.get("install_scope", "system") or "system")
+    if install_scope not in ("system", "user"):
+        install_scope = "system"
     raw_execs = item.get("exec_targets")
     exec_targets = (
         [str(x) for x in raw_execs if isinstance(x, str) and x]
@@ -514,6 +607,11 @@ def _coerce_installed_app(item: object) -> InstalledDesktopApp | None:
         is_manual=bool(item.get("is_manual", False)),
         is_essential=bool(item.get("is_essential", False)),
         exec_targets=exec_targets,
+        pkg_kind=pkg_kind,
+        install_scope=install_scope,
+        appimage_path=str(item.get("appimage_path", "") or ""),
+        desktop_path=str(item.get("desktop_path", "") or ""),
+        managed_icon_path=str(item.get("managed_icon_path", "") or ""),
     )
 
 
@@ -1344,10 +1442,42 @@ def _score_desktop_display(pkg: str, fpath: str, entry: dict[str, str]) -> tuple
     return (exact_match, primary_hint, utility_penalty, prefix_match + has_icon, fpath)
 
 
+def _estimate_installed_dpkg_size(pkg: str, arch: str = "", info_dir: str = "/var/lib/dpkg/info") -> int | None:
+    """Sum regular file sizes from dpkg's .list metadata when Installed-Size is missing."""
+    candidates: list[str] = []
+    clean_arch = (arch or "").strip()
+    if clean_arch and clean_arch not in ("all", "Unknown", _("Unknown")):
+        candidates.append(os.path.join(info_dir, f"{pkg}:{clean_arch}.list"))
+    candidates.append(os.path.join(info_dir, f"{pkg}.list"))
+    list_path = next((p for p in candidates if os.path.isfile(p)), None)
+    if not list_path:
+        return None
+    total = 0
+    try:
+        with open(list_path, "r", encoding="utf-8", errors="replace") as fh:
+            for raw in fh:
+                fpath = raw.strip()
+                if not fpath or not fpath.startswith("/"):
+                    continue
+                try:
+                    st = os.lstat(fpath)
+                except OSError:
+                    continue
+                if stat.S_ISREG(st.st_mode):
+                    total += st.st_size
+    except OSError:
+        return None
+    return total if total > 0 else None
+
+
 def discover_installed_desktop_apps(
     lang: str | None = None,
     desktop_dirs: list[str] | None = None,
+    include_extra: bool | None = None,
 ) -> list[InstalledDesktopApp]:
+    if include_extra is None:
+        include_extra = desktop_dirs is None
+
     dirs = desktop_dirs or ["/usr/share/applications", "/usr/local/share/applications"]
     raw_desktops: list[str] = []
     for d in dirs:
@@ -1361,15 +1491,17 @@ def discover_installed_desktop_apps(
                         raw_desktops.append(full)
         except OSError:
             continue
-    if not raw_desktops:
-        return []
 
     gettext_cache: dict[str, gettext.NullTranslations] = {}
+
+    def _parse_loc(content: str) -> dict[str, str]:
+        return _parse_desktop_entry_localized(content, lang=lang, gettext_cache=gettext_cache)
+
     parsed_visible: dict[str, dict[str, str]] = {}
     for fpath in raw_desktops:
         try:
             with open(fpath, "r", encoding="utf-8", errors="replace") as fh:
-                entry = _parse_desktop_entry_localized(fh.read(), lang=lang, gettext_cache=gettext_cache)
+                entry = _parse_loc(fh.read())
         except OSError:
             continue
         if entry.get("Type", "Application") != "Application":
@@ -1380,123 +1512,156 @@ def discover_installed_desktop_apps(
             continue
         parsed_visible[fpath] = entry
 
-    if not parsed_visible:
-        return []
-
     from concurrent.futures import ThreadPoolExecutor
 
-    env = os.environ.copy()
-    env["LC_ALL"] = "C.UTF-8"
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        man_future = pool.submit(
-            subprocess.run,
-            ["apt-mark", "showmanual"],
-            capture_output=True,
-            text=True,
-            env=env,
-        )
-        q_owners = subprocess.run(
-            ["dpkg-query", "-S", *sorted(parsed_visible)],
-            capture_output=True,
-            text=True,
-            env=env,
-        )
-        pkg_entries: dict[str, list[tuple[str, dict[str, str]]]] = {}
-        for line in q_owners.stdout.splitlines():
-            if ": " not in line:
-                continue
-            pkgs_part, fpath = line.split(": ", 1)
-            fpath = fpath.strip()
-            if fpath not in parsed_visible:
-                continue
-            owner_pkg = pkgs_part.split(",", 1)[0].split(":", 1)[0].strip()
-            if owner_pkg:
-                pkg_entries.setdefault(owner_pkg, []).append((fpath, parsed_visible[fpath]))
-
-        if not pkg_entries:
-            man_future.cancel()
+    def _safe_appimages() -> list[dict]:
+        try:
+            return fmt.discover_installed_appimages(lang=lang, parse_desktop_fn=_parse_loc)
+        except Exception:
             return []
 
-        unique_pkgs = sorted(pkg_entries)
-        q_meta = subprocess.run(
-            [
-                "dpkg-query",
-                "-W",
-                "-f=${Package}\t${db:Status-Abbrev}\t${Version}\t${Architecture}\t${Installed-Size}\t${Essential}\t${binary:Summary}\n",
-                *unique_pkgs,
-            ],
-            capture_output=True,
-            text=True,
-            env=env,
-        )
-        meta_map: dict[str, tuple[str, str, int | None, bool, str]] = {}
-        for line in q_meta.stdout.splitlines():
-            parts = line.rstrip("\r\n").split("\t", 6)
-            if len(parts) < 7:
-                continue
-            pkg, st, ver, arch, kib_str, ess, summary = parts
-            if not st.strip().startswith("ii"):
-                continue
-            meta_map[pkg.strip()] = (
-                ver.strip() or _("Unknown"),
-                arch.strip() or _("Unknown"),
-                parse_kib(kib_str),
-                ess.strip().lower() == "yes",
-                summary.strip(),
-            )
-
-        if not meta_map:
-            man_future.cancel()
+    def _safe_flatpaks() -> list[dict]:
+        try:
+            return fmt.discover_installed_flatpaks(lang=lang, parse_desktop_fn=_parse_loc)
+        except Exception:
             return []
 
-        installed_pkgs = sorted(meta_map)
-        r_pol = subprocess.run(["apt-cache", "policy", *installed_pkgs], capture_output=True, text=True, env=env)
-        r_man = man_future.result()
-
-    manual_set = {ln.strip() for ln in r_man.stdout.splitlines() if ln.strip()}
-    origin_map = _parse_apt_policy_origins(r_pol.stdout)
+    def _safe_snaps() -> list[dict]:
+        try:
+            return fmt.discover_installed_snaps(lang=lang, parse_desktop_fn=_parse_loc)
+        except Exception:
+            return []
 
     apps: list[InstalledDesktopApp] = []
-    for pkg in installed_pkgs:
-        ver, arch, size_bytes, is_essential, summary = meta_map[pkg]
-        entries = pkg_entries[pkg]
-        entries_sorted = sorted(
-            entries,
-            key=lambda item: (
-                -_score_desktop_display(pkg, item[0], item[1])[0],
-                -_score_desktop_display(pkg, item[0], item[1])[1],
-                -_score_desktop_display(pkg, item[0], item[1])[2],
-                -_score_desktop_display(pkg, item[0], item[1])[3],
-                item[0],
-            ),
-        )
-        primary_path, primary_entry = entries_sorted[0]
-        app_name = primary_entry.get("Name") or pkg
-        desktop_names = list(dict.fromkeys(e.get("Name") or pkg for _p, e in entries_sorted))
-        icon_val = primary_entry.get("Icon", "")
-        origin_kind, origin_detail = origin_map.get(pkg, ("system", ""))
-        exec_targets = _extract_desktop_exec_targets([e for _p, e in entries_sorted])
-        apps.append(
-            InstalledDesktopApp(
-                package=pkg,
-                app_name=app_name,
-                desktop_names=desktop_names,
-                icon_value=icon_val,
-                version=ver,
-                arch=arch,
-                summary=summary or primary_entry.get("Comment", ""),
-                installed_size_bytes=size_bytes,
-                installed_size=format_bytes(size_bytes) if size_bytes is not None else _("Unknown"),
-                origin_kind=origin_kind,
-                origin_detail=origin_detail,
-                is_manual=(pkg in manual_set),
-                is_essential=is_essential,
-                exec_targets=exec_targets,
-            )
-        )
+    env = os.environ.copy()
+    env["LC_ALL"] = "C.UTF-8"
+    max_workers = 4 if include_extra else 1
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        ai_future = pool.submit(_safe_appimages) if include_extra else None
+        fp_future = pool.submit(_safe_flatpaks) if include_extra else None
+        snap_future = pool.submit(_safe_snaps) if include_extra else None
 
-    origin_rank = {"local": 0, "third_party": 1, "system": 2}
-    apps.sort(key=lambda a: (origin_rank.get(a.origin_kind, 2), 0 if a.is_manual else 1, a.app_name.lower(), a.package))
+        if parsed_visible:
+            man_future = pool.submit(
+                subprocess.run,
+                ["apt-mark", "showmanual"],
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+            q_owners = subprocess.run(
+                ["dpkg-query", "-S", *sorted(parsed_visible)],
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+            pkg_entries: dict[str, list[tuple[str, dict[str, str]]]] = {}
+            for line in q_owners.stdout.splitlines():
+                if ": " not in line:
+                    continue
+                pkgs_part, fpath = line.split(": ", 1)
+                fpath = fpath.strip()
+                if fpath not in parsed_visible:
+                    continue
+                owner_pkg = pkgs_part.split(",", 1)[0].split(":", 1)[0].strip()
+                if owner_pkg:
+                    pkg_entries.setdefault(owner_pkg, []).append((fpath, parsed_visible[fpath]))
+
+            meta_map: dict[str, tuple[str, str, int | None, bool, str]] = {}
+            if pkg_entries:
+                unique_pkgs = sorted(pkg_entries)
+                q_meta = subprocess.run(
+                    [
+                        "dpkg-query",
+                        "-W",
+                        "-f=${Package}\t${db:Status-Abbrev}\t${Version}\t${Architecture}\t${Installed-Size}\t${Essential}\t${binary:Summary}\n",
+                        *unique_pkgs,
+                    ],
+                    capture_output=True,
+                    text=True,
+                    env=env,
+                )
+                for line in q_meta.stdout.splitlines():
+                    parts = line.rstrip("\r\n").split("\t", 6)
+                    if len(parts) < 7:
+                        continue
+                    pkg, st, ver, arch, kib_str, ess, summary = parts
+                    if not st.strip().startswith("ii"):
+                        continue
+                    meta_map[pkg.strip()] = (
+                        ver.strip() or _("Unknown"),
+                        arch.strip() or _("Unknown"),
+                        parse_kib(kib_str),
+                        ess.strip().lower() == "yes",
+                        summary.strip(),
+                    )
+
+            if meta_map:
+                installed_pkgs = sorted(meta_map)
+                r_pol = subprocess.run(["apt-cache", "policy", *installed_pkgs], capture_output=True, text=True, env=env)
+                r_man = man_future.result()
+                manual_set = {ln.strip() for ln in r_man.stdout.splitlines() if ln.strip()}
+                origin_map = _parse_apt_policy_origins(r_pol.stdout)
+
+                for pkg in installed_pkgs:
+                    ver, arch, size_bytes, is_essential, summary = meta_map[pkg]
+                    if size_bytes is None:
+                        size_bytes = _estimate_installed_dpkg_size(pkg, arch)
+                    entries = pkg_entries[pkg]
+                    entries_sorted = sorted(
+                        entries,
+                        key=lambda item: (
+                            -_score_desktop_display(pkg, item[0], item[1])[0],
+                            -_score_desktop_display(pkg, item[0], item[1])[1],
+                            -_score_desktop_display(pkg, item[0], item[1])[2],
+                            -_score_desktop_display(pkg, item[0], item[1])[3],
+                            item[0],
+                        ),
+                    )
+                    primary_path, primary_entry = entries_sorted[0]
+                    app_name = primary_entry.get("Name") or pkg
+                    desktop_names = list(dict.fromkeys(e.get("Name") or pkg for _p, e in entries_sorted))
+                    icon_val = primary_entry.get("Icon", "")
+                    origin_kind, origin_detail = origin_map.get(pkg, ("system", ""))
+                    exec_targets = _extract_desktop_exec_targets([e for _p, e in entries_sorted])
+                    apps.append(
+                        InstalledDesktopApp(
+                            package=pkg,
+                            app_name=app_name,
+                            desktop_names=desktop_names,
+                            icon_value=icon_val,
+                            version=ver,
+                            arch=arch,
+                            summary=summary or primary_entry.get("Comment", ""),
+                            installed_size_bytes=size_bytes,
+                            installed_size=format_bytes(size_bytes) if size_bytes is not None else _("Unknown"),
+                            origin_kind=origin_kind,
+                            origin_detail=origin_detail,
+                            is_manual=(pkg in manual_set),
+                            is_essential=is_essential,
+                            exec_targets=exec_targets,
+                        )
+                    )
+            else:
+                man_future.cancel()
+
+        if ai_future is not None:
+            for raw in ai_future.result():
+                coerced = _coerce_installed_app(raw)
+                if coerced is not None:
+                    apps.append(coerced)
+        if fp_future is not None:
+            for raw in fp_future.result():
+                coerced = _coerce_installed_app(raw)
+                if coerced is not None:
+                    apps.append(coerced)
+        if snap_future is not None:
+            for raw in snap_future.result():
+                coerced = _coerce_installed_app(raw)
+                if coerced is not None:
+                    apps.append(coerced)
+
+    apps.sort(key=_installed_app_sort_key)
     return apps
 
 
@@ -2019,6 +2184,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.set_size_request(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)
 
         self.deb_info: DebInfo | None = None
+        self.appimage_info: fmt.AppImageInfo | None = None
+        self.flatpak_info: fmt.FlatpakInfo | None = None
         self.batch_items: list[DebInfo] = []
         self.batch_selected: set[str] = set()
         self.batch_dir: str | None = None
@@ -2031,6 +2198,9 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.last_target = ""
         self.last_targets: list[str] = []
         self.last_rc: int | None = None
+        self._action_queue: list[tuple[str, object]] = []
+        self._flatpak_setup_done_needs_relogin = False
+        self._exec_owner_page: str = ""
         self.progress_stage = ""
         self.saw_install_dl = False
         self.progress_mode = "hidden"
@@ -2045,7 +2215,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.installed_selected: set[str] = set()
         self.installed_loaded = False
         self.installed_loading = False
-        self.installed_filter_mode = "local_third"  # local_third | all
+        self.installed_filter_mode = "user"  # user | system
         self.installed_search_text = ""
         self._installed_return_page = ""
         self._installed_load_seq = 0
@@ -2058,6 +2228,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._icon_theme_has_cache: dict[str, bool] = {}
         self._initial_focus_cleared = False
         self._pending_remove_pkgs: list[str] = []
+        self.appimage_install_dir = resolve_appimage_install_dir(settings)
         self.auto_update_before_install = bool(settings.get("auto_update_before_install", False))
         self.color_scheme = apply_color_scheme(settings.get("color_scheme", "system"))
         self.app_language = normalize_language(settings.get("language", "system"))
@@ -2278,25 +2449,25 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.back_btn.set_visible(False)
         header.pack_start(self.back_btn)
 
-        open_icon = (
-            "x-office-document-symbolic"
-            if self._has_theme_icon("x-office-document-symbolic")
-            else "document-open-symbolic"
-        )
-        self.open_btn = Gtk.Button(icon_name=open_icon, tooltip_text=_("Open .deb package files…"))
-        self.open_btn.connect("clicked", self._on_open_clicked)
-        header.pack_start(self.open_btn)
-
-        self.open_dir_btn = Gtk.Button(icon_name="folder-open-symbolic", tooltip_text=_("Open folder containing .deb packages…"))
-        self.open_dir_btn.connect("clicked", self._on_open_folder_clicked)
-        header.pack_start(self.open_dir_btn)
-
         self.installed_nav_btn = Gtk.Button(
             icon_name="view-app-grid-symbolic",
             tooltip_text=_("Installed Desktop Apps"),
         )
         self.installed_nav_btn.connect("clicked", self._on_open_installed_clicked)
         header.pack_start(self.installed_nav_btn)
+
+        open_icon = (
+            "x-office-document-symbolic"
+            if self._has_theme_icon("x-office-document-symbolic")
+            else "document-open-symbolic"
+        )
+        self.open_btn = Gtk.Button(icon_name=open_icon, tooltip_text=_("Open package files (.deb, .AppImage, Flatpak)…"))
+        self.open_btn.connect("clicked", self._on_open_clicked)
+        header.pack_start(self.open_btn)
+
+        self.open_dir_btn = Gtk.Button(icon_name="folder-open-symbolic", tooltip_text=_("Open folder containing .deb packages…"))
+        self.open_dir_btn.connect("clicked", self._on_open_folder_clicked)
+        header.pack_start(self.open_dir_btn)
 
         self.menu_popover = self._build_menu_popover()
         self.menu_btn = Gtk.MenuButton(
@@ -2361,7 +2532,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         empty_page = Adw.StatusPage(
             icon_name=empty_icon,
             title="DebPilot",
-            description=esc(_("Choose or drop .deb files or a package folder here to install.")),
+            description=esc(_("Choose or drop .deb, .AppImage, .flatpakref, .flatpak files, or a package folder here to install.")),
         )
         empty_page.set_child(self._build_open_actions_box(primary=True))
         self.stack.add_named(empty_page, "empty")
@@ -2530,6 +2701,46 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.batch_group.set_visible(False)
         content.append(self.batch_group)
 
+        # AppImage integration options group
+        self.appimage_opts_group = Adw.PreferencesGroup(title=esc(_("AppImage Integration Options")))
+        self.appimage_fuse_switch = Adw.SwitchRow(
+            title=esc(_("Run without FUSE (compatibility mode)")),
+            subtitle=esc(_("Sets APPIMAGE_EXTRACT_AND_RUN=1 so it launches without libfuse2")),
+        )
+        self.appimage_nosandbox_switch = Adw.SwitchRow(
+            title=esc(_("Launch with --no-sandbox")),
+            subtitle=esc(_("Optional workaround for Electron AppImages restricted by AppArmor")),
+        )
+        self.appimage_dest_row = self._make_info_row(_("Install Location"))
+        dest_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, valign=Gtk.Align.CENTER)
+        self.appimage_dest_reset_btn = Gtk.Button(
+            icon_name="edit-undo-symbolic",
+            tooltip_text=_("Reset to default folder"),
+            valign=Gtk.Align.CENTER,
+        )
+        self.appimage_dest_reset_btn.add_css_class("flat")
+        self.appimage_dest_reset_btn.add_css_class("circular")
+        self.appimage_dest_reset_btn.connect("clicked", self._on_appimage_dest_reset_clicked)
+        self.appimage_dest_reset_btn.set_visible(False)
+
+        self.appimage_dest_btn = Gtk.Button(
+            label=_("Change"),
+            tooltip_text=_("Change install folder…"),
+            valign=Gtk.Align.CENTER,
+        )
+        self.appimage_dest_btn.connect("clicked", self._on_appimage_dest_change_clicked)
+        dest_actions.append(self.appimage_dest_reset_btn)
+        dest_actions.append(self.appimage_dest_btn)
+        self.appimage_dest_row.add_suffix(dest_actions)
+
+        self.appimage_shortcut_row = self._make_info_row(_("Desktop Shortcut"))
+        self.appimage_opts_group.add(self.appimage_fuse_switch)
+        self.appimage_opts_group.add(self.appimage_nosandbox_switch)
+        self.appimage_opts_group.add(self.appimage_dest_row)
+        self.appimage_opts_group.add(self.appimage_shortcut_row)
+        self.appimage_opts_group.set_visible(False)
+        content.append(self.appimage_opts_group)
+
         # Dependencies / Simulation group
         self.dep_group = Adw.PreferencesGroup(title=esc(_("APT Dependency Analysis")))
         self.dep_expander = Adw.ExpanderRow(
@@ -2629,19 +2840,9 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         inst_content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
 
         inst_hdr_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12, valign=Gtk.Align.CENTER)
-        inst_hdr = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, hexpand=True)
-        inst_title = Gtk.Label(label=_("Installed Desktop Apps"), xalign=0)
+        inst_title = Gtk.Label(label=_("Installed Desktop Apps"), xalign=0, hexpand=True)
         inst_title.add_css_class("title-2")
-        self.installed_subtitle = Gtk.Label(
-            label=_("Installed .deb desktop apps (excludes Snap & Flatpak)"),
-            xalign=0,
-            wrap=True,
-        )
-        self.installed_subtitle.add_css_class("dim-label")
-        self.installed_subtitle.add_css_class("caption")
-        inst_hdr.append(inst_title)
-        inst_hdr.append(self.installed_subtitle)
-        inst_hdr_row.append(inst_hdr)
+        inst_hdr_row.append(inst_title)
 
         self.installed_sync_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, valign=Gtk.Align.CENTER)
         self.installed_sync_spinner = Gtk.Spinner()
@@ -2680,8 +2881,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.installed_filter_all_btn = None
         if hasattr(Adw, "ToggleGroup") and hasattr(Adw, "Toggle"):
             tg = Adw.ToggleGroup(valign=Gtk.Align.CENTER)
-            self.installed_filter_local_toggle = Adw.Toggle(name="local_third", label=_("Local & 3rd-Party"))
-            self.installed_filter_all_toggle = Adw.Toggle(name="all", label=_("All"))
+            self.installed_filter_local_toggle = Adw.Toggle(name="user", label=_("User Installed"))
+            self.installed_filter_all_toggle = Adw.Toggle(name="system", label=_("System Apps"))
             tg.add(self.installed_filter_local_toggle)
             tg.add(self.installed_filter_all_toggle)
             tg.set_active_name(self.installed_filter_mode)
@@ -2691,10 +2892,10 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         else:
             filter_pills = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, valign=Gtk.Align.CENTER)
             filter_pills.add_css_class("linked")
-            self.installed_filter_local_btn = Gtk.ToggleButton(label=_("Local & 3rd-Party"))
-            self.installed_filter_all_btn = Gtk.ToggleButton(label=_("All"))
+            self.installed_filter_local_btn = Gtk.ToggleButton(label=_("User Installed"))
+            self.installed_filter_all_btn = Gtk.ToggleButton(label=_("System Apps"))
             self.installed_filter_all_btn.set_group(self.installed_filter_local_btn)
-            if self.installed_filter_mode == "all":
+            if self.installed_filter_mode == "system":
                 self.installed_filter_all_btn.set_active(True)
             else:
                 self.installed_filter_local_btn.set_active(True)
@@ -2704,11 +2905,6 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             filter_pills.append(self.installed_filter_all_btn)
             self.installed_filter_widget = filter_pills
         filter_row.append(self.installed_filter_widget)
-
-        self.installed_toggle_all_btn = Gtk.Button(label=_("Select All"), valign=Gtk.Align.CENTER)
-        self.installed_toggle_all_btn.set_sensitive(False)
-        self.installed_toggle_all_btn.connect("clicked", self._on_installed_toggle_all_clicked)
-        filter_row.append(self.installed_toggle_all_btn)
 
         inst_controls = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         inst_controls.append(filter_row)
@@ -2752,7 +2948,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.installed_empty_card.add_css_class("card")
         self.installed_empty_card.add_css_class("installed-empty-card")
         self.installed_empty_label = Gtk.Label(
-            label=_("No matching installed .deb desktop apps"),
+            label=_("No matching installed desktop apps"),
             wrap=True,
             justify=Gtk.Justification.CENTER,
         )
@@ -2766,7 +2962,6 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.installed_list.set_filter_func(self._installed_row_matches)
         self.installed_list.set_sort_func(self._installed_row_sort)
         self._installed_checks: dict[str, Gtk.CheckButton] = {}
-        self._installed_local_tags: dict[str, Gtk.Label] = {}
         inst_content.append(self.installed_list)
 
         self.installed_log_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -2804,7 +2999,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
     def _build_open_actions_box(self, primary: bool) -> Gtk.Box:
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, halign=Gtk.Align.CENTER)
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12, halign=Gtk.Align.CENTER)
-        files_btn = Gtk.Button(label=_("Choose .deb Files…"), halign=Gtk.Align.CENTER)
+        files_btn = Gtk.Button(label=_("Choose Package Files…"), halign=Gtk.Align.CENTER)
         files_btn.add_css_class("pill")
         if primary:
             files_btn.add_css_class("suggested-action")
@@ -2824,6 +3019,11 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             outer.append(inst_btn)
         return outer
 
+    def _sync_shared_exec_visibility(self, target_slot: str) -> None:
+        is_owner = self.busy or (self._exec_owner_page == target_slot)
+        self.progress_box.set_visible(is_owner and self.progress_mode != "hidden")
+        self.log_group.set_visible(is_owner and (self.busy or self.log_buffer.get_char_count() > 0))
+
     def _attach_shared_exec_widgets(self, target_page: str) -> None:
         p_slot = self.installed_progress_slot if target_page == "installed" else self.main_progress_slot
         l_slot = self.installed_log_slot if target_page == "installed" else self.main_log_slot
@@ -2833,12 +3033,19 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 if parent is not None:
                     parent.remove(widget)
                 dst.append(widget)
+        self._sync_shared_exec_visibility(target_page)
 
     def _switch_to_page(self, page_name: str) -> None:
         in_installed = page_name == "installed"
         has_return = (
             self._installed_return_page in ("main", "error")
-            and (self.deb_info is not None or self._is_batch() or self._installed_return_page == "error")
+            and (
+                self.deb_info is not None
+                or self.appimage_info is not None
+                or self.flatpak_info is not None
+                or self._is_batch()
+                or self._installed_return_page == "error"
+            )
         )
         self.open_btn.set_visible(True)
         self.open_dir_btn.set_visible(True)
@@ -2917,11 +3124,11 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._reload_installed_apps(show_sync_indicator=True)
 
     def _set_installed_filter_mode(self, mode: str) -> None:
-        target = "all" if mode == "all" else "local_third"
+        target = "system" if mode == "system" else "user"
         if self.installed_filter_group is not None:
             if self.installed_filter_group.get_active_name() != target:
                 self.installed_filter_group.set_active_name(target)
-        elif target == "all" and self.installed_filter_all_btn is not None:
+        elif target == "system" and self.installed_filter_all_btn is not None:
             if not self.installed_filter_all_btn.get_active():
                 self.installed_filter_all_btn.set_active(True)
         elif self.installed_filter_local_btn is not None:
@@ -2953,17 +3160,17 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.installed_loaded = True
         self._installed_loaded_lang = lang_key
         self.installed_apps = apps
-        valid_pkgs = {a.package for a in apps}
-        self.installed_selected.intersection_update(valid_pkgs)
+        valid_uids = {_app_uid(a) for a in apps}
+        self.installed_selected.intersection_update(valid_uids)
 
-        # If no local/3rd-party packages exist yet, switch automatically to All
+        # If no user-installed apps exist yet, switch automatically to System Apps
         if (
-            self.installed_filter_mode == "local_third"
+            self.installed_filter_mode == "user"
             and apps
-            and not any(a.origin_kind in ("local", "third_party") for a in apps)
+            and not any(_is_user_installed_app(a) for a in apps)
         ):
-            self.installed_filter_mode = "all"
-            self._set_installed_filter_mode("all")
+            self.installed_filter_mode = "system"
+            self._set_installed_filter_mode("system")
         self._render_installed_apps()
 
     def _on_open_installed_clicked(self, _btn: Gtk.Button | None) -> None:
@@ -2985,7 +3192,13 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         if self.busy:
             return
         target = self._installed_return_page
-        if target == "main" and self.deb_info is None and not self._is_batch():
+        if (
+            target == "main"
+            and self.deb_info is None
+            and self.appimage_info is None
+            and self.flatpak_info is None
+            and not self._is_batch()
+        ):
             target = "installed"
         if target not in ("main", "error"):
             target = "installed"
@@ -3075,11 +3288,14 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         query = self.installed_search_text.strip().lower()
         out: list[InstalledDesktopApp] = []
         for app in self.installed_apps:
-            if self.installed_filter_mode == "local_third" and app.origin_kind not in ("local", "third_party"):
+            is_user = _is_user_installed_app(app)
+            if self.installed_filter_mode == "user" and not is_user:
+                continue
+            if self.installed_filter_mode == "system" and is_user:
                 continue
             if query:
                 haystack = " ".join(
-                    [app.app_name, app.package, app.summary, app.origin_detail, *app.desktop_names]
+                    [app.app_name, app.package, app.pkg_kind, app.summary, app.origin_detail, *app.desktop_names]
                 ).lower()
                 if query not in haystack:
                     continue
@@ -3096,7 +3312,10 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         app: InstalledDesktopApp | None = getattr(row, "_debpilot_app", None)
         if app is None:
             return True
-        if self.installed_filter_mode == "local_third" and app.origin_kind not in ("local", "third_party"):
+        is_user = _is_user_installed_app(app)
+        if self.installed_filter_mode == "user" and not is_user:
+            return False
+        if self.installed_filter_mode == "system" and is_user:
             return False
         query = self.installed_search_text.strip().lower()
         if query and query not in getattr(row, "_debpilot_search_haystack", ""):
@@ -3104,12 +3323,15 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         return True
 
     def _app_matches_current_filter(self, app: InstalledDesktopApp) -> bool:
-        if self.installed_filter_mode == "local_third" and app.origin_kind not in ("local", "third_party"):
+        is_user = _is_user_installed_app(app)
+        if self.installed_filter_mode == "user" and not is_user:
+            return False
+        if self.installed_filter_mode == "system" and is_user:
             return False
         query = self.installed_search_text.strip().lower()
         if query:
             haystack = " ".join(
-                [app.app_name, app.package, app.summary, app.origin_detail, *app.desktop_names]
+                [app.app_name, app.package, app.pkg_kind, app.summary, app.origin_detail, *app.desktop_names]
             ).lower()
             if query not in haystack:
                 return False
@@ -3147,13 +3369,9 @@ class DebInstallerWindow(Adw.ApplicationWindow):
 
     def _refresh_installed_filter_view(self) -> None:
         if self._deferred_installed_apps and (
-            self.installed_filter_mode == "all" or bool(self.installed_search_text.strip())
+            self.installed_filter_mode == "system" or bool(self.installed_search_text.strip())
         ):
             self._flush_deferred_installed_rows()
-        show_local_tag = self.installed_filter_mode == "all"
-        for tag in self._installed_local_tags.values():
-            if tag.get_visible() != show_local_tag:
-                tag.set_visible(show_local_tag)
         self.installed_list.invalidate_filter()
         visible = self._filtered_installed_apps()
         self.installed_empty_card.set_visible(self.installed_loaded and (len(visible) == 0))
@@ -3166,7 +3384,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self._refresh_installed_filter_view()
 
     def _on_installed_filter_group_changed(self, group: Adw.ToggleGroup, _pspec) -> None:
-        mode = group.get_active_name() or "local_third"
+        mode = group.get_active_name() or "user"
         if mode != self.installed_filter_mode:
             self.installed_filter_mode = mode
             if self.installed_loaded:
@@ -3175,7 +3393,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
     def _on_installed_filter_toggled(self, _btn: Gtk.ToggleButton) -> None:
         if self.installed_filter_all_btn is None:
             return
-        mode = "all" if self.installed_filter_all_btn.get_active() else "local_third"
+        mode = "system" if self.installed_filter_all_btn.get_active() else "user"
         if mode != self.installed_filter_mode:
             self.installed_filter_mode = mode
             if self.installed_loaded:
@@ -3205,22 +3423,46 @@ class DebInstallerWindow(Adw.ApplicationWindow):
 
     @staticmethod
     def _origin_badge(app: InstalledDesktopApp) -> tuple[str, str]:
-        if app.origin_kind == "local":
-            return (_("Local .deb"), "tag-accent")
+        if not _is_user_installed_app(app):
+            return ("", "")
+        if app.pkg_kind == "appimage":
+            return (_("AppImage"), "tag-appimage")
+        if app.pkg_kind == "flatpak":
+            return (_("Flatpak"), "tag-flatpak")
+        if app.pkg_kind == "snap":
+            return (_("Snap"), "tag-snap")
+        return ("deb", "tag-neutral")
+
+    @staticmethod
+    def _installed_app_source_label(app: InstalledDesktopApp) -> str:
+        if not _is_user_installed_app(app):
+            return ""
+        if app.pkg_kind == "appimage" or app.origin_kind == "local":
+            return _("Local")
+        if app.pkg_kind == "flatpak":
+            return app.origin_detail or _("Flatpak")
+        if app.pkg_kind == "snap":
+            return _("Snap Store")
         if app.origin_kind == "third_party":
-            return (_("3rd-Party"), "tag-warning")
-        if app.is_manual:
-            return (_("Official Repo"), "tag-neutral")
-        return (_("System"), "tag-neutral")
+            return _("3rd-Party")
+        if app.origin_kind == "system":
+            return _("Official Repo")
+        return ""
 
     def _append_installed_app_row(self, order_idx: int, app: InstalledDesktopApp) -> None:
+        uid = _app_uid(app)
         extra_count = len(app.desktop_names) - 1
         title_text = f"{app.app_name} (+{extra_count})" if extra_count > 0 else app.app_name
-        sub_parts = [app.package, app.version]
+        sub_parts: list[str] = []
         if app.installed_size and app.installed_size != _("Unknown"):
             sub_parts.append(app.installed_size)
-        if app.origin_detail:
-            sub_parts.append(app.origin_detail)
+        if app.version and app.version != _("Unknown"):
+            sub_parts.append(app.version)
+        source_lbl = self._installed_app_source_label(app)
+        if source_lbl:
+            sub_parts.append(source_lbl)
+        if not sub_parts:
+            sub_parts.append(app.package)
         row = Adw.ActionRow(
             title=esc(title_text),
             subtitle=esc("  ·  ".join(sub_parts)),
@@ -3228,33 +3470,37 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         row._debpilot_order_idx = order_idx  # type: ignore[attr-defined]
         row._debpilot_app = app  # type: ignore[attr-defined]
         row._debpilot_search_haystack = " ".join(  # type: ignore[attr-defined]
-            [app.app_name, app.package, app.summary, app.origin_detail, *app.desktop_names]
+            [app.app_name, app.package, app.pkg_kind, app.summary, app.origin_detail, *app.desktop_names]
         ).lower()
         tip_lines = [f"{app.app_name} ({app.package} {app.version})"]
         if extra_count > 0:
             tip_lines.append(_("Shortcuts: {names}").format(names=", ".join(app.desktop_names)))
+        if app.pkg_kind == "appimage" and app.appimage_path:
+            tip_lines.append(app.appimage_path)
+        elif app.pkg_kind == "snap" and app.origin_detail:
+            tip_lines.append(f"{_('Publisher')}: {app.origin_detail}")
+        elif app.origin_kind == "third_party" and app.origin_detail:
+            tip_lines.append(f"{_('Source')}: {app.origin_detail}")
         if app.summary:
             tip_lines.append(app.summary)
         row.set_tooltip_text("\n".join(tip_lines))
 
         prefix_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12, valign=Gtk.Align.CENTER)
-        check = Gtk.CheckButton(active=(app.package in self.installed_selected), valign=Gtk.Align.CENTER)
-        check.connect("toggled", self._on_installed_check_toggled, app.package)
-        self._installed_checks[app.package] = check
+        check = Gtk.CheckButton(active=(uid in self.installed_selected), valign=Gtk.Align.CENTER)
+        check.connect("toggled", self._on_installed_check_toggled, uid)
+        self._installed_checks[uid] = check
         prefix_box.append(check)
         prefix_box.append(self._resolve_app_icon_widget(app.icon_value))
         row.add_prefix(prefix_box)
         row.set_activatable_widget(check)
 
         badge_text, css_cls = self._origin_badge(app)
-        tag = Gtk.Label(label=badge_text, valign=Gtk.Align.CENTER)
-        tag.add_css_class("status-tag")
-        tag.add_css_class(css_cls)
-        tag.set_single_line_mode(True)
-        if app.origin_kind == "local":
-            self._installed_local_tags[app.package] = tag
-            tag.set_visible(self.installed_filter_mode == "all")
-        row.add_suffix(tag)
+        if badge_text:
+            tag = Gtk.Label(label=badge_text, valign=Gtk.Align.CENTER)
+            tag.add_css_class("status-tag")
+            tag.add_css_class(css_cls)
+            tag.set_single_line_mode(True)
+            row.add_suffix(tag)
 
         rm_btn = Gtk.Button(
             icon_name="user-trash-symbolic",
@@ -3276,14 +3522,13 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         while (child := self.installed_list.get_first_child()) is not None:
             self.installed_list.remove(child)
         self._installed_checks = {}
-        self._installed_local_tags = {}
         self._updating_installed_checks = False
 
-        local_third_cnt = sum(1 for a in self.installed_apps if a.origin_kind in ("local", "third_party"))
-        total_cnt = len(self.installed_apps)
+        user_cnt = sum(1 for a in self.installed_apps if _is_user_installed_app(a))
+        sys_cnt = len(self.installed_apps) - user_cnt
         self._set_installed_filter_labels(
-            _("Local & 3rd-Party ({count})").format(count=local_third_cnt),
-            _("All ({count})").format(count=total_cnt),
+            _("User Installed ({count})").format(count=user_cnt),
+            _("System Apps ({count})").format(count=sys_cnt),
         )
 
         deferred_visible: list[tuple[int, InstalledDesktopApp]] = []
@@ -3306,86 +3551,179 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self._schedule_deferred_installed_rows()
 
     def _update_installed_action_bar(self, visible: list[InstalledDesktopApp] | None = None) -> None:
-        vis = visible if visible is not None else self._filtered_installed_apps()
-        vis_pkgs = {a.package for a in vis}
-        selected_apps = [a for a in self.installed_apps if a.package in self.installed_selected]
+        selected_apps = [a for a in self.installed_apps if _app_uid(a) in self.installed_selected]
         sel_cnt = len(selected_apps)
         self.installed_uninstall_btn.set_label(
             _("Uninstall Selected ({count})").format(count=sel_cnt) if sel_cnt > 0 else _("Uninstall Selected")
         )
         self.installed_uninstall_btn.set_sensitive((not self.busy) and sel_cnt > 0)
         self.installed_actions_revealer.set_reveal_child(sel_cnt > 0)
-        all_vis_selected = bool(vis_pkgs) and vis_pkgs.issubset(self.installed_selected)
-        self.installed_toggle_all_btn.set_label(_("Deselect All") if all_vis_selected else _("Select All"))
-        self.installed_toggle_all_btn.set_sensitive((not self.busy) and bool(vis))
 
-    def _on_installed_check_toggled(self, btn: Gtk.CheckButton, pkg: str) -> None:
+    def _on_installed_check_toggled(self, btn: Gtk.CheckButton, uid: str) -> None:
         if getattr(self, "_updating_installed_checks", False):
             return
         if btn.get_active():
-            self.installed_selected.add(pkg)
+            self.installed_selected.add(uid)
         else:
-            self.installed_selected.discard(pkg)
+            self.installed_selected.discard(uid)
         self._update_installed_action_bar()
-
-    def _on_installed_toggle_all_clicked(self, _btn: Gtk.Button) -> None:
-        if self.busy:
-            return
-        self._flush_deferred_installed_rows()
-        vis = self._filtered_installed_apps()
-        vis_pkgs = {a.package for a in vis}
-        if not vis_pkgs:
-            return
-        select_all = not vis_pkgs.issubset(self.installed_selected)
-        self._updating_installed_checks = True
-        try:
-            if select_all:
-                self.installed_selected.update(vis_pkgs)
-            else:
-                self.installed_selected.difference_update(vis_pkgs)
-            for pkg, check in self._installed_checks.items():
-                if pkg in vis_pkgs:
-                    check.set_active(select_all)
-        finally:
-            self._updating_installed_checks = False
-        self._update_installed_action_bar(vis)
 
     def _on_installed_uninstall_clicked(self, _btn: Gtk.Button) -> None:
         if self.busy:
             return
-        selected_apps = [a for a in self.installed_apps if a.package in self.installed_selected]
+        selected_apps = [a for a in self.installed_apps if _app_uid(a) in self.installed_selected]
         if selected_apps:
             self._open_installed_remove_dialog(selected_apps)
 
     def _open_installed_remove_dialog(self, apps: list[InstalledDesktopApp]) -> None:
         if self.busy or not apps:
             return
-        pseudo_infos = [
-            DebInfo(
-                path="",
-                package=a.package,
-                version=a.version,
-                arch=a.arch,
-                maintainer="",
-                homepage="",
-                installed_size=a.installed_size,
-                file_size="0 B",
-                summary=a.app_name,
-                description="",
-                depends="",
-                installed_version=a.version,
-                installed_status="ii",
-                relation="same",
+        deb_apps = [a for a in apps if a.pkg_kind == "deb"]
+        ai_apps = [a for a in apps if a.pkg_kind == "appimage"]
+        fp_apps = [a for a in apps if a.pkg_kind == "flatpak"]
+        snap_apps = [a for a in apps if a.pkg_kind == "snap"]
+
+        # Pure .deb list keeps the exact existing flow and companion split-package logic
+        if deb_apps and not ai_apps and not fp_apps and not snap_apps:
+            pseudo_infos = [
+                DebInfo(
+                    path="",
+                    package=a.package,
+                    version=a.version,
+                    arch=a.arch,
+                    maintainer="",
+                    homepage="",
+                    installed_size=a.installed_size,
+                    file_size="0 B",
+                    summary=a.app_name,
+                    description="",
+                    depends="",
+                    installed_version=a.version,
+                    installed_status="ii",
+                    relation="same",
+                )
+                for a in deb_apps
+            ]
+            essential_pkgs = [a.package for a in deb_apps if a.is_essential]
+            dialog, _purge_row, impact_row = self._build_remove_dialog_with_impact(
+                batch_items=pseudo_infos,
+                display_names=[a.app_name for a in deb_apps],
+                essential_pkgs=essential_pkgs,
             )
-            for a in apps
-        ]
-        essential_pkgs = [a.package for a in apps if a.is_essential]
-        dialog, _purge_row, impact_row = self._build_remove_dialog_with_impact(
-            batch_items=pseudo_infos,
-            display_names=[a.app_name for a in apps],
-            essential_pkgs=essential_pkgs,
+            self._present_remove_dialog_with_impact(
+                dialog, [a.package for a in deb_apps], impact_row, companion_apps=deb_apps
+            )
+            return
+
+        # AppImage, Flatpak, or mixed multi-format uninstall
+        is_multi = len(apps) > 1
+        heading = (
+            _("Uninstall {count} apps?").format(count=len(apps))
+            if is_multi
+            else _("Uninstall {pkg}?").format(pkg=apps[0].app_name)
         )
-        self._present_remove_dialog_with_impact(dialog, [a.package for a in apps], impact_row, companion_apps=apps)
+        essential_pkgs = [a.package for a in deb_apps if a.is_essential]
+        body = (
+            _("⚠ Warning: Essential system packages are included ({pkgs}). Removing them may break your system.").format(
+                pkgs=", ".join(essential_pkgs)
+            )
+            if essential_pkgs
+            else ""
+        )
+        dialog = Adw.AlertDialog(heading=heading, body=body)
+        extra_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        opts_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        opts_list.add_css_class("boxed-list")
+
+        purge_row: Adw.SwitchRow | None = None
+        if deb_apps or fp_apps or snap_apps:
+            if snap_apps and not deb_apps and not fp_apps:
+                purge_title = _("Purge app data & snapshot")
+                purge_sub = _("Removes Snap without saving a backup snapshot (snap remove --purge)")
+            elif fp_apps and not deb_apps and not snap_apps:
+                purge_title = _("Delete app data & configuration")
+                purge_sub = _("Also remove Flatpak user data (~/.var/app)")
+            elif snap_apps:
+                purge_title = _("Purge configuration files & app data")
+                purge_sub = _("Also remove configs, user data, and Snap snapshots")
+            else:
+                purge_title = _("Purge configuration files & app data")
+                purge_sub = _("Also remove .deb configs and Flatpak user data")
+            purge_row = Adw.SwitchRow(title=esc(purge_title), subtitle=esc(purge_sub))
+            opts_list.append(purge_row)
+
+        impact_row = Adw.ActionRow(title=esc(_("Removal Impact")))
+        impact_row.set_subtitle_selectable(True)
+        if ai_apps and not deb_apps and not fp_apps and not snap_apps:
+            impact_row.set_title(esc(_("Safe to remove")))
+            impact_row.set_subtitle(esc(_("Removes the AppImage copy, desktop shortcut, and extracted icon")))
+        elif fp_apps and not deb_apps and not ai_apps and not snap_apps:
+            impact_row.set_title(esc(_("Safe to remove")))
+            impact_row.set_subtitle(esc(_("Removes the Flatpak app; user data is kept unless enabled above")))
+        elif snap_apps and not deb_apps and not ai_apps and not fp_apps:
+            impact_row.set_title(esc(_("Safe to remove")))
+            impact_row.set_subtitle(esc(_("Removes the Snap app; a snapshot is saved unless purged above")))
+        elif deb_apps:
+            impact_row.set_subtitle(esc(_("Checking dependent .deb packages affected by removal…")))
+        else:
+            impact_row.set_title(esc(_("Safe to remove")))
+            parts: list[str] = []
+            if ai_apps:
+                parts.append(_("{count} AppImage").format(count=len(ai_apps)))
+            if fp_apps:
+                parts.append(_("{count} Flatpak").format(count=len(fp_apps)))
+            if snap_apps:
+                parts.append(_("{count} Snap").format(count=len(snap_apps)))
+            impact_row.set_subtitle(
+                esc(_("Will remove: {items}").format(items=", ".join(parts)))
+            )
+        opts_list.append(impact_row)
+        extra_box.append(opts_list)
+        dialog.set_extra_child(extra_box)
+
+        dialog.add_response("cancel", _("Cancel"))
+        dialog.add_response("confirm", _("Uninstall Only"))
+        dialog.set_response_appearance("confirm", Adw.ResponseAppearance.DESTRUCTIVE)
+        dialog.set_default_response("cancel")
+        dialog.set_close_response("cancel")
+        if purge_row is not None:
+            def on_purge_toggled(row: Adw.SwitchRow, _pspec) -> None:
+                dialog.set_response_label(
+                    "confirm", _("Purge Completely") if row.get_active() else _("Uninstall Only")
+                )
+            purge_row.connect("notify::active", on_purge_toggled)
+
+        def on_resp(_d, resp: str) -> None:
+            if resp != "confirm" or self.busy:
+                return
+            purge = purge_row.get_active() if purge_row is not None else False
+            self._start_mixed_uninstall(apps, purge=purge)
+
+        dialog.connect("response", on_resp)
+        dialog_open = True
+
+        def on_closed(_d) -> None:
+            nonlocal dialog_open
+            dialog_open = False
+
+        dialog.connect("closed", on_closed)
+        dialog.present(self)
+
+        if deb_apps:
+            deb_pkgs = [a.package for a in deb_apps]
+
+            def sim_worker() -> None:
+                ok, extra_removed, err = simulate_apt_remove(deb_pkgs)
+
+                def apply_sim() -> bool:
+                    if not dialog_open:
+                        return False
+                    self._update_remove_impact_row(impact_row, ok, extra_removed, err)
+                    return False
+
+                GLib.idle_add(apply_sim)
+
+            threading.Thread(target=sim_worker, daemon=True).start()
 
     def _setup_drag_and_drop(self) -> None:
         drop = Gtk.DropTarget.new(GObject.TYPE_NONE, Gdk.DragAction.COPY)
@@ -3405,15 +3743,15 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             if p:
                 raw_paths = [p]
         if not raw_paths:
-            self.toast_overlay.add_toast(Adw.Toast(title=_("Please drop .deb package files or a package folder")))
+            self.toast_overlay.add_toast(
+                Adw.Toast(title=_("Please drop .deb, .AppImage, .flatpakref, .flatpak files, or a folder"))
+            )
             return False
-        valid = [
-            p
-            for p in raw_paths
-            if os.path.isdir(p) or p.lower().endswith(".deb")
-        ]
+        valid = [p for p in raw_paths if os.path.isdir(p) or fmt.detect_target_kind(p) != "unknown"]
         if not valid:
-            self.toast_overlay.add_toast(Adw.Toast(title=_("Please drop .deb package files or a package folder")))
+            self.toast_overlay.add_toast(
+                Adw.Toast(title=_("Please drop .deb, .AppImage, .flatpakref, .flatpak files, or a folder"))
+            )
             return False
         self.load_targets(valid)
         return True
@@ -3421,12 +3759,32 @@ class DebInstallerWindow(Adw.ApplicationWindow):
     def _on_open_clicked(self, _btn: Gtk.Button) -> None:
         if self.busy:
             return
-        dialog = Gtk.FileDialog(title=_("Choose .deb Packages"))
-        flt = Gtk.FileFilter()
-        flt.set_name(_("Debian Packages (*.deb)"))
-        flt.add_pattern("*.deb")
+        dialog = Gtk.FileDialog(title=_("Choose Package Files"))
         filters = Gio.ListStore.new(Gtk.FileFilter)
-        filters.append(flt)
+
+        flt_all = Gtk.FileFilter()
+        flt_all.set_name(_("Supported Packages (*.deb, *.AppImage, *.flatpakref, *.flatpak)"))
+        for pat in ("*.deb", "*.AppImage", "*.appimage", "*.flatpakref", "*.flatpak"):
+            flt_all.add_pattern(pat)
+        filters.append(flt_all)
+
+        flt_deb = Gtk.FileFilter()
+        flt_deb.set_name(_("Debian Packages (*.deb)"))
+        flt_deb.add_pattern("*.deb")
+        filters.append(flt_deb)
+
+        flt_ai = Gtk.FileFilter()
+        flt_ai.set_name(_("AppImage (*.AppImage)"))
+        flt_ai.add_pattern("*.AppImage")
+        flt_ai.add_pattern("*.appimage")
+        filters.append(flt_ai)
+
+        flt_fp = Gtk.FileFilter()
+        flt_fp.set_name(_("Flatpak (*.flatpakref, *.flatpak)"))
+        flt_fp.add_pattern("*.flatpakref")
+        flt_fp.add_pattern("*.flatpak")
+        filters.append(flt_fp)
+
         dialog.set_filters(filters)
         dialog.open_multiple(self, None, self._on_files_chosen)
 
@@ -3460,7 +3818,9 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         if path:
             self.load_targets([path])
 
-    def _set_hero_icon(self, icon: ExtractedIcon | None) -> None:
+    def _set_hero_icon(
+        self, icon: ExtractedIcon | None, fallback_icon: str = "application-vnd.debian.binary-package"
+    ) -> None:
         if icon and icon.data:
             texture = _bytes_to_texture(icon.data, icon.ext)
             if texture is not None:
@@ -3474,26 +3834,255 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 )
                 return
 
-        if icon and icon.theme_name and self._has_theme_icon(icon.theme_name):
-            self.hero_icon.set_from_icon_name(icon.theme_name)
-            self.hero_icon.set_pixel_size(56)
-            self.hero_icon.add_css_class("icon-dropshadow")
-            self.hero_icon.set_tooltip_text(_("Theme icon: {name}").format(name=icon.theme_name))
-            return
+        if icon and icon.theme_name:
+            if os.path.isfile(icon.theme_name):
+                self.hero_icon.set_from_file(icon.theme_name)
+                self.hero_icon.set_pixel_size(56)
+                self.hero_icon.add_css_class("icon-dropshadow")
+                self.hero_icon.set_tooltip_text(icon.theme_name)
+                return
+            if self._has_theme_icon(icon.theme_name):
+                self.hero_icon.set_from_icon_name(icon.theme_name)
+                self.hero_icon.set_pixel_size(56)
+                self.hero_icon.add_css_class("icon-dropshadow")
+                self.hero_icon.set_tooltip_text(_("Theme icon: {name}").format(name=icon.theme_name))
+                return
 
-        if self._has_theme_icon("application-vnd.debian.binary-package"):
-            self.hero_icon.set_from_icon_name("application-vnd.debian.binary-package")
+        if self._has_theme_icon(fallback_icon):
+            self.hero_icon.set_from_icon_name(fallback_icon)
         elif self._has_theme_icon("package-x-generic"):
             self.hero_icon.set_from_icon_name("package-x-generic")
         else:
             local_svg = _SELF_DIR.parent / "data" / "debpilot.svg"
+            share_svg = _SELF_DIR.parent / "share" / "icons" / "hicolor" / "scalable" / "apps" / "debpilot.svg"
             if local_svg.is_file():
                 self.hero_icon.set_from_file(str(local_svg))
+            elif share_svg.is_file():
+                self.hero_icon.set_from_file(str(share_svg))
             else:
                 self.hero_icon.set_from_icon_name("system-software-install")
         self.hero_icon.set_pixel_size(56)
         self.hero_icon.remove_css_class("icon-dropshadow")
         self.hero_icon.set_tooltip_text(_("No standalone application icon found; showing default package icon"))
+
+    def _clear_loaded_targets(self) -> None:
+        self.deb_info = None
+        self.appimage_info = None
+        self.flatpak_info = None
+        self.batch_items = []
+        self.batch_selected = set()
+        self.batch_dir = None
+        self.batch_sim_result = None
+        self.appimage_opts_group.set_visible(False)
+
+    def _load_appimage(self, path: str) -> None:
+        lang = self._installed_scan_lang()
+        try:
+            info = fmt.inspect_appimage(
+                path,
+                lang=lang,
+                icon_cls=ExtractedIcon,
+                parse_desktop_fn=lambda txt: _parse_desktop_entry_localized(txt, lang=lang),
+            )
+        except ValueError as exc:
+            self._clear_loaded_targets()
+            self.error_page.set_description(esc(str(exc)))
+            self._switch_to_page("error")
+            return
+        self._load_seq += 1
+        self._clear_loaded_targets()
+        self.appimage_info = info
+        self._render_appimage_info(info)
+        self._switch_to_page("main")
+
+    def _render_appimage_info(self, info: fmt.AppImageInfo) -> None:
+        self.info_group.set_visible(True)
+        self.batch_group.set_visible(False)
+        self.dep_group.set_visible(False)
+        self.desc_group.set_visible(False)
+        self.appimage_opts_group.set_visible(True)
+        self._set_hero_icon(info.extracted_icon, fallback_icon="application-x-executable")  # type: ignore[arg-type]
+
+        self.pkg_title.set_text(info.app_name)
+        self.pkg_summary.set_text(info.summary or _("AppImage portable desktop application"))
+
+        badge_text, css_cls = self._relation_badge(info.relation)
+        for cls in ("tag-accent", "tag-success", "tag-warning", "tag-neutral"):
+            self.status_badge.remove_css_class(cls)
+        self.status_badge.add_css_class(css_cls)
+        self.status_badge.set_text(badge_text)
+
+        btn_labels = {
+            "new": _("Install AppImage"),
+            "upgrade": _("Upgrade AppImage"),
+            "same": _("Reinstall AppImage"),
+            "downgrade": _("Downgrade AppImage"),
+        }
+        self.primary_btn.set_label(btn_labels.get(info.relation, _("Install AppImage")))
+        self.primary_btn.set_sensitive(not self.busy)
+
+        can_remove = bool(info.installed_path)
+        self.remove_btn.set_label(_("Uninstall"))
+        self.remove_btn.set_visible(can_remove)
+        self.remove_btn.set_sensitive(can_remove and not self.busy)
+
+        if info.relation in ("upgrade", "downgrade") and info.installed_version:
+            ver_markup = f"{esc(info.installed_version)}  →  <span weight='semibold'>{esc(info.version)}</span>"
+        else:
+            ver_markup = f"<span weight='semibold'>{esc(info.version)}</span>"
+        self.row_version_subtitle.set_markup(ver_markup)
+        self.row_arch.set_subtitle(esc(f"{info.arch}  ·  AppImage Type {info.appimage_type}"))
+        self.row_size.set_subtitle(esc(info.file_size))
+        self.row_maintainer.set_title(esc(_("Source")))
+        self.row_maintainer.set_subtitle(esc(_("Local AppImage file (no root required)")))
+        self.row_file.set_subtitle(esc(info.path))
+
+        self._update_appimage_dest_ui()
+        self.appimage_shortcut_row.set_subtitle(
+            esc(
+                _("Extracted from embedded .desktop")
+                if info.has_embedded_desktop
+                else _("Auto-generated fallback shortcut")
+            )
+        )
+        extract_default = True if (info.needs_fuse2 and not info.fuse2_available) else info.installed_extract_and_run
+        self.appimage_fuse_switch.set_active(extract_default)
+        self.appimage_nosandbox_switch.set_active(info.installed_no_sandbox)
+        if info.needs_fuse2 and not info.fuse2_available:
+            self._show_banner(
+                _("libfuse2 is not installed; compatibility mode is enabled by default, or install libfuse2"),
+                _("Install libfuse2"),
+                "install-fuse2",
+            )
+
+    def _update_appimage_dest_ui(self) -> None:
+        if self.appimage_info is not None:
+            dest_path = str(self.appimage_install_dir / f"{self.appimage_info.app_id}.AppImage")
+            self.appimage_dest_row.set_subtitle(esc(dest_path))
+        cur_real = os.path.realpath(os.path.expanduser(str(self.appimage_install_dir)))
+        def_real = os.path.realpath(str(fmt.appimage_apps_dir()))
+        self.appimage_dest_reset_btn.set_visible(cur_real != def_real)
+
+    def _set_appimage_install_dir(self, new_dir: Path | None) -> bool:
+        settings = load_settings()
+        if new_dir is None:
+            self.appimage_install_dir = fmt.appimage_apps_dir()
+            settings.pop("appimage_install_dir", None)
+            save_settings(settings)
+            self._update_appimage_dest_ui()
+            return True
+        ok, err = fmt.validate_appimage_install_dir(new_dir)
+        if not ok:
+            self.toast_overlay.add_toast(Adw.Toast(title=err))
+            return False
+        self.appimage_install_dir = Path(os.path.expanduser(str(new_dir)))
+        settings["appimage_install_dir"] = str(self.appimage_install_dir)
+        save_settings(settings)
+        self._update_appimage_dest_ui()
+        return True
+
+    def _on_appimage_dest_change_clicked(self, _btn: Gtk.Button) -> None:
+        if self.busy:
+            return
+        dialog = Gtk.FileDialog(title=_("Choose AppImage Install Folder"))
+        cur = Path(os.path.expanduser(str(self.appimage_install_dir)))
+        init_dir = cur if cur.is_dir() else Path.home()
+        if init_dir.is_dir():
+            dialog.set_initial_folder(Gio.File.new_for_path(str(init_dir)))
+        dialog.select_folder(self, None, self._on_appimage_dest_chosen)
+
+    def _on_appimage_dest_chosen(self, dialog: Gtk.FileDialog, result: Gio.AsyncResult) -> None:
+        try:
+            gfile = dialog.select_folder_finish(result)
+        except GLib.Error:
+            return
+        path = gfile.get_path()
+        if path:
+            self._set_appimage_install_dir(Path(path))
+
+    def _on_appimage_dest_reset_clicked(self, _btn: Gtk.Button) -> None:
+        if self.busy:
+            return
+        self._set_appimage_install_dir(None)
+
+    def _load_flatpak(self, path: str) -> None:
+        try:
+            info = fmt.inspect_flatpak_file(path)
+        except ValueError as exc:
+            self._clear_loaded_targets()
+            self.error_page.set_description(esc(str(exc)))
+            self._switch_to_page("error")
+            return
+        self._load_seq += 1
+        self._clear_loaded_targets()
+        self.flatpak_info = info
+        self._render_flatpak_info(info)
+        self._switch_to_page("main")
+
+    def _render_flatpak_info(self, info: fmt.FlatpakInfo) -> None:
+        self.info_group.set_visible(True)
+        self.batch_group.set_visible(False)
+        self.dep_group.set_visible(False)
+        self.appimage_opts_group.set_visible(False)
+
+        icon_obj: ExtractedIcon | None = None
+        if info.installed_scope and info.app_id:
+            resolved = fmt.resolve_flatpak_icon(info.app_id, info.installed_scope)
+            if resolved:
+                icon_obj = ExtractedIcon(theme_name=resolved)
+        self._set_hero_icon(icon_obj, fallback_icon="package-x-generic")
+
+        self.pkg_title.set_text(info.app_name)
+        self.pkg_summary.set_text(info.summary or info.app_id or _("Flatpak application"))
+
+        badge_text, css_cls = self._relation_badge(info.relation)
+        for cls in ("tag-accent", "tag-success", "tag-warning", "tag-neutral"):
+            self.status_badge.remove_css_class(cls)
+        self.status_badge.add_css_class(css_cls)
+        self.status_badge.set_text(badge_text)
+
+        if not info.flatpak_available:
+            self.primary_btn.set_label(_("Install Flatpak Runtime & Flathub"))
+            self.primary_btn.set_sensitive(not self.busy)
+            self.remove_btn.set_visible(False)
+            self._show_banner(
+                _("Flatpak runtime is not installed yet"),
+                _("Install Flatpak"),
+                "setup-flatpak",
+            )
+        else:
+            self.primary_btn.set_label(
+                _("Reinstall Flatpak") if info.relation == "same" else _("Install Flatpak")
+            )
+            self.primary_btn.set_sensitive(not self.busy)
+            can_remove = bool(info.installed_scope)
+            self.remove_btn.set_label(_("Uninstall"))
+            self.remove_btn.set_visible(can_remove)
+            self.remove_btn.set_sensitive(can_remove and not self.busy)
+            if self._flatpak_setup_done_needs_relogin:
+                self._show_banner(
+                    _("Flatpak installed. Log out and back in once so your app menu picks up Flatpak shortcuts."),
+                    _("OK"),
+                    "dismiss-banner",
+                )
+
+        ver_text = info.installed_version or info.version or info.branch
+        self.row_version_subtitle.set_markup(f"<span weight='semibold'>{esc(ver_text)}</span>")
+        self.row_arch.set_subtitle(esc(info.arch))
+        size_label = (
+            _("{size} (metadata file)").format(size=info.file_size)
+            if info.file_kind == "flatpakref"
+            else info.file_size
+        )
+        self.row_size.set_subtitle(esc(size_label))
+        self.row_maintainer.set_title(esc(_("Source")))
+        self.row_maintainer.set_subtitle(esc(info.remote_name or _("Flatpak")))
+        self.row_file.set_subtitle(esc(info.path))
+
+        has_desc = bool(info.description.strip())
+        self.desc_group.set_visible(has_desc)
+        if has_desc:
+            self.desc_label.set_text(info.description)
 
     def _cancel_batch_sim_timer(self) -> None:
         if self._batch_sim_timer_id:
@@ -3507,20 +4096,35 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._cancel_batch_sim_timer()
         self.banner.set_revealed(False)
         self.banner_action_kind = ""
+        self._exec_owner_page = ""
         self._set_progress_state("hidden")
         self.log_buffer.set_text("")
         self.log_expander.set_subtitle(esc(_("Not run yet")))
         self.log_expander.set_expanded(False)
         self.log_group.set_visible(False)
 
+        cleaned = [p for p in raw_paths if p]
+        if not cleaned:
+            return
+        kinds = [fmt.detect_target_kind(p) for p in cleaned]
+        if len(cleaned) == 1 and kinds[0] == "appimage":
+            self._load_appimage(cleaned[0])
+            return
+        if len(cleaned) == 1 and kinds[0] in ("flatpakref", "flatpak"):
+            self._load_flatpak(cleaned[0])
+            return
+        if any(k in ("appimage", "flatpakref", "flatpak") for k in kinds):
+            self._clear_loaded_targets()
+            self.error_page.set_description(
+                esc(_("Cannot mix .deb packages with AppImage or Flatpak files. Please open them separately."))
+            )
+            self._switch_to_page("error")
+            return
+
         try:
-            paths, source_dir = collect_deb_paths(raw_paths)
+            paths, source_dir = collect_deb_paths(cleaned)
         except ValueError as exc:
-            self.deb_info = None
-            self.batch_items = []
-            self.batch_selected = set()
-            self.batch_dir = None
-            self.batch_sim_result = None
+            self._clear_loaded_targets()
             self.error_page.set_description(esc(str(exc)))
             self._switch_to_page("error")
             return
@@ -3529,24 +4133,19 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             try:
                 info = inspect_deb(paths[0])
             except ValueError as exc:
-                self.deb_info = None
-                self.batch_items = []
-                self.batch_selected = set()
-                self.batch_dir = None
-                self.batch_sim_result = None
+                self._clear_loaded_targets()
                 self.error_page.set_description(esc(str(exc)))
                 self._switch_to_page("error")
                 return
 
             self._load_seq += 1
             seq = self._load_seq
+            self._clear_loaded_targets()
             self.deb_info = info
-            self.batch_items = []
-            self.batch_selected = set()
-            self.batch_dir = None
-            self.batch_sim_result = None
             self.info_group.set_visible(True)
             self.batch_group.set_visible(False)
+            self.dep_group.set_visible(True)
+            self.row_maintainer.set_title(esc(_("Maintainer")))
             self._set_hero_icon(None)
             self._render_info(info)
             self._switch_to_page("main")
@@ -3571,24 +4170,20 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         try:
             items = inspect_deb_batch(paths)
         except ValueError as exc:
-            self.deb_info = None
-            self.batch_items = []
-            self.batch_selected = set()
-            self.batch_dir = None
-            self.batch_sim_result = None
+            self._clear_loaded_targets()
             self.error_page.set_description(esc(str(exc)))
             self._switch_to_page("error")
             return
 
         self._load_seq += 1
-        self.deb_info = None
+        self._clear_loaded_targets()
         self.batch_items = items
         self.batch_selected = {item.path for item in items}
         self.batch_dir = source_dir
-        self.batch_sim_result = None
         self.info_group.set_visible(False)
         self.desc_group.set_visible(False)
         self.batch_group.set_visible(True)
+        self.dep_group.set_visible(True)
         self._set_batch_hero_icon()
         self._populate_batch_list()
         self._render_batch_summary()
@@ -3602,8 +4197,11 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self.hero_icon.set_from_icon_name("package-x-generic")
         else:
             local_svg = _SELF_DIR.parent / "data" / "debpilot.svg"
+            share_svg = _SELF_DIR.parent / "share" / "icons" / "hicolor" / "scalable" / "apps" / "debpilot.svg"
             if local_svg.is_file():
                 self.hero_icon.set_from_file(str(local_svg))
+            elif share_svg.is_file():
+                self.hero_icon.set_from_file(str(share_svg))
             else:
                 self.hero_icon.set_from_icon_name("system-software-install")
         self.hero_icon.set_pixel_size(56)
@@ -4033,6 +4631,10 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         progress_frac = self.progress_fraction
         saved_rc = self.last_rc
         saved_info = self.deb_info
+        saved_appimage = self.appimage_info
+        saved_flatpak = self.flatpak_info
+        saved_ai_fuse = self.appimage_fuse_switch.get_active()
+        saved_ai_nosandbox = self.appimage_nosandbox_switch.get_active()
         saved_batch = list(self.batch_items)
         saved_batch_selected = set(self.batch_selected)
         saved_batch_dir = self.batch_dir
@@ -4044,6 +4646,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         saved_inst_lang = self._installed_loaded_lang
         saved_inst_show_sync = self._installed_show_sync
         saved_inst_return = self._installed_return_page
+        saved_exec_owner = self._exec_owner_page
 
         if self._installed_defer_idle_id:
             GLib.source_remove(self._installed_defer_idle_id)
@@ -4059,6 +4662,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._installed_loaded_lang = saved_inst_lang
         self._installed_show_sync = saved_inst_show_sync
         self._installed_return_page = saved_inst_return
+        self._exec_owner_page = saved_exec_owner
 
         if visible_page == "installed":
             if saved_batch and len(saved_batch) > 1:
@@ -4073,11 +4677,22 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 self._set_batch_hero_icon()
                 self._populate_batch_list()
                 self._render_batch_summary()
+            elif saved_appimage is not None:
+                self.appimage_info = saved_appimage
+                self._render_appimage_info(saved_appimage)
+                self.appimage_fuse_switch.set_active(saved_ai_fuse)
+                self.appimage_nosandbox_switch.set_active(saved_ai_nosandbox)
+            elif saved_flatpak is not None:
+                self.flatpak_info = saved_flatpak
+                self._render_flatpak_info(saved_flatpak)
             elif saved_info is not None:
                 self.deb_info = saved_info
                 self.batch_items = []
                 self.info_group.set_visible(True)
                 self.batch_group.set_visible(False)
+                self.dep_group.set_visible(True)
+                self.appimage_opts_group.set_visible(False)
+                self.row_maintainer.set_title(esc(_("Maintainer")))
                 self._set_hero_icon(saved_info.extracted_icon)
                 self._render_info(saved_info)
             self._switch_to_page("installed")
@@ -4088,6 +4703,18 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 self._sync_installed_loading_ui()
             else:
                 self._render_installed_apps()
+        elif visible_page == "main" and saved_appimage is not None:
+            self._clear_loaded_targets()
+            self.appimage_info = saved_appimage
+            self._render_appimage_info(saved_appimage)
+            self.appimage_fuse_switch.set_active(saved_ai_fuse)
+            self.appimage_nosandbox_switch.set_active(saved_ai_nosandbox)
+            self._switch_to_page("main")
+        elif visible_page == "main" and saved_flatpak is not None:
+            self._clear_loaded_targets()
+            self.flatpak_info = saved_flatpak
+            self._render_flatpak_info(saved_flatpak)
+            self._switch_to_page("main")
         elif visible_page == "main" and len(saved_batch) > 1:
             self.deb_info = None
             self.batch_items = saved_batch
@@ -4106,6 +4733,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 self._render_simulation_result(
                     sim_ok, si, su, sr, se, _("{count} packages selected").format(count=sel_cnt)
                 )
+            self.dep_group.set_visible(True)
+            self.appimage_opts_group.set_visible(False)
             self.dep_expander.set_expanded(dep_expanded)
             self._switch_to_page("main")
         elif visible_page == "main" and saved_info is not None:
@@ -4113,6 +4742,9 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self.batch_items = []
             self.info_group.set_visible(True)
             self.batch_group.set_visible(False)
+            self.dep_group.set_visible(True)
+            self.appimage_opts_group.set_visible(False)
+            self.row_maintainer.set_title(esc(_("Maintainer")))
             self._set_hero_icon(saved_info.extracted_icon)
             self._render_info(saved_info)
             if saved_info.sim_ok or saved_info.sim_error:
@@ -4145,6 +4777,9 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         elif progress_mode == "error" and saved_rc is not None:
             progress_text = _("Failed (exit code: {code})").format(code=saved_rc)
         self._set_progress_state(progress_mode, progress_text, progress_frac)
+        self._sync_shared_exec_visibility(
+            "installed" if (self.stack.get_visible_child_name() == "installed") else "main"
+        )
         return False
 
     def _on_theme_button_toggled(self, btn: Gtk.ToggleButton, scheme: str) -> None:
@@ -4200,7 +4835,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             website="https://github.com/jiujiujiur0000/DebPilot",
             issue_url="https://github.com/jiujiujiur0000/DebPilot/issues",
             license_type=Gtk.License.MIT_X11,
-            comments=esc(_("Modern GTK4/Libadwaita GUI installer for local .deb packages powered by native apt & dpkg.")),
+            comments=esc(_("Modern GTK4/Libadwaita GUI installer for local .deb, AppImage, and Flatpak packages.")),
         )
 
     def _on_about_activated(self, _action: Gio.SimpleAction | None, _param) -> None:
@@ -4266,6 +4901,15 @@ class DebInstallerWindow(Adw.ApplicationWindow):
 
     def _on_primary_clicked(self, _btn: Gtk.Button) -> None:
         if self.busy:
+            return
+        if self.appimage_info is not None:
+            self._run_appimage_install(self.appimage_info)
+            return
+        if self.flatpak_info is not None:
+            if not self.flatpak_info.flatpak_available:
+                self._start_privileged_action("setup-flatpak", "-")
+            else:
+                self._run_flatpak_install(self.flatpak_info)
             return
         if self._is_batch():
             if not self._selected_batch_items():
@@ -4340,14 +4984,24 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         if self.busy:
             return
         kind = self.banner_action_kind
-        if kind == "repair-dpkg":
+        if kind == "dismiss-banner":
+            self.banner.set_revealed(False)
+            self.banner_action_kind = ""
+        elif kind == "install-fuse2":
+            self._start_privileged_action("install-fuse2", "-")
+        elif kind == "setup-flatpak":
+            self._start_privileged_action("setup-flatpak", "-")
+        elif kind == "repair-dpkg":
             self._start_privileged_action("repair-dpkg", "-")
         elif kind == "retry-last" and self.last_action and self.last_targets:
             retry_arg: str | list[str] = self.last_targets[0] if len(self.last_targets) == 1 else self.last_targets
             self._start_privileged_action(self.last_action, retry_arg)
-        elif kind == "update-retry" and (self.deb_info or self._is_batch()):
-            base = self._desired_install_action()
-            self._confirm_and_run_install(f"update-{base}")
+        elif kind == "update-retry":
+            if self.last_action in ("install-fuse2", "setup-flatpak"):
+                self._start_privileged_action(f"update-{self.last_action}", "-")
+            elif self.deb_info or self._is_batch():
+                base = self._desired_install_action()
+                self._confirm_and_run_install(f"update-{base}")
 
     def _build_remove_dialog(
         self,
@@ -4595,6 +5249,49 @@ class DebInstallerWindow(Adw.ApplicationWindow):
     def _on_remove_clicked(self, _btn: Gtk.Button) -> None:
         if self.busy:
             return
+        if self.appimage_info is not None and self.appimage_info.installed_path:
+            ai = self.appimage_info
+            app = InstalledDesktopApp(
+                package=ai.app_id,
+                app_name=ai.app_name,
+                desktop_names=[ai.app_name],
+                icon_value="",
+                version=ai.installed_version or ai.version,
+                arch=ai.arch,
+                summary=ai.summary,
+                installed_size_bytes=ai.file_size_bytes,
+                installed_size=ai.file_size,
+                origin_kind="appimage",
+                origin_detail=os.path.dirname(ai.installed_path),
+                is_manual=True,
+                pkg_kind="appimage",
+                install_scope="user",
+                appimage_path=ai.installed_path,
+                desktop_path=ai.installed_desktop_path,
+                managed_icon_path=str(fmt.user_appimage_icons_dir() / f"{ai.app_id}.png"),
+            )
+            self._open_installed_remove_dialog([app])
+            return
+        if self.flatpak_info is not None and self.flatpak_info.installed_scope:
+            fp = self.flatpak_info
+            app = InstalledDesktopApp(
+                package=fp.app_id,
+                app_name=fp.app_name,
+                desktop_names=[fp.app_name],
+                icon_value="",
+                version=fp.installed_version or fp.version,
+                arch=fp.arch,
+                summary=fp.summary,
+                installed_size_bytes=None,
+                installed_size=_("Unknown"),
+                origin_kind="flatpak",
+                origin_detail=fp.remote_name,
+                is_manual=True,
+                pkg_kind="flatpak",
+                install_scope=fp.installed_scope,
+            )
+            self._open_installed_remove_dialog([app])
+            return
         if self._is_batch():
             selected = self._selected_batch_items()
             if not selected:
@@ -4685,7 +5382,9 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self.progress_icon.set_from_icon_name("dialog-error-symbolic")
             self.progress_icon.add_css_class("error")
 
-    def _set_busy(self, busy: bool) -> None:
+    def _set_busy(
+        self, busy: bool, *, wait_message: str | None = None, interactive_pty: bool = True
+    ) -> None:
         self.busy = busy
         if self._is_batch():
             has_sel = bool(self._selected_batch_items())
@@ -4697,6 +5396,12 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 and all(i.relation in ("upgrade", "same", "downgrade", "partial", "rc") for i in selected)
             )
             self.remove_btn.set_sensitive(can_remove)
+        elif self.appimage_info is not None:
+            self.primary_btn.set_sensitive(not busy)
+            self.remove_btn.set_sensitive((not busy) and bool(self.appimage_info.installed_path))
+        elif self.flatpak_info is not None:
+            self.primary_btn.set_sensitive(not busy)
+            self.remove_btn.set_sensitive((not busy) and bool(self.flatpak_info.installed_scope))
         else:
             self.primary_btn.set_sensitive(not busy)
             can_remove = (
@@ -4705,6 +5410,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 and self.deb_info.relation in ("upgrade", "same", "downgrade", "partial", "rc")
             )
             self.remove_btn.set_sensitive(can_remove)
+        self.appimage_opts_group.set_sensitive(not busy)
         self.batch_list.set_sensitive(not busy)
         self.batch_select_all_btn.set_sensitive(not busy)
         self.open_btn.set_sensitive(not busy)
@@ -4718,15 +5424,205 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         if self.installed_loaded:
             self._update_installed_action_bar()
         self.language_dropdown.set_sensitive(not busy)
-        self.pty_bar.set_visible(busy)
+        self.pty_bar.set_visible(busy and interactive_pty)
         if busy:
+            self._exec_owner_page = "installed" if self.stack.get_visible_child_name() == "installed" else "main"
             self.banner.set_revealed(False)
             self.banner_action_kind = ""
             self.conffile_prompt_open = False
-            self._set_progress_state("running", _("Waiting for administrator authorization…"), None)
+            self._set_progress_state(
+                "running", wait_message or _("Waiting for administrator authorization…"), None
+            )
             self.log_group.set_visible(True)
-            self.log_buffer.set_text("")
+            if not self._action_queue:
+                self.log_buffer.set_text("")
             self.log_expander.set_subtitle(esc(_("Running…")))
+
+    def _start_unprivileged_task(self, action: str, label: str, worker_fn) -> None:
+        self.last_action = action
+        self.last_targets = []
+        self.last_target = ""
+        self.last_rc = None
+        self.progress_stage = action
+        self.saw_install_dl = False
+        self._set_busy(True, wait_message=label, interactive_pty=False)
+
+        def emit_log(text: str, newline: bool = True) -> None:
+            GLib.idle_add(self._append_log, text, newline)
+
+        def emit_progress(frac: float | None, text: str) -> None:
+            GLib.idle_add(self._set_progress_state, "running", text, frac)
+
+        def runner() -> None:
+            try:
+                rc = int(worker_fn(emit_log, emit_progress))
+            except Exception as exc:
+                emit_log(_("Operation failed: {err}").format(err=exc), True)
+                rc = 1
+            GLib.idle_add(self._on_action_finished, rc)
+
+        threading.Thread(target=runner, daemon=True).start()
+
+    def _run_appimage_install(self, info: fmt.AppImageInfo) -> None:
+        extract_and_run = self.appimage_fuse_switch.get_active()
+        no_sandbox = self.appimage_nosandbox_switch.get_active()
+        install_dir = self.appimage_install_dir
+
+        def worker(emit_log, emit_progress) -> int:
+            emit_log(f"$ appimage-install {info.path}", True)
+            fmt.install_appimage(
+                info,
+                extract_and_run=extract_and_run,
+                no_sandbox=no_sandbox,
+                install_dir=install_dir,
+                progress_cb=lambda f, t: emit_progress(f, t),
+                log_cb=lambda line: emit_log(line, True),
+            )
+            return 0
+
+        self._start_unprivileged_task("appimage-install", _("Installing AppImage…"), worker)
+
+    def _run_appimage_uninstall(self, items: list[tuple[str, str, str]]) -> None:
+        def worker(emit_log, emit_progress) -> int:
+            all_ok = True
+            total = max(1, len(items))
+            for idx, (ai_path, d_path, ico_path) in enumerate(items):
+                emit_progress(idx / total, _("Removing AppImage…"))
+                ok, err = fmt.uninstall_appimage(
+                    ai_path,
+                    d_path,
+                    ico_path,
+                    log_cb=lambda line: emit_log(line, True),
+                )
+                if not ok:
+                    all_ok = False
+                    emit_log(_("Error removing AppImage: {err}").format(err=err), True)
+            emit_progress(1.0, _("Completed") if all_ok else _("Failed"))
+            return 0 if all_ok else 1
+
+        self._start_unprivileged_task("appimage-remove", _("Removing AppImage…"), worker)
+
+    def _run_flatpak_install(self, info: fmt.FlatpakInfo) -> None:
+        def worker(emit_log, emit_progress) -> int:
+            env = os.environ.copy()
+            env["LC_ALL"] = "C.UTF-8"
+            if (
+                info.file_kind == "flatpakref"
+                and info.remote_name.lower() == "flathub"
+                and not fmt.has_flathub_remote("user")
+            ):
+                emit_progress(0.05, _("Adding Flathub repository (user)…"))
+                add_cmd = [
+                    "flatpak",
+                    "remote-add",
+                    "--user",
+                    "--if-not-exists",
+                    "flathub",
+                    fmt.FLATHUB_REPO_URL,
+                ]
+                emit_log("$ " + " ".join(add_cmd), True)
+                r_add = subprocess.run(add_cmd, capture_output=True, text=True, env=env)
+                if r_add.stdout:
+                    emit_log(r_add.stdout.rstrip(), True)
+                if r_add.stderr:
+                    emit_log(r_add.stderr.rstrip(), True)
+                if r_add.returncode != 0:
+                    return r_add.returncode
+
+            cmd = ["flatpak", "install", "--user", "-y", "--noninteractive"]
+            if info.relation == "same":
+                cmd.append("--reinstall")
+            cmd.append(info.path)
+            emit_log("$ " + " ".join(cmd), True)
+            emit_progress(0.1, _("Installing Flatpak application…"))
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+                env=env,
+            )
+            assert proc.stdout is not None
+            for raw in proc.stdout:
+                line = raw.rstrip("\r\n")
+                if not line:
+                    continue
+                emit_log(line, True)
+                frac, clean = fmt.parse_flatpak_progress(line)
+                if frac is not None:
+                    emit_progress(frac, clean)
+            return proc.wait()
+
+        self._start_unprivileged_task("flatpak-install", _("Installing Flatpak application…"), worker)
+
+    def _run_flatpak_user_uninstall(self, app_ids: list[str], purge: bool) -> None:
+        action = "flatpak-user-purge" if purge else "flatpak-user-remove"
+
+        def worker(emit_log, emit_progress) -> int:
+            env = os.environ.copy()
+            env["LC_ALL"] = "C.UTF-8"
+            cmd = ["flatpak", "uninstall", "--user", "-y"]
+            if purge:
+                cmd.append("--delete-data")
+            cmd.extend(app_ids)
+            emit_log("$ " + " ".join(cmd), True)
+            emit_progress(0.2, _("Removing Flatpak application…"))
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+                env=env,
+            )
+            assert proc.stdout is not None
+            for raw in proc.stdout:
+                line = raw.rstrip("\r\n")
+                if not line:
+                    continue
+                emit_log(line, True)
+                frac, clean = fmt.parse_flatpak_progress(line)
+                if frac is not None:
+                    emit_progress(frac, clean)
+            return proc.wait()
+
+        self._start_unprivileged_task(action, _("Removing Flatpak application…"), worker)
+
+    def _start_mixed_uninstall(self, apps: list[InstalledDesktopApp], *, purge: bool) -> None:
+        ai_items = [(a.appimage_path, a.desktop_path, a.managed_icon_path) for a in apps if a.pkg_kind == "appimage"]
+        fp_user = [a.package for a in apps if a.pkg_kind == "flatpak" and a.install_scope == "user"]
+        fp_sys = [a.package for a in apps if a.pkg_kind == "flatpak" and a.install_scope != "user"]
+        snap_names = [a.package for a in apps if a.pkg_kind == "snap"]
+        deb_pkgs = [a.package for a in apps if a.pkg_kind == "deb"]
+
+        queue: list[tuple[str, object]] = []
+        if ai_items:
+            queue.append(("appimage-remove", ai_items))
+        if fp_user:
+            queue.append(("flatpak-user-purge" if purge else "flatpak-user-remove", fp_user))
+        if fp_sys:
+            queue.append(("flatpak-purge" if purge else "flatpak-remove", fp_sys))
+        if snap_names:
+            queue.append(("snap-purge" if purge else "snap-remove", snap_names))
+        if deb_pkgs:
+            queue.append(("purge" if purge else "remove", deb_pkgs))
+        if not queue:
+            return
+        self._action_queue = queue
+        self._dispatch_next_queued_action()
+
+    def _dispatch_next_queued_action(self) -> bool:
+        if not self._action_queue:
+            return False
+        act, payload = self._action_queue.pop(0)
+        if act == "appimage-remove":
+            self._run_appimage_uninstall(payload)  # type: ignore[arg-type]
+        elif act in ("flatpak-user-remove", "flatpak-user-purge"):
+            self._run_flatpak_user_uninstall(payload, purge=(act == "flatpak-user-purge"))  # type: ignore[arg-type]
+        elif act in ("flatpak-remove", "flatpak-purge", "snap-remove", "snap-purge", "remove", "purge"):
+            self._start_privileged_action(act, payload)  # type: ignore[arg-type]
+        return True
 
     def _send_helper_msg(self, payload: dict) -> None:
         proc = self.active_proc
@@ -5010,6 +5906,14 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._finish_timer_id = GLib.timeout_add(16, tick)
 
     def _on_action_finished(self, rc: int) -> bool:
+        if rc == 0 and self._action_queue:
+            self._dispatch_next_queued_action()
+            return False
+
+        had_queue = bool(self._action_queue)
+        if rc != 0:
+            self._action_queue = []
+
         self._set_busy(False)
         self.last_rc = rc
         if rc in (126, 127):
@@ -5022,8 +5926,10 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self._set_progress_state("error", _("Failed (exit code: {code})").format(code=rc), self.progress_fraction)
             self.log_expander.set_subtitle(esc(_("Error occurred; click to view details")))
             self.log_expander.set_expanded(True)
+            is_non_apt = self.last_action.startswith(("appimage-", "flatpak-", "snap-"))
             if (
                 not self.banner.get_revealed()
+                and not is_non_apt
                 and not self.last_action.startswith("update-")
                 and self.last_action not in ("remove", "purge", "repair-dpkg")
             ):
@@ -5034,10 +5940,34 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 )
             self.toast_overlay.add_toast(Adw.Toast(title=_("Operation failed (exit code: {code})").format(code=rc)))
 
+        if rc == 0 and self.last_action in ("setup-flatpak", "update-setup-flatpak"):
+            self._flatpak_setup_done_needs_relogin = True
+            self.toast_overlay.add_toast(
+                Adw.Toast(title=_("Flatpak installed. Log out and back in once for menu shortcuts."))
+            )
+
         if rc not in (126, 127):
             if self.installed_loaded or self.stack.get_visible_child_name() == "installed":
                 self._reload_installed_apps()
-            if self._is_batch():
+            if self.appimage_info is not None and not had_queue:
+                try:
+                    lang = self._installed_scan_lang()
+                    self.appimage_info = fmt.inspect_appimage(
+                        self.appimage_info.path,
+                        lang=lang,
+                        icon_cls=ExtractedIcon,
+                        parse_desktop_fn=lambda txt: _parse_desktop_entry_localized(txt, lang=lang),
+                    )
+                    self._render_appimage_info(self.appimage_info)
+                except ValueError:
+                    pass
+            elif self.flatpak_info is not None and not had_queue:
+                try:
+                    self.flatpak_info = fmt.inspect_flatpak_file(self.flatpak_info.path)
+                    self._render_flatpak_info(self.flatpak_info)
+                except ValueError:
+                    pass
+            elif self._is_batch():
                 try:
                     prev_selected = set(self.batch_selected)
                     self.batch_items = inspect_deb_batch([item.path for item in self.batch_items])
