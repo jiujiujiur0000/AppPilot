@@ -1698,6 +1698,8 @@ class TestDebPilotGUI(unittest.TestCase):
                 about_dlg = win._build_about_dialog()
                 self.assertEqual(about_dlg.get_application_name(), "DebPilot")
                 self.assertEqual(about_dlg.get_version(), gui.APP_VERSION)
+                self.assertEqual(about_dlg.get_license_type(), Gtk.License.CUSTOM)
+                self.assertIn("MITNC-1.0", about_dlg.get_license())
             except BaseException as exc:  # pragma: no cover
                 errors.append(exc)
             finally:

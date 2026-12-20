@@ -5048,6 +5048,28 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.menu_popover.popdown()
         self._on_about_activated(None, None)
 
+    @staticmethod
+    def _load_license_text() -> str:
+        candidates = (
+            _SELF_DIR.parent / "LICENSE",
+            _SELF_DIR.parent / "share" / "debpilot" / "LICENSE",
+            Path("/usr/share/doc/debpilot/copyright"),
+        )
+        for cand in candidates:
+            try:
+                if cand.is_file():
+                    text = cand.read_text(encoding="utf-8", errors="replace").strip()
+                    if text:
+                        return text
+            except OSError:
+                continue
+        return (
+            "MIT + NO CLAUDE License (MITNC-1.0)\n"
+            "SPDX-License-Identifier: LicenseRef-MITNC-1.0\n\n"
+            "Copyright (c) 2026 ren_pingjing\n\n"
+            "Full license text: https://github.com/jiujiujiur0000/DebPilot/blob/main/LICENSE"
+        )
+
     def _build_about_dialog(self) -> Adw.AboutDialog:
         about_icon = "debpilot" if self._has_theme_icon("debpilot") else "application-vnd.debian.binary-package"
         return Adw.AboutDialog(
@@ -5055,9 +5077,11 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             application_icon=about_icon,
             version=APP_VERSION,
             developer_name="ren_pingjing",
+            copyright="© 2026 ren_pingjing",
             website="https://github.com/jiujiujiur0000/DebPilot",
             issue_url="https://github.com/jiujiujiur0000/DebPilot/issues",
-            license_type=Gtk.License.MIT_X11,
+            license_type=Gtk.License.CUSTOM,
+            license=esc(self._load_license_text()),
             comments=esc(_("Modern GTK4/Libadwaita GUI installer for local .deb, AppImage, and Flatpak packages.")),
         )
 

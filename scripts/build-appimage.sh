@@ -81,6 +81,7 @@ APPDIR="$WORK_DIR/DebPilot.AppDir"
 mkdir -p "$APPDIR"
 
 make -C "$REPO_DIR" install PREFIX=/usr DESTDIR="$APPDIR"
+install -m 0644 "$REPO_DIR/LICENSE" "$APPDIR/usr/share/debpilot/LICENSE"
 
 # Root-level desktop entry and icon for AppImage integration
 sed \

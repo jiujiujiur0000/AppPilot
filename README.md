@@ -71,4 +71,4 @@ chmod +x DebPilot-*-x86_64.AppImage
 ## Development & License
 
 - See [CONTRIBUTING.md](CONTRIBUTING.md) for repository layout, local debugging (`make dev-link`), translations (`po/`), testing, and release packaging.
-- Released under the [MIT License](LICENSE).
+- Licensed under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) (`LicenseRef-MITNC-1.0`).

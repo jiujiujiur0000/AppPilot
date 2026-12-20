@@ -68,7 +68,7 @@ chmod +x DebPilot-*-x86_64.AppImage
 
 ---
 
-## 参与开发与开源协议
+## 参与开发与许可协议
 
 - 源码目录、本地调试（`make dev-link`）、多语言翻译、测试与打包发布说明请见 [CONTRIBUTING.md](CONTRIBUTING.md)。
-- 本项目基于 [MIT License](LICENSE) 开源。
+- 本项目采用 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)（`LicenseRef-MITNC-1.0`）协议。
