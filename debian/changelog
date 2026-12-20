@@ -1,3 +1,13 @@
+debpilot (0.6.2-1) unstable; urgency=medium
+
+  * Switch license to MIT + NO CLAUDE License (MITNC-1.0,
+    LicenseRef-MITNC-1.0) across LICENSE, debian/copyright, READMEs, and
+    the About dialog (Gtk.License.CUSTOM with escaped full license text).
+  * Bundle LICENSE inside AppImage builds (usr/share/debpilot/LICENSE) so the
+    portable package displays the full license text offline.
+
+ -- ren_pingjing <1458858779@qq.com>  Sun, 20 Dec 2026 13:30:13 +0800
+
 debpilot (0.6.1-1) unstable; urgency=medium
 
   * Detect high-confidence AppImage portable sidecar and exact-match XDG user

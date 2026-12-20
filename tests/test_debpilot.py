@@ -2301,7 +2301,7 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                         str(REPO_ROOT / "scripts" / "build-appimage.sh"),
                         str(out_dir),
                         "--version",
-                        "0.6.1",
+                        "0.6.2",
                         "--arch",
                         arch,
                         "--runtime",
@@ -2310,20 +2310,20 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                     check=True,
                     capture_output=True,
                 )
-                out_file = out_dir / f"DebPilot-0.6.1-{arch}.AppImage"
+                out_file = out_dir / f"DebPilot-0.6.2-{arch}.AppImage"
                 self.assertTrue(out_file.is_file())
                 self.assertTrue(os.access(out_file, os.X_OK))
 
                 info = fmt.inspect_appimage(str(out_file))
                 self.assertEqual(info.app_name, "DebPilot")
-                self.assertEqual(info.version, "0.6.1")
+                self.assertEqual(info.version, "0.6.2")
                 self.assertEqual(info.arch, expected_deb_arch)
                 self.assertFalse(info.needs_fuse2)
                 self.assertIsNotNone(info.extracted_icon)
                 ext = info.extracted_icon["ext"] if isinstance(info.extracted_icon, dict) else info.extracted_icon.ext
                 self.assertEqual(ext, ".svg")
 
-            out_file = out_dir / "DebPilot-0.6.1-x86_64.AppImage"
+            out_file = out_dir / "DebPilot-0.6.2-x86_64.AppImage"
             info = fmt.inspect_appimage(str(out_file))
             listing = subprocess.run(
                 ["unsquashfs", "-q", "-o", str(info.squashfs_offset), "-l", str(out_file)],
