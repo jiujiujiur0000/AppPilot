@@ -54,10 +54,6 @@ def _run_headless_update_check_cli() -> int:
     cfg_home = os.environ.get("XDG_CONFIG_HOME", "").strip()
     cfg_base = Path(cfg_home) if cfg_home else Path.home() / ".config"
     settings_file = cfg_base / "apppilot" / "settings.json"
-    if not settings_file.is_file():
-        legacy_settings = cfg_base / "debpilot" / "settings.json"
-        if legacy_settings.is_file():
-            settings_file = legacy_settings
     try:
         saved = json.loads(settings_file.read_text(encoding="utf-8"))
         raw_lang = saved.get("language")
@@ -237,17 +233,11 @@ def _installed_apps_cache_path() -> Path:
 
 def load_settings() -> dict:
     path = _settings_path()
-    candidates = [path]
-    if path.parent.name == "apppilot":
-        candidates.append(path.parent.parent / "debpilot" / "settings.json")
-    for cand in candidates:
-        try:
-            data = json.loads(cand.read_text(encoding="utf-8"))
-            if isinstance(data, dict):
-                return data
-        except (OSError, json.JSONDecodeError):
-            continue
-    return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
 
 
 COLOR_SCHEMES = ("system", "light", "dark")

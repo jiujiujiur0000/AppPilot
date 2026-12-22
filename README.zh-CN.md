@@ -44,8 +44,6 @@ Signed-By: /etc/apt/keyrings/apppilot.gpg" | sudo tee /etc/apt/sources.list.d/ap
 sudo apt update && sudo apt install apppilot
 ```
 
-> 从旧版 **DebPilot**（`debpilot`）升级：`apppilot` 包已声明 `Replaces`/`Breaks`/`Provides: debpilot`，兼容读取旧版 `~/.config/debpilot/settings.json` 与 `X-DebPilot-*` AppImage 快捷方式，并自动清理旧版 `debpilot-update-check.timer`。
-
 ### 方式二：直接下载 `.deb` 安装
 
 前往 [GitHub Releases](https://github.com/jiujiujiur0000/AppPilot/releases) 下载最新的 `apppilot_*_all.deb`，然后安装：
@@ -67,6 +65,12 @@ chmod +x AppPilot-*-x86_64.AppImage
 
 - **图形界面**：直接运行 `apppilot` 打开搜索首页，或双击 / 拖拽 `.deb`、`.AppImage`、`.flatpakref`、`.flatpak` 文件安装。
 - **命令行工具**：`apppilot-cli [-s|--simulate] [--no-pause] <FILE.deb>`
+- **Nautilus 右键菜单脚本（源码目录）**：
+
+  ```bash
+  mkdir -p ~/.local/share/nautilus/scripts
+  ln -sf "$(pwd)/scripts/nautilus-open-apppilot" "$HOME/.local/share/nautilus/scripts/使用 AppPilot 安装"
+  ```
 
 ---
 

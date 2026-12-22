@@ -2006,15 +2006,7 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                 res_nd = fmt.install_appimage(info_nd, extract_and_run=False, no_sandbox=False)
                 self.assertTrue(Path(res_nd.desktop_path).is_file())
 
-                # Discover also picks up legacy X-DebPilot-* AppImage entries and skips dangling ones
-                legacy_ai = apps_root / "LegacyApp.AppImage"
-                legacy_ai.write_bytes(b"app")
-                (desktop_dir / "debpilot-appimage-legacy-app.desktop").write_text(
-                    f"[Desktop Entry]\nType=Application\nName=LegacyApp\nExec={legacy_ai}\n"
-                    f"X-DebPilot-Managed=appimage\nX-DebPilot-AppImage-Id=legacy-app\n"
-                    f"X-DebPilot-AppImage-Path={legacy_ai}\n",
-                    encoding="utf-8",
-                )
+                # Discover skips dangling entries
                 (desktop_dir / "dangling.desktop").write_text(
                     "[Desktop Entry]\nType=Application\nName=Ghost\nExec=/nonexistent/Ghost.AppImage\n"
                     "X-AppPilot-Managed=appimage\nX-AppPilot-AppImage-Id=ghost\n"
@@ -2022,7 +2014,7 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                     encoding="utf-8",
                 )
                 found = fmt.discover_installed_appimages()
-                self.assertEqual(sorted(x["package"] for x in found), ["demo-app", "legacy-app", "nodesktool"])
+                self.assertEqual(sorted(x["package"] for x in found), ["demo-app", "nodesktool"])
 
                 # Uninstall removes binary, desktop, managed icon, but refuses outside icon path
                 outside_icon = tmp / "keep-me.png"
@@ -3419,14 +3411,9 @@ class TestSoftwareUpdater(unittest.TestCase):
             fake_appimage = root / "My Apps" / "AppPilot.AppImage"
             fake_appimage.parent.mkdir(parents=True, exist_ok=True)
             fake_appimage.write_bytes(b"app")
-            unit_dir.mkdir(parents=True, exist_ok=True)
-            (unit_dir / f"{upd.LEGACY_SYSTEMD_UNIT_NAME}.service").write_text("[Unit]\n", encoding="utf-8")
-            (unit_dir / f"{upd.LEGACY_SYSTEMD_UNIT_NAME}.timer").write_text("[Unit]\n", encoding="utf-8")
             with mock.patch.dict(os.environ, {"APPIMAGE": str(fake_appimage)}):
                 ok, err = upd.set_update_timer_enabled(True, "/usr/bin/apppilot", unit_dir=unit_dir)
                 self.assertTrue(ok, err)
-            self.assertFalse((unit_dir / f"{upd.LEGACY_SYSTEMD_UNIT_NAME}.service").exists())
-            self.assertFalse((unit_dir / f"{upd.LEGACY_SYSTEMD_UNIT_NAME}.timer").exists())
             service_txt = (unit_dir / f"{upd.SYSTEMD_UNIT_NAME}.service").read_text(encoding="utf-8")
             timer_txt = (unit_dir / f"{upd.SYSTEMD_UNIT_NAME}.timer").read_text(encoding="utf-8")
             self.assertIn(f'ExecStart="{fake_appimage}" --check-updates-notify', service_txt)

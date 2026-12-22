@@ -1,9 +1,6 @@
 apppilot (0.7.0-1) unstable; urgency=medium
 
-  * Rename project and package from DebPilot (debpilot) to AppPilot (apppilot)
-    with Replaces/Breaks/Provides transition rules, legacy settings.json read
-    fallback, legacy AppImage X-DebPilot-* compatibility, and legacy systemd
-    timer cleanup.
+  * Rename project and package to AppPilot (apppilot).
   * Add unified APT/Snap/Flatpak app search home page with local DEP-11 and
     cached Snap icons.
   * Add Software Updates page and default-on zero-resident-memory systemd user

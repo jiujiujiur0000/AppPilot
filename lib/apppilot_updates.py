@@ -528,7 +528,6 @@ def discover_available_updates(
 
 
 SYSTEMD_UNIT_NAME = "apppilot-update-check"
-LEGACY_SYSTEMD_UNIT_NAME = "debpilot-update-check"
 NOTIFY_STATE_SCHEMA = 1
 
 
@@ -720,29 +719,10 @@ def set_update_timer_enabled(
     target_dir = unit_dir or systemd_user_unit_dir()
     service_path = target_dir / f"{SYSTEMD_UNIT_NAME}.service"
     timer_path = target_dir / f"{SYSTEMD_UNIT_NAME}.timer"
-    legacy_service = target_dir / f"{LEGACY_SYSTEMD_UNIT_NAME}.service"
-    legacy_timer = target_dir / f"{LEGACY_SYSTEMD_UNIT_NAME}.timer"
     use_systemctl = unit_dir is None
 
     if use_systemctl and not shutil.which("systemctl"):
         return False, _("systemctl is not available on this system")
-
-    def _cleanup_legacy_units() -> None:
-        if use_systemctl and legacy_timer.exists():
-            try:
-                subprocess.run(
-                    ["systemctl", "--user", "disable", "--now", f"{LEGACY_SYSTEMD_UNIT_NAME}.timer"],
-                    capture_output=True,
-                    text=True,
-                    timeout=15,
-                )
-            except (OSError, subprocess.SubprocessError):
-                pass
-        for lp in (legacy_service, legacy_timer):
-            try:
-                lp.unlink(missing_ok=True)
-            except OSError:
-                pass
 
     if enabled:
         exec_cmd = resolve_notify_exec_command(bin_path)
@@ -753,7 +733,6 @@ def set_update_timer_enabled(
             timer_path.write_text(timer_txt, encoding="utf-8")
         except OSError as exc:
             return False, str(exc)
-        _cleanup_legacy_units()
         if use_systemctl:
             for cmd in (
                 ["systemctl", "--user", "daemon-reload"],
@@ -766,8 +745,6 @@ def set_update_timer_enabled(
                 if res.returncode != 0:
                     return False, (res.stderr.strip() or res.stdout.strip() or f"exit {res.returncode}")
         return True, ""
-
-    _cleanup_legacy_units()
 
     if use_systemctl:
         try:

@@ -566,7 +566,7 @@ def _compare_versions(ver_a: str, ver_b: str) -> str:
 
 
 def _get_managed_meta(parsed: dict[str, str], suffix: str) -> str:
-    return (parsed.get(f"X-AppPilot-{suffix}", "") or parsed.get(f"X-DebPilot-{suffix}", "")).strip()
+    return parsed.get(f"X-AppPilot-{suffix}", "").strip()
 
 
 def _is_managed_appimage_entry(parsed: dict[str, str]) -> bool:
@@ -1009,7 +1009,7 @@ def install_appimage(
         if progress_cb:
             progress_cb(0.75, _("AppImage is already in {dir}").format(dir=apps_root))
 
-    # Clean previous AppPilot/DebPilot-managed AppImage copy if upgraded to a different path or folder
+    # Clean previous AppPilot-managed AppImage copy if upgraded to a different path or folder
     if info.installed_path:
         old_real = os.path.realpath(info.installed_path)
         if (
@@ -1053,7 +1053,6 @@ def install_appimage(
     if progress_cb:
         progress_cb(0.90, _("Creating desktop shortcut…"))
     desktop_path = desktop_dir / f"apppilot-appimage-{info.app_id}.desktop"
-    legacy_desktop = desktop_dir / f"debpilot-appimage-{info.app_id}.desktop"
     desktop_content = _build_appimage_desktop_content(
         info,
         str(dest_path),
@@ -1066,11 +1065,6 @@ def install_appimage(
         tmp_desktop.write_text(desktop_content, encoding="utf-8")
         os.chmod(tmp_desktop, 0o644)
         os.replace(tmp_desktop, desktop_path)
-        if legacy_desktop != desktop_path:
-            try:
-                legacy_desktop.unlink(missing_ok=True)
-            except OSError:
-                pass
     except Exception:
         try:
             tmp_desktop.unlink(missing_ok=True)
@@ -1208,7 +1202,6 @@ _GENERIC_DATA_DIR_NAMES = frozenset(
         "config",
         "data",
         "apppilot-appimage",
-        "debpilot-appimage",
         "demo",
         "desktop",
         "gui",

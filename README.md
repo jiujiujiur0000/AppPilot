@@ -44,8 +44,6 @@ Signed-By: /etc/apt/keyrings/apppilot.gpg" | sudo tee /etc/apt/sources.list.d/ap
 sudo apt update && sudo apt install apppilot
 ```
 
-> Upgrading from **DebPilot** (`debpilot`): the `apppilot` Debian package declares `Replaces`/`Breaks`/`Provides: debpilot`, reads legacy `~/.config/debpilot/settings.json` as a fallback, recognizes legacy `X-DebPilot-*` AppImage shortcuts, and cleans up the legacy `debpilot-update-check.timer` automatically.
-
 ### Option 2: Download `.deb` Directly
 
 Download the latest `apppilot_*_all.deb` from [GitHub Releases](https://github.com/jiujiujiur0000/AppPilot/releases) and install it:
@@ -67,6 +65,12 @@ chmod +x AppPilot-*-x86_64.AppImage
 
 - **GUI**: Run `apppilot` to open the search home page, double-click any `.deb` / `.AppImage` / `.flatpakref` / `.flatpak` file, or drag packages into the window.
 - **CLI Companion**: `apppilot-cli [-s|--simulate] [--no-pause] <FILE.deb>`
+- **Nautilus Right-Click Script (from source checkout)**:
+
+  ```bash
+  mkdir -p ~/.local/share/nautilus/scripts
+  ln -sf "$(pwd)/scripts/nautilus-open-apppilot" "$HOME/.local/share/nautilus/scripts/Install with AppPilot"
+  ```
 
 ---
 

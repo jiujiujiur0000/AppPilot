@@ -85,8 +85,6 @@ apt-repo: deb
 
 dev-link: all
 	install -d "$(USER_APPDIR)" "$(USER_ICONDIR)"
-	rm -f "$(USER_APPDIR)/debpilot-dev.desktop" "$(USER_APPDIR)/dev.debpilot.DebPilot.desktop"
-	if [ -L "$(USER_ICONDIR)/debpilot.svg" ]; then rm -f "$(USER_ICONDIR)/debpilot.svg"; fi
 	ln -sf "$(REPO_DIR)/data/apppilot.svg" "$(USER_ICONDIR)/apppilot.svg"
 	sed -e 's|^Exec=.*|Exec=$(REPO_DIR)/bin/apppilot %F|' \
 	    -e 's|^Name=.*|Name=AppPilot (Dev)|' \
@@ -107,9 +105,8 @@ dev-link: all
 	xdg-mime default dev.apppilot.AppPilot.desktop application/vnd.debian.binary-package application/x-deb
 
 dev-unlink:
-	rm -f "$(USER_APPDIR)/dev.apppilot.AppPilot.desktop" "$(USER_APPDIR)/dev.debpilot.DebPilot.desktop" "$(USER_APPDIR)/debpilot-dev.desktop"
+	rm -f "$(USER_APPDIR)/dev.apppilot.AppPilot.desktop"
 	@if [ -L "$(USER_ICONDIR)/apppilot.svg" ]; then rm -f "$(USER_ICONDIR)/apppilot.svg"; fi
-	@if [ -L "$(USER_ICONDIR)/debpilot.svg" ]; then rm -f "$(USER_ICONDIR)/debpilot.svg"; fi
 	@if command -v gtk4-update-icon-cache >/dev/null 2>&1; then \
 		gtk4-update-icon-cache -f -t -q "$(USER_ICON_THEME)"; \
 	elif command -v gtk-update-icon-cache >/dev/null 2>&1; then \
@@ -121,5 +118,5 @@ dev-unlink:
 	@if [ -f /usr/share/applications/dev.apppilot.AppPilot.desktop ]; then \
 		xdg-mime default dev.apppilot.AppPilot.desktop application/vnd.debian.binary-package application/x-deb; \
 	elif [ -f "$(HOME)/.config/mimeapps.list" ]; then \
-		sed -i '/=dev\.apppilot\.AppPilot\.desktop$$/d;/=dev\.debpilot\.DebPilot\.desktop$$/d;/=debpilot-dev\.desktop$$/d' "$(HOME)/.config/mimeapps.list"; \
+		sed -i '/=dev\.apppilot\.AppPilot\.desktop$$/d' "$(HOME)/.config/mimeapps.list"; \
 	fi
