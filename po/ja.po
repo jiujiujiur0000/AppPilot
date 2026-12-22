@@ -16,877 +16,881 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
-#: bin/debpilot:469 bin/debpilot:1376 bin/debpilot:1377 bin/debpilot:1381
-#: bin/debpilot:1606 bin/debpilot:1749 bin/debpilot:1750 bin/debpilot:1794
-#: bin/debpilot:3625 bin/debpilot:3627 bin/debpilot:4429 bin/debpilot:4622
-#: bin/debpilot:4623 bin/debpilot:5540 lib/debpilot_formats.py:269
-#: lib/debpilot_formats.py:290 lib/debpilot_formats.py:713
-#: lib/debpilot_formats.py:780 lib/debpilot_formats.py:1153
-#: lib/debpilot_formats.py:1171 lib/debpilot_formats.py:1543
-#: lib/debpilot_formats.py:1545 lib/debpilot_formats.py:1667
-#: lib/debpilot_formats.py:1668 lib/debpilot_formats.py:1671
-#: lib/debpilot_formats.py:1806 lib/debpilot_formats.py:1810
-#: bin/debpilot-cli:120
+#: bin/debpilot:481 bin/debpilot:486 bin/debpilot:1469 bin/debpilot:1470
+#: bin/debpilot:1474 bin/debpilot:1699 bin/debpilot:1842 bin/debpilot:1843
+#: bin/debpilot:1887 bin/debpilot:4207 bin/debpilot:4209 bin/debpilot:5051
+#: bin/debpilot:5243 bin/debpilot:5244 bin/debpilot:6210
+#: lib/debpilot_formats.py:269 lib/debpilot_formats.py:290
+#: lib/debpilot_formats.py:713 lib/debpilot_formats.py:780
+#: lib/debpilot_formats.py:1153 lib/debpilot_formats.py:1171
+#: lib/debpilot_formats.py:1543 lib/debpilot_formats.py:1545
+#: lib/debpilot_formats.py:1667 lib/debpilot_formats.py:1668
+#: lib/debpilot_formats.py:1671 lib/debpilot_formats.py:1806
+#: lib/debpilot_formats.py:1810 bin/debpilot-cli:120
 msgid "Unknown"
 msgstr "不明"
 
-#: bin/debpilot:1265 bin/debpilot:1266
+#: bin/debpilot:1358 bin/debpilot:1359
 msgid "No summary"
 msgstr "概要なし"
 
-#: bin/debpilot:1291
+#: bin/debpilot:1384
 #, python-brace-format
 msgid "Unable to read folder: {err}"
 msgstr "フォルダーを読み取れません: {err}"
 
-#: bin/debpilot:1328
+#: bin/debpilot:1421
 #, python-brace-format
 msgid "No .deb packages found in folder: {path}"
 msgstr "フォルダー内に .deb パッケージが見つかりません: {path}"
 
-#: bin/debpilot:1355
+#: bin/debpilot:1448
 msgid "No .deb package files found in selection"
 msgstr "選択項目内に .deb パッケージが見つかりません"
 
-#: bin/debpilot:1362 lib/debpilot_formats.py:614 lib/debpilot_formats.py:1441
+#: bin/debpilot:1455 lib/debpilot_formats.py:614 lib/debpilot_formats.py:1441
 #, python-brace-format
 msgid "File not found: {path}"
 msgstr "ファイルが見つかりません: {path}"
 
-#: bin/debpilot:1366
+#: bin/debpilot:1459
 msgid "Not a valid .deb package archive"
 msgstr "有効な .deb パッケージアーカイブではありません"
 
-#: bin/debpilot:1374
+#: bin/debpilot:1467
 msgid "Unable to read package name (empty Package field)"
 msgstr "パッケージ名を読み取れません（Package フィールドが空です）"
 
-#: bin/debpilot:1378
+#: bin/debpilot:1471
 msgid "Not provided"
 msgstr "未指定"
 
-#: bin/debpilot:2172 libexec/debpilot-root-helper:148
+#: bin/debpilot:2265 libexec/debpilot-root-helper:148
 msgid "Package Configuration"
 msgstr "パッケージ設定"
 
-#: bin/debpilot:2186
+#: bin/debpilot:2279
 msgid "Back / Cancel"
 msgstr "戻る / キャンセル"
 
-#: bin/debpilot:2190 bin/debpilot:4267
+#: bin/debpilot:2283 bin/debpilot:4877
 msgid "OK"
 msgstr "OK"
 
-#: bin/debpilot:2241
+#: bin/debpilot:2334
 msgid "Yes / Accept"
 msgstr "はい / 同意する"
 
-#: bin/debpilot:2242
+#: bin/debpilot:2335
 msgid "No / Decline"
 msgstr "いいえ / 拒否する"
 
-#: bin/debpilot:2447 bin/debpilot:2521
+#: bin/debpilot:2551 bin/debpilot:2625
 msgid "Follow system"
 msgstr "システムに従う"
 
-#: bin/debpilot:2448
+#: bin/debpilot:2552
 msgid "Light"
 msgstr "ライト"
 
-#: bin/debpilot:2449
+#: bin/debpilot:2553
 msgid "Dark"
 msgstr "ダーク"
 
-#: bin/debpilot:2473
+#: bin/debpilot:2577
 msgid "Appearance"
 msgstr "外観テーマ"
 
-#: bin/debpilot:2519
+#: bin/debpilot:2623
 msgid "Language"
 msgstr "表示言語"
 
-#: bin/debpilot:2543
+#: bin/debpilot:2647
 msgid "Refresh APT sources"
 msgstr "インストール前にソースを更新"
 
-#: bin/debpilot:2543
+#: bin/debpilot:2647
 msgid "Update package index before installing"
 msgstr "インストール前にパッケージ一覧を更新"
 
-#: bin/debpilot:2566
+#: bin/debpilot:2670
 msgid "Default .deb handler"
 msgstr ".deb ファイルの既定アプリ"
 
-#: bin/debpilot:2572
+#: bin/debpilot:2676
 msgid "Active"
 msgstr "設定済み"
 
-#: bin/debpilot:2577
+#: bin/debpilot:2681
 msgid "Set Default"
 msgstr "既定に設定"
 
-#: bin/debpilot:2582
+#: bin/debpilot:2686
 msgid "Not registered"
 msgstr "未登録"
 
-#: bin/debpilot:2599
+#: bin/debpilot:2703
 msgid "About DebPilot"
 msgstr "DebPilot について"
 
-#: bin/debpilot:2615
+#: bin/debpilot:2719
 msgid "Back"
 msgstr "戻る"
 
-#: bin/debpilot:2622 bin/debpilot:3011
+#: bin/debpilot:2726 bin/debpilot:3140
 msgid "Installed Desktop Apps"
 msgstr "インストール済みデスクトップアプリ"
 
-#: bin/debpilot:2632
+#: bin/debpilot:2738 bin/debpilot:3283 bin/debpilot:3642
+msgid "Software Updates"
+msgstr "ソフトウェアの更新"
+
+#: bin/debpilot:2755
 msgid "Open package files (.deb, .AppImage, Flatpak)…"
 msgstr "パッケージファイルを開く (.deb, .AppImage, Flatpak)…"
 
-#: bin/debpilot:2636
+#: bin/debpilot:2759
 msgid "Open folder containing .deb packages…"
 msgstr ".deb を含むフォルダーを開く…"
 
-#: bin/debpilot:2644
+#: bin/debpilot:2767
 msgid "Menu"
 msgstr "メニュー"
 
-#: bin/debpilot:2667
+#: bin/debpilot:2790
 msgid "DebPilot is not currently the default handler for .deb files"
 msgstr "DebPilot は現在 .deb ファイルの既定アプリに設定されていません"
 
-#: bin/debpilot:2675
+#: bin/debpilot:2798
 msgid "Set as Default"
 msgstr "既定に設定"
 
-#: bin/debpilot:2682
+#: bin/debpilot:2805
 msgid "Do not ask again"
 msgstr "今後表示しない"
 
-#: bin/debpilot:2703
-msgid ""
-"Choose or drop .deb, .AppImage, .flatpakref, .flatpak files, or a package "
-"folder here to install."
-msgstr ""
-".deb、.AppImage、.flatpakref、.flatpak またはフォルダを選択・ドロップしてイン"
-"ストールします。"
+#: bin/debpilot:2826
+msgid "Choose or drop .deb, .AppImage, .flatpakref, .flatpak files, or a package folder here to install."
+msgstr ".deb、.AppImage、.flatpakref、.flatpak またはフォルダを選択・ドロップしてインストールします。"
 
-#: bin/debpilot:2711
+#: bin/debpilot:2834
 msgid "Unable to Read Package"
 msgstr "パッケージを読み取れません"
 
-#: bin/debpilot:2747 bin/debpilot:4668
+#: bin/debpilot:2871 bin/debpilot:5304
 msgid "Install"
 msgstr "インストール"
 
-#: bin/debpilot:2753 bin/debpilot:3872 bin/debpilot:4127 bin/debpilot:4261
-#: bin/debpilot:4672
+#: bin/debpilot:2877 bin/debpilot:4454 bin/debpilot:4737 bin/debpilot:4871
+#: bin/debpilot:5308
 msgid "Uninstall"
 msgstr "アンインストール"
 
-#: bin/debpilot:2792
+#: bin/debpilot:2916
 msgid "Dismiss"
 msgstr "閉じる"
 
-#: bin/debpilot:2810
+#: bin/debpilot:2934
 msgid "Package Information"
 msgstr "パッケージ情報"
 
-#: bin/debpilot:2819 bin/debpilot-cli:139
+#: bin/debpilot:2943 bin/debpilot-cli:139
 msgid "Version"
 msgstr "バージョン"
 
-#: bin/debpilot:2839 bin/debpilot-cli:140
+#: bin/debpilot:2963 bin/debpilot-cli:140
 msgid "Architecture"
 msgstr "アーキテクチャ"
 
-#: bin/debpilot:2840
+#: bin/debpilot:2964
 msgid "Size"
 msgstr "サイズ"
 
-#: bin/debpilot:2841 bin/debpilot:4350 bin/debpilot:4897 bin/debpilot:4949
+#: bin/debpilot:2965 bin/debpilot:4961 bin/debpilot:5541 bin/debpilot:5593
 msgid "Maintainer"
 msgstr "メンテナー"
 
-#: bin/debpilot:2842
+#: bin/debpilot:2966
 msgid "Package Path"
 msgstr "パッケージパス"
 
-#: bin/debpilot:2848 bin/debpilot-cli:147
+#: bin/debpilot:2972 bin/debpilot-cli:147
 msgid "Packages"
 msgstr "パッケージ一覧"
 
-#: bin/debpilot:2849 bin/debpilot:4585
+#: bin/debpilot:2973 bin/debpilot:5206
 msgid "Deselect All"
 msgstr "すべて解除"
 
-#: bin/debpilot:2873
+#: bin/debpilot:2997
 msgid "AppImage Integration Options"
 msgstr "AppImage 統合オプション"
 
-#: bin/debpilot:2875
+#: bin/debpilot:2999
 msgid "Run without FUSE (compatibility mode)"
 msgstr "FUSE なしで実行（互換モード）"
 
-#: bin/debpilot:2876
+#: bin/debpilot:3000
 msgid "Sets APPIMAGE_EXTRACT_AND_RUN=1 so it launches without libfuse2"
 msgstr "APPIMAGE_EXTRACT_AND_RUN=1 を設定し libfuse2 なしで起動します"
 
-#: bin/debpilot:2879
+#: bin/debpilot:3003
 msgid "Launch with --no-sandbox"
 msgstr "--no-sandbox を付けて起動"
 
-#: bin/debpilot:2880
+#: bin/debpilot:3004
 msgid "Optional workaround for Electron AppImages restricted by AppArmor"
 msgstr "AppArmor に制限される Electron AppImage 向けの回避策"
 
-#: bin/debpilot:2882
+#: bin/debpilot:3006
 msgid "Install Location"
 msgstr "インストール先"
 
-#: bin/debpilot:2886
+#: bin/debpilot:3010
 msgid "Reset to default folder"
 msgstr "既定のフォルダに戻す"
 
-#: bin/debpilot:2895
+#: bin/debpilot:3019
 msgid "Change"
 msgstr "変更"
 
-#: bin/debpilot:2896
+#: bin/debpilot:3020
 msgid "Change install folder…"
 msgstr "インストール先を変更…"
 
-#: bin/debpilot:2904
+#: bin/debpilot:3028
 msgid "Desktop Shortcut"
 msgstr "デスクトップショートカット"
 
-#: bin/debpilot:2913
+#: bin/debpilot:3037
 msgid "APT Dependency Analysis"
 msgstr "APT 依存関係解析"
 
-#: bin/debpilot:2915 bin/debpilot:4355 bin/debpilot:4510
+#: bin/debpilot:3039 bin/debpilot:4973
 msgid "Analyzing dependencies…"
 msgstr "依存関係を解析しています…"
 
-#: bin/debpilot:2916 bin/debpilot:4356 bin/debpilot:4511
+#: bin/debpilot:3040 bin/debpilot:4974
 msgid "Checking required packages…"
 msgstr "必要なパッケージを確認中…"
 
-#: bin/debpilot:2933
+#: bin/debpilot:3058
 msgid "Details"
 msgstr "詳細"
 
-#: bin/debpilot:2950
-msgid "Execution Log & Terminal Input"
-msgstr "実行ログと端末入力"
+#: bin/debpilot:3075
+msgid "Operation Log"
+msgstr "操作ログ"
 
-#: bin/debpilot:2952
-msgid "APT Output Details"
-msgstr "APT 出力の詳細"
+#: bin/debpilot:3077
+msgid "Output Details"
+msgstr "詳細出力"
 
-#: bin/debpilot:2953
-msgid "Click to view log and terminal input"
-msgstr "クリックしてログと端末入力を表示"
+#: bin/debpilot:3078
+msgid "Click to view log"
+msgstr "クリックしてログを表示"
 
-#: bin/debpilot:2977
-msgid "Send input to background terminal (e.g. y / n / option), press Enter…"
-msgstr "バックグラウンド端末に入力を送信（例: y / n / 選択肢）、Enter で確定…"
+#: bin/debpilot:3102
+msgid "Enter response…"
+msgstr "応答を入力…"
 
-#: bin/debpilot:2983
+#: bin/debpilot:3110
 msgid "Enter"
 msgstr "Enter"
 
-#: bin/debpilot:2988
+#: bin/debpilot:3116
 msgid "Send"
 msgstr "送信"
 
-#: bin/debpilot:3017
+#: bin/debpilot:3146
 msgid "Refreshing…"
 msgstr "更新中…"
 
-#: bin/debpilot:3027
+#: bin/debpilot:3156
 msgid "Refresh installed apps"
 msgstr "インストール済みアプリを更新"
 
-#: bin/debpilot:3038
+#: bin/debpilot:3167
 msgid "Search app name, package name, or summary…"
 msgstr "アプリ名、パッケージ名、概要を検索…"
 
-#: bin/debpilot:3052 bin/debpilot:3063
+#: bin/debpilot:3181 bin/debpilot:3192
 msgid "User Installed"
 msgstr "ユーザー導入"
 
-#: bin/debpilot:3053 bin/debpilot:3064
+#: bin/debpilot:3182 bin/debpilot:3193
 msgid "System Apps"
 msgstr "システム"
 
-#: bin/debpilot:3085 bin/debpilot:3725
+#: bin/debpilot:3214 bin/debpilot:4307
 msgid "Uninstall Selected"
 msgstr "選択したアプリを削除"
 
-#: bin/debpilot:3107
+#: bin/debpilot:3236
 msgid "Scanning installed desktop applications…"
 msgstr "インストール済みアプリをスキャンしています…"
 
-#: bin/debpilot:3119
+#: bin/debpilot:3248
 msgid "No matching installed desktop apps"
 msgstr "一致するデスクトップアプリがありません"
 
-#: bin/debpilot:3170
+#: bin/debpilot:3289
+msgid "Checking…"
+msgstr "確認中…"
+
+#: bin/debpilot:3299
+msgid "Check for updates"
+msgstr "更新を確認"
+
+#: bin/debpilot:3321
+msgid "Refresh with Authorization"
+msgstr "認証して更新"
+
+#: bin/debpilot:3336 bin/debpilot:3759
+msgid "Update All"
+msgstr "すべて更新"
+
+#: bin/debpilot:3357
+msgid "Checking for available updates…"
+msgstr "利用可能な更新を確認しています…"
+
+#: bin/debpilot:3373
+msgid "Everything is up to date"
+msgstr "すべてのソフトウェアは最新です"
+
+#: bin/debpilot:3422
 msgid "Choose Package Files…"
 msgstr "パッケージファイルを選択…"
 
-#: bin/debpilot:3176
+#: bin/debpilot:3428
 msgid "Open Folder…"
 msgstr "フォルダーを開く…"
 
-#: bin/debpilot:3184
+#: bin/debpilot:3436
 msgid "Installed Desktop Apps…"
 msgstr "インストール済みアプリ…"
 
-#: bin/debpilot:3597
-msgid "AppImage"
-msgstr "AppImage"
+#: bin/debpilot:3640
+#, python-brace-format
+msgid "Software Updates ({count})"
+msgstr "ソフトウェアの更新 ({count})"
 
-#: bin/debpilot:3599 bin/debpilot:3611 bin/debpilot:4281
+#: bin/debpilot:3755
+#, python-brace-format
+msgid "Update All ({count})"
+msgstr "すべて更新 ({count})"
+
+#: bin/debpilot:3757
+#, python-brace-format
+msgid "Update Selected ({count})"
+msgstr "選択項目を更新 ({count})"
+
+#: bin/debpilot:3777
+msgid "Automatic APT refresh requires authorization; showing cached updates"
+msgstr "APT の自動更新には認証が必要です。キャッシュ済みの更新を表示しています"
+
+#: bin/debpilot:3783
+#, python-brace-format
+msgid "APT refresh: {err}"
+msgstr "APT の更新エラー: {err}"
+
+#: bin/debpilot:3813 bin/debpilot:4181 bin/debpilot:4193 bin/debpilot:4891
 msgid "Flatpak"
 msgstr "Flatpak"
 
-#: bin/debpilot:3601
+#: bin/debpilot:3814 bin/debpilot:4183
 msgid "Snap"
 msgstr "Snap"
 
-#: bin/debpilot:3609
+#: bin/debpilot:3888
+msgid "Security"
+msgstr "セキュリティ"
+
+#: bin/debpilot:3935 bin/debpilot:3955
+msgid "Updating Flatpak packages…"
+msgstr "Flatpak パッケージを更新しています…"
+
+#: bin/debpilot:4179
+msgid "AppImage"
+msgstr "AppImage"
+
+#: bin/debpilot:4191
 msgid "Local"
 msgstr "ローカル"
 
-#: bin/debpilot:3613
+#: bin/debpilot:4195
 msgid "Snap Store"
 msgstr "Snap Store"
 
-#: bin/debpilot:3615
+#: bin/debpilot:4197
 msgid "3rd-Party"
 msgstr "サードパーティ"
 
-#: bin/debpilot:3617
+#: bin/debpilot:4199
 msgid "Official Repo"
 msgstr "公式リポジトリ"
 
-#: bin/debpilot:3645
+#: bin/debpilot:4227
 #, python-brace-format
 msgid "Shortcuts: {names}"
 msgstr "ショートカット: {names}"
 
-#: bin/debpilot:3649
+#: bin/debpilot:4231
 msgid "Publisher"
 msgstr "公開元"
 
-#: bin/debpilot:3651 bin/debpilot:4138 bin/debpilot:4280
+#: bin/debpilot:4233 bin/debpilot:4748 bin/debpilot:4890
 msgid "Source"
 msgstr "ソース"
 
-#: bin/debpilot:3675
+#: bin/debpilot:4257
 #, python-brace-format
 msgid "Uninstall {app}…"
 msgstr "{app} をアンインストール…"
 
-#: bin/debpilot:3698
+#: bin/debpilot:4280
 #, python-brace-format
 msgid "User Installed ({count})"
 msgstr "ユーザー導入 ({count})"
 
-#: bin/debpilot:3699
+#: bin/debpilot:4281
 #, python-brace-format
 msgid "System Apps ({count})"
 msgstr "システム ({count})"
 
-#: bin/debpilot:3725
+#: bin/debpilot:4307
 #, python-brace-format
 msgid "Uninstall Selected ({count})"
 msgstr "選択したアプリを削除 ({count})"
 
-#: bin/debpilot:3799
+#: bin/debpilot:4381
 #, python-brace-format
 msgid "Uninstall {count} apps?"
 msgstr "{count} 個のアプリをアンインストールしますか？"
 
-#: bin/debpilot:3801 bin/debpilot:5250
+#: bin/debpilot:4383 bin/debpilot:5920
 #, python-brace-format
 msgid "Uninstall {pkg}?"
 msgstr "{pkg} をアンインストールしますか？"
 
-#: bin/debpilot:3805 bin/debpilot:5255
+#: bin/debpilot:4387 bin/debpilot:5925
 #, python-brace-format
-msgid ""
-"⚠ Warning: Essential system packages are included ({pkgs}). Removing them "
-"may break your system."
-msgstr ""
-"⚠ 警告: 必須システムパッケージ ({pkgs}) が含まれています。削除するとシステム"
-"が壊れる恐れがあります。"
+msgid "⚠ Warning: Essential system packages are included ({pkgs}). Removing them may break your system."
+msgstr "⚠ 警告: 必須システムパッケージ ({pkgs}) が含まれています。削除するとシステムが壊れる恐れがあります。"
 
-#: bin/debpilot:3819
+#: bin/debpilot:4401
 msgid "Delete user data & config"
 msgstr "ユーザーデータと設定を削除"
 
-#: bin/debpilot:3822
+#: bin/debpilot:4404
 msgid "Purge app data & snapshot"
 msgstr "アプリデータとスナップショットを削除"
 
-#: bin/debpilot:3823
+#: bin/debpilot:4405
 msgid "Removes Snap without saving a backup snapshot (snap remove --purge)"
-msgstr ""
-"バックアップスナップショットを保存せずに Snap を削除します（snap remove --"
-"purge）"
+msgstr "バックアップスナップショットを保存せずに Snap を削除します（snap remove --purge）"
 
-#: bin/debpilot:3825
+#: bin/debpilot:4407
 msgid "Delete app data & configuration"
 msgstr "アプリデータと設定も削除"
 
-#: bin/debpilot:3826
+#: bin/debpilot:4408
 msgid "Also remove Flatpak user data (~/.var/app)"
 msgstr "Flatpak のユーザーデータ（~/.var/app）も削除"
 
-#: bin/debpilot:3828 bin/debpilot:3831 bin/debpilot:3834
+#: bin/debpilot:4410 bin/debpilot:4413 bin/debpilot:4416
 msgid "Purge configuration files & app data"
 msgstr "設定ファイルとアプリデータも完全削除"
 
-#: bin/debpilot:3829
+#: bin/debpilot:4411
 msgid "Also remove configs, user data, and detected folders"
 msgstr "設定、ユーザーデータ、検出されたフォルダも削除"
 
-#: bin/debpilot:3832
+#: bin/debpilot:4414
 msgid "Also remove configs, user data, and Snap snapshots"
 msgstr "設定ファイル、ユーザーデータ、Snap スナップショットも削除します"
 
-#: bin/debpilot:3835
+#: bin/debpilot:4417
 msgid "Also remove .deb configs and Flatpak user data"
 msgstr ".deb の設定と Flatpak ユーザーデータも削除"
 
-#: bin/debpilot:3842 bin/debpilot:5273 bin/debpilot:5438
+#: bin/debpilot:4424 bin/debpilot:5943 bin/debpilot:6108
 msgid "Removal Impact"
 msgstr "削除の影響確認"
 
-#: bin/debpilot:3843
+#: bin/debpilot:4425
 msgid "Checking dependent .deb packages affected by removal…"
 msgstr "影響を受ける .deb パッケージを確認中…"
 
-#: bin/debpilot:3855
+#: bin/debpilot:4437
 #, python-brace-format
 msgid "View data folders ({count})"
 msgstr "データフォルダを表示 ({count})"
 
-#: bin/debpilot:3871 bin/debpilot:5167 bin/debpilot:5238 bin/debpilot:5294
+#: bin/debpilot:4453 bin/debpilot:5837 bin/debpilot:5908 bin/debpilot:5964
 msgid "Cancel"
 msgstr "キャンセル"
 
-#: bin/debpilot:3872 bin/debpilot:3880 bin/debpilot:5295 bin/debpilot:5301
+#: bin/debpilot:4454 bin/debpilot:4462 bin/debpilot:5965 bin/debpilot:5971
 msgid "Uninstall Only"
 msgstr "アンインストールのみ"
 
-#: bin/debpilot:3880 bin/debpilot:5301
+#: bin/debpilot:4462 bin/debpilot:5971
 msgid "Purge Completely"
 msgstr "完全に削除"
 
-#: bin/debpilot:3938
+#: bin/debpilot:4520
 msgid "An operation is in progress, please wait"
 msgstr "操作を実行中です。完了までお待ちください"
 
-#: bin/debpilot:3949 bin/debpilot:3955
+#: bin/debpilot:4531 bin/debpilot:4537
 msgid "Please drop .deb, .AppImage, .flatpakref, .flatpak files, or a folder"
-msgstr ""
-".deb、.AppImage、.flatpakref、.flatpak ファイルまたはフォルダをドロップしてく"
-"ださい"
+msgstr ".deb、.AppImage、.flatpakref、.flatpak ファイルまたはフォルダをドロップしてください"
 
-#: bin/debpilot:3964
+#: bin/debpilot:4546
 msgid "Choose Package Files"
 msgstr "パッケージファイルを選択"
 
-#: bin/debpilot:3968
+#: bin/debpilot:4550
 msgid "Supported Packages (*.deb, *.AppImage, *.flatpakref, *.flatpak)"
 msgstr "対応パッケージ (*.deb, *.AppImage, *.flatpakref, *.flatpak)"
 
-#: bin/debpilot:3974
+#: bin/debpilot:4556
 msgid "Debian Packages (*.deb)"
 msgstr "Debian パッケージ (*.deb)"
 
-#: bin/debpilot:3979
+#: bin/debpilot:4561
 msgid "AppImage (*.AppImage)"
 msgstr "AppImage (*.AppImage)"
 
-#: bin/debpilot:3985
+#: bin/debpilot:4567
 msgid "Flatpak (*.flatpakref, *.flatpak)"
 msgstr "Flatpak (*.flatpakref, *.flatpak)"
 
-#: bin/debpilot:4011
+#: bin/debpilot:4593
 msgid "Choose Folder Containing .deb Packages"
 msgstr ".deb パッケージを含むフォルダーを選択"
 
-#: bin/debpilot:4033
+#: bin/debpilot:4641
 #, python-brace-format
 msgid "Extracted package icon: /{path}"
 msgstr "パッケージ内のアプリアイコンを抽出しました: /{path}"
 
-#: bin/debpilot:4035
+#: bin/debpilot:4643
 msgid "Extracted application icon from package"
 msgstr "パッケージからアプリアイコンを抽出しました"
 
-#: bin/debpilot:4050
+#: bin/debpilot:4658
 #, python-brace-format
 msgid "Theme icon: {name}"
 msgstr "テーマアイコン: {name}"
 
-#: bin/debpilot:4068
+#: bin/debpilot:4676
 msgid "No standalone application icon found; showing default package icon"
-msgstr ""
-"個別のアプリアイコンが見つかりません。既定のパッケージアイコンを表示していま"
-"す"
+msgstr "個別のアプリアイコンが見つかりません。既定のパッケージアイコンを表示しています"
 
-#: bin/debpilot:4109
+#: bin/debpilot:4719
 msgid "AppImage portable desktop application"
 msgstr "AppImage ポータブルアプリ"
 
-#: bin/debpilot:4118 bin/debpilot:4123
+#: bin/debpilot:4728 bin/debpilot:4733
 msgid "Install AppImage"
 msgstr "AppImage をインストール"
 
-#: bin/debpilot:4119
+#: bin/debpilot:4729
 msgid "Upgrade AppImage"
 msgstr "AppImage をアップグレード"
 
-#: bin/debpilot:4120
+#: bin/debpilot:4730
 msgid "Reinstall AppImage"
 msgstr "AppImage を再インストール"
 
-#: bin/debpilot:4121
+#: bin/debpilot:4731
 msgid "Downgrade AppImage"
 msgstr "AppImage をダウングレード"
 
-#: bin/debpilot:4139
+#: bin/debpilot:4749
 msgid "Local AppImage file (no root required)"
 msgstr "ローカル AppImage ファイル（root 不要）"
 
-#: bin/debpilot:4145
+#: bin/debpilot:4755
 msgid "Extracted from embedded .desktop"
 msgstr "内蔵 .desktop から抽出"
 
-#: bin/debpilot:4147
+#: bin/debpilot:4757
 msgid "Auto-generated fallback shortcut"
 msgstr "自動生成された代替ショートカット"
 
-#: bin/debpilot:4155
-msgid ""
-"libfuse2 is not installed; compatibility mode is enabled by default, or "
-"install libfuse2"
-msgstr ""
-"libfuse2 が未インストールのため互換モードを有効化しています（インストールも可"
-"能）"
+#: bin/debpilot:4765
+msgid "libfuse2 is not installed; compatibility mode is enabled by default, or install libfuse2"
+msgstr "libfuse2 が未インストールのため互換モードを有効化しています（インストールも可能）"
 
-#: bin/debpilot:4156
+#: bin/debpilot:4766
 msgid "Install libfuse2"
 msgstr "libfuse2 をインストール"
 
-#: bin/debpilot:4189
+#: bin/debpilot:4799
 msgid "Choose AppImage Install Folder"
 msgstr "AppImage のインストール先を選択"
 
-#: bin/debpilot:4238
+#: bin/debpilot:4848
 msgid "Flatpak application"
 msgstr "Flatpak アプリケーション"
 
-#: bin/debpilot:4247
+#: bin/debpilot:4857
 msgid "Install Flatpak Runtime & Flathub"
 msgstr "Flatpak ランタイムと Flathub をインストール"
 
-#: bin/debpilot:4251
+#: bin/debpilot:4861
 msgid "Flatpak runtime is not installed yet"
 msgstr "Flatpak ランタイムが未インストールです"
 
-#: bin/debpilot:4252 bin/debpilot:4257
+#: bin/debpilot:4862 bin/debpilot:4867
 msgid "Install Flatpak"
 msgstr "Flatpak をインストール"
 
-#: bin/debpilot:4257
+#: bin/debpilot:4867
 msgid "Reinstall Flatpak"
 msgstr "Flatpak を再インストール"
 
-#: bin/debpilot:4266
-msgid ""
-"Flatpak installed. Log out and back in once so your app menu picks up "
-"Flatpak shortcuts."
-msgstr ""
-"Flatpak をインストールしました。メニューに反映するには一度ログアウトして再ロ"
-"グインしてください。"
+#: bin/debpilot:4876
+msgid "Flatpak installed. Log out and back in once so your app menu picks up Flatpak shortcuts."
+msgstr "Flatpak をインストールしました。メニューに反映するには一度ログアウトして再ログインしてください。"
 
-#: bin/debpilot:4275
+#: bin/debpilot:4885
 #, python-brace-format
 msgid "{size} (metadata file)"
 msgstr "{size}（メタデータ）"
 
-#: bin/debpilot:4304
+#: bin/debpilot:4914
 msgid "Not run yet"
 msgstr "未実行"
 
-#: bin/debpilot:4321
-msgid ""
-"Cannot mix .deb packages with AppImage or Flatpak files. Please open them "
-"separately."
-msgstr ""
-".deb パッケージと AppImage / Flatpak は同時に開けません。別々に選択してくださ"
-"い。"
+#: bin/debpilot:4931
+msgid "Cannot mix .deb packages with AppImage or Flatpak files. Please open them separately."
+msgstr ".deb パッケージと AppImage / Flatpak は同時に開けません。別々に選択してください。"
 
-#: bin/debpilot:4358 bin/debpilot:4513
+#: bin/debpilot:4976
 msgid "Analyzing…"
 msgstr "解析中…"
 
-#: bin/debpilot:4411
+#: bin/debpilot:5033
 msgid "Batch package bundle"
 msgstr "一括インストールパッケージ"
 
-#: bin/debpilot:4422
+#: bin/debpilot:5044
 msgid "New Install"
 msgstr "新規インストール"
 
-#: bin/debpilot:4423
+#: bin/debpilot:5045
 msgid "Upgrade"
 msgstr "アップグレード"
 
-#: bin/debpilot:4424
+#: bin/debpilot:5046
 msgid "Same Version"
 msgstr "同バージョン"
 
-#: bin/debpilot:4425
+#: bin/debpilot:5047
 msgid "Downgrade"
 msgstr "ダウングレード"
 
-#: bin/debpilot:4426
+#: bin/debpilot:5048
 msgid "Needs Repair"
 msgstr "要修復"
 
-#: bin/debpilot:4427
+#: bin/debpilot:5049
 msgid "Residual Config"
 msgstr "設定残存"
 
-#: bin/debpilot:4504
-msgid "No packages selected"
-msgstr "パッケージが選択されていません"
-
-#: bin/debpilot:4505
-msgid "Select one or more packages above"
-msgstr "上から1つ以上のパッケージを選択してください"
-
-#: bin/debpilot:4529 bin/debpilot:4936
+#: bin/debpilot:5150 bin/debpilot:5581
 #, python-brace-format
 msgid "{count} packages selected"
 msgstr "{count} 個のパッケージを選択中"
 
-#: bin/debpilot:4541
+#: bin/debpilot:5162
 #, python-brace-format
 msgid "{count} Selected Packages"
 msgstr "{count} 個の選択済みパッケージ"
 
-#: bin/debpilot:4554
+#: bin/debpilot:5175
 #, python-brace-format
 msgid "No packages selected ({total} available)"
 msgstr "未選択（利用可能 {total} 個）"
 
-#: bin/debpilot:4557
+#: bin/debpilot:5178
 #, python-brace-format
 msgid "{total} packages"
 msgstr "合計 {total} 個"
 
-#: bin/debpilot:4559
+#: bin/debpilot:5180
 #, python-brace-format
 msgid "{selected} / {total} selected"
 msgstr "{selected} / {total} 個選択中"
 
-#: bin/debpilot:4567
+#: bin/debpilot:5188
 #, python-brace-format
 msgid "{count} new"
 msgstr "新規 {count}"
 
-#: bin/debpilot:4569
+#: bin/debpilot:5190
 #, python-brace-format
 msgid "{count} upgrade"
 msgstr "更新 {count}"
 
-#: bin/debpilot:4571
+#: bin/debpilot:5192
 #, python-brace-format
 msgid "{count} installed"
 msgstr "導入済 {count}"
 
-#: bin/debpilot:4573
+#: bin/debpilot:5194
 #, python-brace-format
 msgid "{count} downgrade"
 msgstr "ダウングレード {count}"
 
-#: bin/debpilot:4577
+#: bin/debpilot:5198
 #, python-brace-format
 msgid "{pkg_size} · Installed {inst_size}"
 msgstr "サイズ {pkg_size} · インストール後 {inst_size}"
 
-#: bin/debpilot:4583
+#: bin/debpilot:5204
 #, python-brace-format
 msgid "Packages ({selected}/{total})"
 msgstr "パッケージ ({selected}/{total})"
 
-#: bin/debpilot:4585
+#: bin/debpilot:5206
 msgid "Select All"
 msgstr "すべて選択"
 
-#: bin/debpilot:4589
+#: bin/debpilot:5210
 msgid "Install Packages"
 msgstr "選択パッケージをインストール"
 
-#: bin/debpilot:4596
+#: bin/debpilot:5217
 #, python-brace-format
 msgid "Reinstall ({count})"
 msgstr "再インストール ({count})"
 
-#: bin/debpilot:4598
+#: bin/debpilot:5219
 #, python-brace-format
 msgid "Install / Downgrade ({count})"
 msgstr "インストール / ダウングレード ({count})"
 
-#: bin/debpilot:4600
+#: bin/debpilot:5221
 #, python-brace-format
 msgid "Upgrade ({count})"
 msgstr "アップグレード ({count})"
 
-#: bin/debpilot:4602
+#: bin/debpilot:5223
 #, python-brace-format
 msgid "Install ({count})"
 msgstr "インストール ({count})"
 
-#: bin/debpilot:4609
+#: bin/debpilot:5230
 #, python-brace-format
 msgid "Purge ({count})"
 msgstr "完全削除 ({count})"
 
-#: bin/debpilot:4611
+#: bin/debpilot:5232
 #, python-brace-format
 msgid "Uninstall ({count})"
 msgstr "アンインストール ({count})"
 
-#: bin/debpilot:4620
+#: bin/debpilot:5241
 #, python-brace-format
 msgid "~{size}"
 msgstr "約 {size}"
 
-#: bin/debpilot:4628
+#: bin/debpilot:5249
 #, python-brace-format
 msgid "Package {file_size}  /  Installed {inst_size}"
 msgstr "パッケージ {file_size}  /  展開サイズ {inst_size}"
 
-#: bin/debpilot:4661 bin/debpilot:4666
+#: bin/debpilot:5297 bin/debpilot:5302
 msgid "Install Package"
 msgstr "パッケージをインストール"
 
-#: bin/debpilot:4662
+#: bin/debpilot:5298
 msgid "Upgrade Package"
 msgstr "パッケージをアップグレード"
 
-#: bin/debpilot:4663
+#: bin/debpilot:5299
 msgid "Reinstall Package"
 msgstr "パッケージを再インストール"
 
-#: bin/debpilot:4664
+#: bin/debpilot:5300
 msgid "Downgrade Package"
 msgstr "ダウングレードインストール"
 
-#: bin/debpilot:4665
+#: bin/debpilot:5301
 msgid "Repair & Install"
 msgstr "修復してインストール"
 
-#: bin/debpilot:4672 bin/debpilot:5239
+#: bin/debpilot:5308 bin/debpilot:5909
 msgid "Purge Config"
 msgstr "設定を完全削除"
 
-#: bin/debpilot:4678
+#: bin/debpilot:5314
 #, python-brace-format
 msgid "{version} (residual config from {installed})"
 msgstr "{version}（{installed} の設定ファイルが残存）"
 
-#: bin/debpilot:4682
+#: bin/debpilot:5318
 #, python-brace-format
 msgid "{version} (residual config files present)"
 msgstr "{version}（設定ファイルが残存しています）"
 
-#: bin/debpilot:4688
+#: bin/debpilot:5324
 #, python-brace-format
 msgid "{version} (installed: {installed})"
 msgstr "{version}（導入済み: {installed}）"
 
-#: bin/debpilot:4714
+#: bin/debpilot:5350
 #, python-brace-format
 msgid "Declared dependencies: {deps}"
 msgstr "宣言された依存関係: {deps}"
 
-#: bin/debpilot:4714
+#: bin/debpilot:5350
 msgid "None"
 msgstr "なし"
 
-#: bin/debpilot:4728
+#: bin/debpilot:5365
 msgid "Dependency simulation failed"
 msgstr "依存関係の事前確認に失敗しました"
 
-#: bin/debpilot:4729
+#: bin/debpilot:5366
 msgid "Expand for details, or try refreshing apt sources"
 msgstr "詳細を展開して確認するか、apt ソースを更新してから再試行してください"
 
-#: bin/debpilot:4730 bin/debpilot:5328
+#: bin/debpilot:5367 bin/debpilot:5998
 msgid "Unknown simulation error"
 msgstr "不明なシミュレーションエラー"
 
-#: bin/debpilot:4734
+#: bin/debpilot:5371
 msgid "Previous dpkg run was interrupted and must be repaired first"
 msgstr "前回の dpkg 実行が中断されています。先に修復する必要があります"
 
-#: bin/debpilot:4735 bin/debpilot:6113
+#: bin/debpilot:5372 bin/debpilot:6803
 msgid "Repair dpkg"
 msgstr "dpkg を修復"
 
-#: bin/debpilot:4740
+#: bin/debpilot:5377
 msgid "Dependency resolution failed; package index may be outdated"
 msgstr "依存関係の解決に失敗しました。パッケージ索引が古い可能性があります"
 
-#: bin/debpilot:4741
+#: bin/debpilot:5378
 msgid "Update & Install"
 msgstr "更新してインストール"
 
-#: bin/debpilot:4749
-#, python-brace-format
-msgid "{count} new dependencies"
-msgstr "{count} 件の新しい依存パッケージが必要"
-
-#: bin/debpilot:4750
-msgid ""
-"Packages to be installed:\n"
-"  "
-msgstr ""
-"インストールされるパッケージ:\n"
-"  "
-
-#: bin/debpilot:4752
-#, python-brace-format
-msgid "{count} packages to upgrade"
-msgstr "{count} 件をアップグレード"
-
-#: bin/debpilot:4753
-msgid ""
-"Packages to be upgraded:\n"
-"  "
-msgstr ""
-"アップグレードされるパッケージ:\n"
-"  "
-
-#: bin/debpilot:4755
+#: bin/debpilot:5386
 #, python-brace-format
 msgid "{count} conflicting packages to remove"
 msgstr "{count} 件の競合パッケージを削除"
 
-#: bin/debpilot:4756
+#: bin/debpilot:5388
+msgid "Click to expand dependency list"
+msgstr "クリックして依存パッケージ一覧を展開"
+
+#: bin/debpilot:5390
 msgid ""
 "⚠ Conflicting packages to be removed:\n"
 "  "
@@ -894,81 +898,60 @@ msgstr ""
 "⚠ 削除される競合パッケージ:\n"
 "  "
 
-#: bin/debpilot:4759
-msgid "All dependencies satisfied"
-msgstr "すべての依存関係が満たされています"
-
-#: bin/debpilot:4760
-msgid "No additional packages required"
-msgstr "追加のパッケージは不要です"
-
-#: bin/debpilot:4764
-msgid "Click to expand dependency list"
-msgstr "クリックして依存パッケージ一覧を展開"
-
-#: bin/debpilot:4968 bin/debpilot:6142
+#: bin/debpilot:5615 bin/debpilot:6832
 msgid "Finished (click to view log)"
 msgstr "完了（クリックしてログを表示）"
 
-#: bin/debpilot:4975 bin/debpilot:4978 bin/debpilot:5760 bin/debpilot:6141
+#: bin/debpilot:5622 bin/debpilot:5625 bin/debpilot:6436 bin/debpilot:6831
 #: lib/debpilot_formats.py:1081
 msgid "Completed"
 msgstr "完了しました"
 
-#: bin/debpilot:4980 bin/debpilot:6201
+#: bin/debpilot:5627 bin/debpilot:6891
 #, python-brace-format
 msgid "Failed (exit code: {code})"
 msgstr "失敗しました（終了コード: {code}）"
 
-#: bin/debpilot:5040
-msgid ""
-"Modern GTK4/Libadwaita GUI installer for local .deb, AppImage, and Flatpak "
-"packages."
-msgstr ""
-"ローカル .deb・AppImage・Flatpak 対応のモダンな GTK4/Libadwaita インストー"
-"ラー。"
+#: bin/debpilot:5710
+msgid "Modern GTK4/Libadwaita GUI installer for local .deb, AppImage, and Flatpak packages."
+msgstr "ローカル .deb・AppImage・Flatpak 対応のモダンな GTK4/Libadwaita インストーラー。"
 
-#: bin/debpilot:5050
+#: bin/debpilot:5720
 msgid "DebPilot opens .deb files"
 msgstr "現在 DebPilot が .deb を開きます"
 
-#: bin/debpilot:5055
+#: bin/debpilot:5725
 msgid "Not currently the default app"
 msgstr "現在、既定アプリに設定されていません"
 
-#: bin/debpilot:5060
+#: bin/debpilot:5730
 msgid "Desktop entry not installed"
 msgstr "デスクトップエントリが見つかりません"
 
-#: bin/debpilot:5070
+#: bin/debpilot:5740
 msgid "DebPilot set as default handler for .deb files"
 msgstr "DebPilot を .deb ファイルの既定アプリに設定しました"
 
-#: bin/debpilot:5072
+#: bin/debpilot:5742
 msgid "Failed to set default handler; please set it via file manager"
-msgstr ""
-"既定アプリに設定できませんでした。ファイルマネージャーから設定してください"
+msgstr "既定アプリに設定できませんでした。ファイルマネージャーから設定してください"
 
-#: bin/debpilot:5136 bin/debpilot:5334
+#: bin/debpilot:5806 bin/debpilot:6004
 #, python-brace-format
 msgid ", and {more} more"
 msgstr " 他 {more} 個"
 
-#: bin/debpilot:5137
+#: bin/debpilot:5807
 #, python-brace-format
 msgid "Continuing will downgrade: {pkgs}."
 msgstr "続行すると次のパッケージがダウングレードされます: {pkgs}。"
 
-#: bin/debpilot:5144
+#: bin/debpilot:5814
 #, python-brace-format
-msgid ""
-"{pkg} {installed} is currently installed. Continuing will downgrade it to "
-"{version}."
-msgstr ""
-"現在 {pkg} {installed} がインストールされています。続行すると {version} にダ"
-"ウングレードされます。"
+msgid "{pkg} {installed} is currently installed. Continuing will downgrade it to {version}."
+msgstr "現在 {pkg} {installed} がインストールされています。続行すると {version} にダウングレードされます。"
 
-#: bin/debpilot:5155
+#: bin/debpilot:5825
 msgid ""
 "Due to dependency conflicts, the following packages will be removed:\n"
 "• "
@@ -976,280 +959,264 @@ msgstr ""
 "依存関係の競合により、次のパッケージが削除されます:\n"
 "• "
 
-#: bin/debpilot:5164
+#: bin/debpilot:5834
 msgid "Continue Installation?"
 msgstr "インストールを続行しますか？"
 
-#: bin/debpilot:5168
+#: bin/debpilot:5838
 msgid "Continue"
 msgstr "続行"
 
-#: bin/debpilot:5230
+#: bin/debpilot:5900
 #, python-brace-format
 msgid "Purge residual config for {count} packages?"
 msgstr "{count} 個のパッケージの残留設定を完全に削除しますか？"
 
-#: bin/debpilot:5232
+#: bin/debpilot:5902
 #, python-brace-format
 msgid "Purge residual config for {pkg}?"
 msgstr "{pkg} の残存設定ファイルを完全削除しますか？"
 
-#: bin/debpilot:5236
-msgid ""
-"This package is removed, but configuration files remain. Purging will delete "
-"them completely."
-msgstr ""
-"パッケージは削除済みですが設定ファイルが残っています。完全削除するとこれらも"
-"消去されます。"
+#: bin/debpilot:5906
+msgid "This package is removed, but configuration files remain. Purging will delete them completely."
+msgstr "パッケージは削除済みですが設定ファイルが残っています。完全削除するとこれらも消去されます。"
 
-#: bin/debpilot:5248
+#: bin/debpilot:5918
 #, python-brace-format
 msgid "Uninstall {count} packages?"
 msgstr "{count} 個のパッケージをアンインストールしますか？"
 
-#: bin/debpilot:5263
+#: bin/debpilot:5933
 msgid "Purge configuration files"
 msgstr "設定ファイルを完全に削除"
 
-#: bin/debpilot:5264
+#: bin/debpilot:5934
 msgid "Also remove configuration and state data"
 msgstr "設定と状態データも削除"
 
-#: bin/debpilot:5274 bin/debpilot:5439
+#: bin/debpilot:5944 bin/debpilot:6109
 msgid "Checking dependent packages affected by removal…"
 msgstr "削除の影響を受ける依存パッケージを確認中…"
 
-#: bin/debpilot:5280
+#: bin/debpilot:5950
 msgid "View related packages"
 msgstr "関連パッケージを表示"
 
-#: bin/debpilot:5327
+#: bin/debpilot:5997
 msgid "Unable to simulate removal"
 msgstr "削除シミュレーションに失敗しました"
 
-#: bin/debpilot:5336
+#: bin/debpilot:6006
 #, python-brace-format
 msgid "⚠ Also removes {count} dependent packages"
 msgstr "⚠ {count} 個の依存パッケージも同時に削除されます"
 
-#: bin/debpilot:5402
+#: bin/debpilot:6072
 #, python-brace-format
 msgid "{count} packages · ~{size}"
 msgstr "{count} 個のパッケージ · 約 {size}"
 
-#: bin/debpilot:5407
+#: bin/debpilot:6077
 #, python-brace-format
 msgid "{count} packages"
 msgstr "{count} 個のパッケージ"
 
-#: bin/debpilot:5409
+#: bin/debpilot:6079
 msgid "Include related packages"
 msgstr "関連パッケージも含める"
 
-#: bin/debpilot:5413
+#: bin/debpilot:6083
 #, python-brace-format
 msgid "View related packages ({count})"
 msgstr "関連パッケージを表示 ({count})"
 
-#: bin/debpilot:5470
+#: bin/debpilot:6140
 msgid "Checking suite components & dependent packages…"
 msgstr "関連コンポーネントと依存パッケージを確認中…"
 
-#: bin/debpilot:5688
+#: bin/debpilot:6364
 msgid "Waiting for administrator authorization…"
 msgstr "管理者権限の認証を待機中…"
 
-#: bin/debpilot:5693
+#: bin/debpilot:6369
 msgid "Running…"
 msgstr "実行中…"
 
-#: bin/debpilot:5714
+#: bin/debpilot:6390
 #, python-brace-format
 msgid "Operation failed: {err}"
 msgstr "操作に失敗しました: {err}"
 
-#: bin/debpilot:5737
+#: bin/debpilot:6413
 msgid "Installing AppImage…"
 msgstr "AppImage をインストール中…"
 
-#: bin/debpilot:5749 bin/debpilot:5763
+#: bin/debpilot:6425 bin/debpilot:6439
 msgid "Removing AppImage…"
 msgstr "AppImage を削除中…"
 
-#: bin/debpilot:5759
+#: bin/debpilot:6435
 #, python-brace-format
 msgid "Error removing AppImage: {err}"
 msgstr "AppImage の削除に失敗: {err}"
 
-#: bin/debpilot:5760
+#: bin/debpilot:6436
 msgid "Failed"
 msgstr "失敗"
 
-#: bin/debpilot:5774
+#: bin/debpilot:6450
 msgid "Adding Flathub repository (user)…"
 msgstr "Flathub ユーザーリポジトリを追加中…"
 
-#: bin/debpilot:5797 bin/debpilot:5817
+#: bin/debpilot:6473 bin/debpilot:6493
 msgid "Installing Flatpak application…"
 msgstr "Flatpak アプリをインストール中…"
 
-#: bin/debpilot:5830 bin/debpilot:5850
+#: bin/debpilot:6506 bin/debpilot:6526
 msgid "Removing Flatpak application…"
 msgstr "Flatpak アプリを削除中…"
 
-#: bin/debpilot:5963
+#: bin/debpilot:6652
 #, python-brace-format
 msgid "Failed to start privileged helper: {err}"
 msgstr "特権ヘルパーを起動できません: {err}"
 
-#: bin/debpilot:5998
+#: bin/debpilot:6687
 msgid "(Configuration file conflict detected; inspect log or choose an action)"
-msgstr ""
-"（設定ファイルの競合を検出しました。ログを確認するか操作を選択してください）"
+msgstr "（設定ファイルの競合を検出しました。ログを確認するか操作を選択してください）"
 
-#: bin/debpilot:6004
+#: bin/debpilot:6694
 msgid "Terminal prompt waiting for input — enter response in the log bar below"
 msgstr "端末が入力を待っています。下のログ欄から入力してください"
 
-#: bin/debpilot:6021
+#: bin/debpilot:6711
 msgid "Waiting for package configuration…"
 msgstr "パッケージ設定の完了を待機中…"
 
-#: bin/debpilot:6025
+#: bin/debpilot:6715
 msgid "Continuing installation…"
 msgstr "インストールを続行中…"
 
-#: bin/debpilot:6036
+#: bin/debpilot:6726
 msgid "Configuration File Conflict"
 msgstr "設定ファイルの競合"
 
-#: bin/debpilot:6038
+#: bin/debpilot:6728
 #, python-brace-format
 msgid ""
-"The configuration file {path} has been modified locally and differs from the "
-"package version.\n"
+"The configuration file {path} has been modified locally and differs from the package version.\n"
 "\n"
-"Keeping your local file is recommended, or choose View Diff to inspect "
-"changes."
+"Keeping your local file is recommended, or choose View Diff to inspect changes."
 msgstr ""
 "設定ファイル {path} はローカルで変更されており、パッケージ版と異なります。\n"
 "\n"
 "ローカルファイルを維持するか、「差分を表示」で変更内容を確認してください。"
 
-#: bin/debpilot:6042
+#: bin/debpilot:6732
 msgid "Keep Local (N)"
 msgstr "ローカルを維持 (N)"
 
-#: bin/debpilot:6043
+#: bin/debpilot:6733
 msgid "View Diff (D)"
 msgstr "差分を表示 (D)"
 
-#: bin/debpilot:6044
+#: bin/debpilot:6734
 msgid "Use Package Version (Y)"
 msgstr "パッケージ版を使用 (Y)"
 
-#: bin/debpilot:6081
+#: bin/debpilot:6771
 #, python-brace-format
 msgid "Refreshing package sources: {msg}"
 msgstr "パッケージソースを更新中: {msg}"
 
-#: bin/debpilot:6083
+#: bin/debpilot:6773
 msgid "Refreshing package sources…"
 msgstr "パッケージソースを更新中…"
 
-#: bin/debpilot:6090
+#: bin/debpilot:6780
 #, python-brace-format
 msgid "Downloading dependencies: {msg}"
 msgstr "依存関係をダウンロード中: {msg}"
 
-#: bin/debpilot:6092
+#: bin/debpilot:6782
 msgid "Downloading dependencies…"
 msgstr "依存関係をダウンロード中…"
 
-#: bin/debpilot:6095
+#: bin/debpilot:6785
 #, python-brace-format
 msgid "Downloading: {msg}"
 msgstr "ダウンロード中: {msg}"
 
-#: bin/debpilot:6095
+#: bin/debpilot:6785
 msgid "Downloading…"
 msgstr "ダウンロード中…"
 
-#: bin/debpilot:6103 bin/debpilot:6149
+#: bin/debpilot:6793 bin/debpilot:6839
 msgid "Installing package…"
 msgstr "パッケージをインストール中…"
 
-#: bin/debpilot:6106
+#: bin/debpilot:6796
 #, python-brace-format
 msgid "[dpkg error] {msg}"
 msgstr "[dpkg エラー] {msg}"
 
-#: bin/debpilot:6112
-msgid ""
-"Previous dpkg installation was interrupted; repair is required before "
-"continuing"
+#: bin/debpilot:6802
+msgid "Previous dpkg installation was interrupted; repair is required before continuing"
 msgstr "前回の dpkg インストールが中断されたため、続行する前に修復が必要です"
 
-#: bin/debpilot:6121
+#: bin/debpilot:6811
 #, python-brace-format
 msgid "APT/dpkg lock is held by {holders}"
 msgstr "APT/dpkg ロックは {holders} に占有されています"
 
-#: bin/debpilot:6122 bin/debpilot:6128
+#: bin/debpilot:6812 bin/debpilot:6818
 msgid "Retry"
 msgstr "再試行"
 
-#: bin/debpilot:6127
+#: bin/debpilot:6817
 msgid "APT/dpkg lock is held by another process; please wait and retry"
-msgstr ""
-"APT/dpkg ロックが別のプロセスに使用されています。少し待ってから再試行してくだ"
-"さい"
+msgstr "APT/dpkg ロックが別のプロセスに使用されています。少し待ってから再試行してください"
 
-#: bin/debpilot:6134
+#: bin/debpilot:6824
 msgid "Package index may be outdated; refresh sources and retry"
-msgstr ""
-"パッケージ索引が古い可能性があります。ソースを更新して再試行してください"
+msgstr "パッケージ索引が古い可能性があります。ソースを更新して再試行してください"
 
-#: bin/debpilot:6135 bin/debpilot:6213
+#: bin/debpilot:6825 bin/debpilot:6903
 msgid "Update & Retry"
 msgstr "更新して再試行"
 
-#: bin/debpilot:6143
+#: bin/debpilot:6833
 msgid "Operation completed successfully"
 msgstr "操作が正常に完了しました"
 
-#: bin/debpilot:6198
+#: bin/debpilot:6888
 msgid "Authorization cancelled"
 msgstr "認証がキャンセルされました"
 
-#: bin/debpilot:6199
+#: bin/debpilot:6889
 msgid "Administrator authorization cancelled"
 msgstr "管理者権限の認証がキャンセルされました"
 
-#: bin/debpilot:6202
+#: bin/debpilot:6892
 msgid "Error occurred; click to view details"
 msgstr "エラーが発生しました。クリックして詳細を確認してください"
 
-#: bin/debpilot:6212
+#: bin/debpilot:6902
 msgid "Installation failed; try refreshing apt sources and retrying"
 msgstr "インストールに失敗しました。apt ソースを更新して再試行してください"
 
-#: bin/debpilot:6216
+#: bin/debpilot:6906
 #, python-brace-format
 msgid "Operation failed (exit code: {code})"
 msgstr "操作に失敗しました（終了コード: {code}）"
 
-#: bin/debpilot:6221
+#: bin/debpilot:6911
 msgid "Flatpak installed. Log out and back in once for menu shortcuts."
-msgstr ""
-"Flatpak をインストールしました。メニュー反映のため再ログインしてください。"
+msgstr "Flatpak をインストールしました。メニュー反映のため再ログインしてください。"
 
-#: bin/debpilot:6297
-msgid ""
-"An apt operation is still running; please wait so package state stays "
-"consistent"
-msgstr ""
-"apt 操作がまだ実行中です。パッケージ状態の整合性を保つためお待ちください"
+#: bin/debpilot:7000
+msgid "An apt operation is still running; please wait so package state stays consistent"
+msgstr "apt 操作がまだ実行中です。パッケージ状態の整合性を保つためお待ちください"
 
 #: lib/debpilot_formats.py:619
 #, python-brace-format
@@ -1381,138 +1348,177 @@ msgstr ".flatpakref 内の Flatpak ID が無効です: {app_id}"
 msgid "Offline bundle"
 msgstr "オフラインバンドル"
 
+#: lib/debpilot_updates.py:351
+msgid "Cache refresh timed out"
+msgstr "キャッシュの更新がタイムアウトしました"
+
 #: libexec/debpilot-root-helper:350
 msgid "Unknown process"
 msgstr "不明なプロセス"
 
-#: libexec/debpilot-root-helper:615
+#: libexec/debpilot-root-helper:644
 msgid "Usage error: <action> <target> required"
 msgstr "使用法エラー: <action> <target> が必要です"
 
-#: libexec/debpilot-root-helper:623
+#: libexec/debpilot-root-helper:652
 msgid "Repairing interrupted dpkg configuration (dpkg --configure -a)..."
 msgstr "中断された dpkg 設定を修復しています (dpkg --configure -a)..."
 
-#: libexec/debpilot-root-helper:626
+#: libexec/debpilot-root-helper:655
 msgid "Checking and repairing broken dependencies (apt-get install -f)..."
 msgstr "依存関係の確認と修復を行っています (apt-get install -f)..."
 
-#: libexec/debpilot-root-helper:643
+#: libexec/debpilot-root-helper:672
 #, python-brace-format
 msgid "Error: Invalid .deb file path: {path}"
 msgstr "エラー: 無効な .deb ファイルパスです: {path}"
 
-#: libexec/debpilot-root-helper:648 libexec/debpilot-root-helper:700
-#: libexec/debpilot-root-helper:721
+#: libexec/debpilot-root-helper:677 libexec/debpilot-root-helper:729
+#: libexec/debpilot-root-helper:750 libexec/debpilot-root-helper:833
+#: libexec/debpilot-root-helper:848
 msgid "Updating package index (apt-get update)..."
 msgstr "パッケージ索引を更新しています (apt-get update)..."
 
-#: libexec/debpilot-root-helper:656
+#: libexec/debpilot-root-helper:685
 #, python-brace-format
 msgid "Installing {count} packages..."
 msgstr "{count} 個のパッケージを一括インストールしています..."
 
-#: libexec/debpilot-root-helper:658
+#: libexec/debpilot-root-helper:687
 msgid "Installing package..."
 msgstr "パッケージをインストールしています..."
 
-#: libexec/debpilot-root-helper:676
+#: libexec/debpilot-root-helper:705 libexec/debpilot-root-helper:844
 #, python-brace-format
 msgid "Error: Invalid package name: {pkg}"
 msgstr "エラー: 無効なパッケージ名です: {pkg}"
 
-#: libexec/debpilot-root-helper:681
+#: libexec/debpilot-root-helper:710
 #, python-brace-format
 msgid "Purging {count} packages and configuration files..."
 msgstr "{count} 個のパッケージと設定ファイルを削除しています..."
 
-#: libexec/debpilot-root-helper:683
+#: libexec/debpilot-root-helper:712
 #, python-brace-format
 msgid "Removing {count} packages..."
 msgstr "{count} 個のパッケージを削除しています..."
 
-#: libexec/debpilot-root-helper:687
+#: libexec/debpilot-root-helper:716
 #, python-brace-format
 msgid "Purging package and configuration files ({pkg})..."
 msgstr "{pkg} と設定ファイルを完全削除しています..."
 
-#: libexec/debpilot-root-helper:689
+#: libexec/debpilot-root-helper:718
 #, python-brace-format
 msgid "Removing package {pkg}..."
 msgstr "{pkg} を削除しています..."
 
-#: libexec/debpilot-root-helper:713
+#: libexec/debpilot-root-helper:742
 #, python-brace-format
 msgid "Installing FUSE 2 runtime ({pkg})..."
 msgstr "FUSE 2 ランタイム ({pkg}) をインストール中..."
 
-#: libexec/debpilot-root-helper:727
+#: libexec/debpilot-root-helper:756
 msgid "Installing Flatpak runtime..."
 msgstr "Flatpak ランタイムをインストール中..."
 
-#: libexec/debpilot-root-helper:730
+#: libexec/debpilot-root-helper:759
 msgid "Adding Flathub repository..."
 msgstr "Flathub リポジトリを追加中..."
 
-#: libexec/debpilot-root-helper:744
+#: libexec/debpilot-root-helper:773 libexec/debpilot-root-helper:873
 #, python-brace-format
 msgid "Error: Invalid Flatpak application ID: {app_id}"
 msgstr "エラー: 無効な Flatpak アプリ ID: {app_id}"
 
-#: libexec/debpilot-root-helper:748
+#: libexec/debpilot-root-helper:777 libexec/debpilot-root-helper:877
 msgid "Error: Flatpak is not installed"
 msgstr "エラー: Flatpak がインストールされていません"
 
-#: libexec/debpilot-root-helper:753
+#: libexec/debpilot-root-helper:782
 #, python-brace-format
 msgid "Removing {count} Flatpak apps and data..."
 msgstr "{count} 個の Flatpak アプリとデータを削除中..."
 
-#: libexec/debpilot-root-helper:755
+#: libexec/debpilot-root-helper:784
 #, python-brace-format
 msgid "Removing {count} Flatpak apps..."
 msgstr "{count} 個の Flatpak アプリを削除中..."
 
-#: libexec/debpilot-root-helper:759
+#: libexec/debpilot-root-helper:788
 #, python-brace-format
 msgid "Removing Flatpak app and data ({app_id})..."
 msgstr "Flatpak アプリとデータを削除中 ({app_id})..."
 
-#: libexec/debpilot-root-helper:761
+#: libexec/debpilot-root-helper:790
 #, python-brace-format
 msgid "Removing Flatpak app {app_id}..."
 msgstr "Flatpak アプリ {app_id} を削除中..."
 
-#: libexec/debpilot-root-helper:775
+#: libexec/debpilot-root-helper:804 libexec/debpilot-root-helper:894
 #, python-brace-format
 msgid "Error: Invalid Snap name: {snap}"
 msgstr "エラー: 無効な Snap 名です: {snap}"
 
-#: libexec/debpilot-root-helper:779
+#: libexec/debpilot-root-helper:808 libexec/debpilot-root-helper:898
 msgid "Error: Snap is not installed"
 msgstr "エラー: Snap がインストールされていません"
 
-#: libexec/debpilot-root-helper:784
+#: libexec/debpilot-root-helper:813
 #, python-brace-format
 msgid "Removing {count} Snap apps and data..."
 msgstr "{count} 個の Snap アプリとデータを削除しています..."
 
-#: libexec/debpilot-root-helper:786
+#: libexec/debpilot-root-helper:815
 #, python-brace-format
 msgid "Removing {count} Snap apps..."
 msgstr "{count} 個の Snap アプリを削除しています..."
 
-#: libexec/debpilot-root-helper:790
+#: libexec/debpilot-root-helper:819
 #, python-brace-format
 msgid "Removing Snap app and data ({snap})..."
 msgstr "Snap アプリとデータを削除しています ({snap})..."
 
-#: libexec/debpilot-root-helper:792
+#: libexec/debpilot-root-helper:821
 #, python-brace-format
 msgid "Removing Snap app {snap}..."
 msgstr "Snap アプリ {snap} を削除しています..."
 
-#: libexec/debpilot-root-helper:803
+#: libexec/debpilot-root-helper:855
+msgid "Upgrading system packages..."
+msgstr "システムパッケージをアップグレードしています..."
+
+#: libexec/debpilot-root-helper:859
+#, python-brace-format
+msgid "Updating {count} packages..."
+msgstr "{count} 個のパッケージを更新しています..."
+
+#: libexec/debpilot-root-helper:861
+#, python-brace-format
+msgid "Updating package {pkg}..."
+msgstr "パッケージ {pkg} を更新しています..."
+
+#: libexec/debpilot-root-helper:881
+#, python-brace-format
+msgid "Updating {count} Flatpak packages..."
+msgstr "{count} 個の Flatpak パッケージを更新しています..."
+
+#: libexec/debpilot-root-helper:883
+#, python-brace-format
+msgid "Updating Flatpak package {app_id}..."
+msgstr "Flatpak パッケージ {app_id} を更新しています..."
+
+#: libexec/debpilot-root-helper:902
+#, python-brace-format
+msgid "Updating {count} Snap packages..."
+msgstr "{count} 個の Snap パッケージを更新しています..."
+
+#: libexec/debpilot-root-helper:904
+#, python-brace-format
+msgid "Updating Snap package {snap}..."
+msgstr "Snap パッケージ {snap} を更新しています..."
+
+#: libexec/debpilot-root-helper:912
 #, python-brace-format
 msgid "Error: Unknown action {action}"
 msgstr "エラー: 不明な操作 {action}"
@@ -1527,9 +1533,7 @@ msgstr "使い方: %s <package.deb|フォルダー> [package2.deb ...]"
 
 #: bin/debpilot-cli:51
 msgid "Hint: Double-click a .deb file or pass multiple .deb files / a folder."
-msgstr ""
-"ヒント: .deb ファイルをダブルクリックするか、複数のファイル・フォルダーを指定"
-"してください。"
+msgstr "ヒント: .deb ファイルをダブルクリックするか、複数のファイル・フォルダーを指定してください。"
 
 #: bin/debpilot-cli:74 bin/debpilot-cli:100
 msgid "File not found: %s"
@@ -1588,19 +1592,12 @@ msgid "If you entered n to cancel, press Enter to close;"
 msgstr "n を入力してキャンセルした場合は Enter で閉じます。"
 
 #: bin/debpilot-cli:172
-msgid ""
-"If dependencies were missing due to stale cache, enter r to update index and "
-"retry."
-msgstr ""
-"キャッシュが古く依存関係が見つからない場合は、r を入力して更新後に再試行でき"
-"ます。"
+msgid "If dependencies were missing due to stale cache, enter r to update index and retry."
+msgstr "キャッシュが古く依存関係が見つからない場合は、r を入力して更新後に再試行できます。"
 
 #: bin/debpilot-cli:173
-msgid ""
-"Enter r to run sudo apt update and retry, or press Enter to close [r/Enter]: "
-msgstr ""
-"sudo apt update を実行して再試行するには r、閉じるには Enter を押してくださ"
-"い [r/Enter]: "
+msgid "Enter r to run sudo apt update and retry, or press Enter to close [r/Enter]: "
+msgstr "sudo apt update を実行して再試行するには r、閉じるには Enter を押してください [r/Enter]: "
 
 #: bin/debpilot-cli:184
 msgid "Done!"
@@ -1609,6 +1606,52 @@ msgstr "完了！"
 #: bin/debpilot-cli:186
 msgid "Finished (exit code: %s)"
 msgstr "終了（終了コード: %s）"
+
+#~ msgid "Execution Log & Terminal Input"
+#~ msgstr "実行ログと端末入力"
+
+#~ msgid "APT Output Details"
+#~ msgstr "APT 出力の詳細"
+
+#~ msgid "Click to view log and terminal input"
+#~ msgstr "クリックしてログと端末入力を表示"
+
+#~ msgid "Send input to background terminal (e.g. y / n / option), press Enter…"
+#~ msgstr "バックグラウンド端末に入力を送信（例: y / n / 選択肢）、Enter で確定…"
+
+#~ msgid "No packages selected"
+#~ msgstr "パッケージが選択されていません"
+
+#~ msgid "Select one or more packages above"
+#~ msgstr "上から1つ以上のパッケージを選択してください"
+
+#, python-brace-format
+#~ msgid "{count} new dependencies"
+#~ msgstr "{count} 件の新しい依存パッケージが必要"
+
+#~ msgid ""
+#~ "Packages to be installed:\n"
+#~ "  "
+#~ msgstr ""
+#~ "インストールされるパッケージ:\n"
+#~ "  "
+
+#, python-brace-format
+#~ msgid "{count} packages to upgrade"
+#~ msgstr "{count} 件をアップグレード"
+
+#~ msgid ""
+#~ "Packages to be upgraded:\n"
+#~ "  "
+#~ msgstr ""
+#~ "アップグレードされるパッケージ:\n"
+#~ "  "
+
+#~ msgid "All dependencies satisfied"
+#~ msgstr "すべての依存関係が満たされています"
+
+#~ msgid "No additional packages required"
+#~ msgstr "追加のパッケージは不要です"
 
 #, python-brace-format
 #~ msgid "{count} folders detected (expand below to inspect)"
@@ -1624,9 +1667,7 @@ msgstr "終了（終了コード: %s）"
 #~ msgstr "Flatpak アプリを削除します（上を有効にしない限りデータは保持）"
 
 #~ msgid "Removes the Snap app; a snapshot is saved unless purged above"
-#~ msgstr ""
-#~ "Snap アプリを削除します（上記を有効にしない限りスナップショットは保持され"
-#~ "ます）"
+#~ msgstr "Snap アプリを削除します（上記を有効にしない限りスナップショットは保持されます）"
 
 #, python-brace-format
 #~ msgid "{count} AppImage"
@@ -1673,13 +1714,8 @@ msgstr "終了（終了コード: %s）"
 #~ msgid "Expand to view full output and interactive prompt bar"
 #~ msgstr "展開して完全な出力と対話入力バーを表示"
 
-#~ msgid ""
-#~ "By default, apt-get remove uninstalls the package while keeping "
-#~ "configuration files. Enable Purge below to delete configuration files as "
-#~ "well."
-#~ msgstr ""
-#~ "既定では設定ファイルを残してアンインストールします。設定も削除するには下の"
-#~ "完全削除を有効にしてください。"
+#~ msgid "By default, apt-get remove uninstalls the package while keeping configuration files. Enable Purge below to delete configuration files as well."
+#~ msgstr "既定では設定ファイルを残してアンインストールします。設定も削除するには下の完全削除を有効にしてください。"
 
 #, python-brace-format
 #~ msgid "Include {count} related suite packages ({size})"
@@ -1688,4 +1724,3 @@ msgstr "終了（終了コード: %s）"
 #, python-brace-format
 #~ msgid "Include {count} related suite packages"
 #~ msgstr "関連するスイートパッケージ {count} 個も削除"
-

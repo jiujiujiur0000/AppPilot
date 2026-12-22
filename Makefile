@@ -19,7 +19,7 @@ USER_ICONDIR ?= $(USER_ICON_THEME)/scalable/apps
 .PHONY: all clean install uninstall test deb appimage apt-repo dev-link dev-unlink locales
 
 all: locales
-	python3 -m py_compile bin/debpilot lib/debpilot_formats.py libexec/debpilot-root-helper
+	python3 -m py_compile bin/debpilot lib/debpilot_formats.py lib/debpilot_updates.py libexec/debpilot-root-helper
 	bash -n bin/debpilot-cli scripts/build-apt-repo.sh scripts/build-appimage.sh
 
 locales: $(MO_FILES)
@@ -42,6 +42,7 @@ install: all
 	install -m 0755 bin/debpilot-cli "$(DESTDIR)$(BINDIR)/debpilot-cli"
 	install -m 0755 libexec/debpilot-root-helper "$(DESTDIR)$(LIBEXECDIR)/debpilot-root-helper"
 	install -m 0644 lib/debpilot_formats.py "$(DESTDIR)$(PKGDATADIR)/debpilot_formats.py"
+	install -m 0644 lib/debpilot_updates.py "$(DESTDIR)$(PKGDATADIR)/debpilot_updates.py"
 	install -m 0644 data/dev.debpilot.DebPilot.desktop "$(DESTDIR)$(APPDIR)/dev.debpilot.DebPilot.desktop"
 	install -m 0644 data/dev.debpilot.DebPilot.policy "$(DESTDIR)$(POLKITDIR)/dev.debpilot.DebPilot.policy"
 	install -m 0644 data/debpilot.svg "$(DESTDIR)$(ICONDIR)/debpilot.svg"
@@ -56,6 +57,7 @@ uninstall:
 	rm -f "$(DESTDIR)$(LIBEXECDIR)/debpilot-root-helper"
 	rmdir --ignore-fail-on-non-empty "$(DESTDIR)$(LIBEXECDIR)" 2>/dev/null || true
 	rm -f "$(DESTDIR)$(PKGDATADIR)/debpilot_formats.py"
+	rm -f "$(DESTDIR)$(PKGDATADIR)/debpilot_updates.py"
 	rmdir --ignore-fail-on-non-empty "$(DESTDIR)$(PKGDATADIR)" 2>/dev/null || true
 	rm -f "$(DESTDIR)$(APPDIR)/dev.debpilot.DebPilot.desktop"
 	rm -f "$(DESTDIR)$(POLKITDIR)/dev.debpilot.DebPilot.policy"

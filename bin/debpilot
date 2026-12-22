@@ -92,6 +92,7 @@ if _LIB_DIR not in sys.path:
     sys.path.insert(0, _LIB_DIR)
 
 import debpilot_formats as fmt  # noqa: E402
+import debpilot_updates as upd  # noqa: E402
 
 
 def _resolve_locale_dir() -> str:
@@ -118,6 +119,7 @@ def set_language(lang: str | None = None) -> None:
     trans = gettext.translation("debpilot", localedir=LOCALE_DIR, languages=languages, fallback=True)
     _ = trans.gettext
     fmt.set_translator(_)
+    upd.set_translator(_)
 
 
 set_language()
@@ -372,6 +374,16 @@ button.menu-flat-item:active {
 }
 .installed-row-icon {
     border-radius: 6px;
+}
+.hero-icon-placeholder {
+    border-radius: 14px;
+    background: alpha(currentColor, 0.06);
+}
+.updates-nav-dot {
+    min-width: 8px;
+    min-height: 8px;
+    border-radius: 9999px;
+    background: @accent_bg_color;
 }
 .installed-empty-card {
     padding: 20px 16px;
@@ -1060,8 +1072,23 @@ def _match_icon_candidates(
     return matches
 
 
-def inspect_deb_payload(deb_path: str, package_name: str) -> tuple[ExtractedIcon | None, int | None]:
-    """Scan a .deb archive payload once to extract its icon and compute unpacked byte size."""
+def _desktop_icon_match_score(dpath: str, entry: dict[str, str], pkg_norm: str) -> tuple[int, int, int]:
+    is_app = 1 if entry.get("Type", "Application") == "Application" else 0
+    is_visible = 0 if (entry.get("NoDisplay", "").lower() == "true" or entry.get("Hidden", "").lower() == "true") else 1
+    dstem = _norm_icon_token(posixpath.splitext(posixpath.basename(dpath))[0])
+    dname = _norm_icon_token(entry.get("Name", ""))
+    dexec = _norm_icon_token(posixpath.basename((entry.get("Exec", "").split() or [""])[0]))
+    matches_pkg = 1 if (pkg_norm and (pkg_norm in dstem or dstem in pkg_norm or pkg_norm == dname or pkg_norm == dexec)) else 0
+    return (is_app, is_visible, matches_pkg)
+
+
+def inspect_deb_payload(
+    deb_path: str,
+    package_name: str,
+    *,
+    need_size: bool = True,
+) -> tuple[ExtractedIcon | None, int | None]:
+    """Scan a .deb archive payload to extract its icon and optionally compute unpacked byte size."""
     import tarfile
 
     proc = subprocess.Popen(
@@ -1076,9 +1103,42 @@ def inspect_deb_payload(deb_path: str, package_name: str) -> tuple[ExtractedIcon
     icons: dict[str, bytes] = {}
     all_icon_paths: list[str] = []
     wanted_abs_paths: set[str] = set()
-    wanted_tokens: set[str] = {_norm_icon_token(package_name)}
+    pkg_norm = _norm_icon_token(package_name)
+    wanted_tokens: set[str] = {pkg_norm}
     unpacked_bytes = 0
     saw_tar = False
+    stopped_early = False
+
+    def _find_early_icon() -> ExtractedIcon | None:
+        if not desktops or not icons:
+            return None
+        for dpath, entry in desktops.items():
+            icon_val = entry.get("Icon", "").strip()
+            if not icon_val:
+                continue
+            if _desktop_icon_match_score(dpath, entry, pkg_norm) != (1, 1, 1):
+                continue
+            if icon_val.startswith("/"):
+                resolved = _resolve_archive_link(_norm_archive_path(icon_val), links)
+                ext = posixpath.splitext(resolved)[1].lower()
+                data = icons.get(resolved)
+                if data and ext in SUPPORTED_ICON_EXTS:
+                    return ExtractedIcon(data=data, ext=ext, source_path=resolved)
+                continue
+            for mscore, cand_path in _match_icon_candidates(all_icon_paths, icon_val, fuzzy=False):
+                exact_case, non_symbolic, _theme_score, apps_score, size_score, _ext_q = mscore
+                if not (exact_case and non_symbolic and apps_score):
+                    continue
+                if size_score < 256:
+                    continue
+                resolved = _resolve_archive_link(cand_path, links)
+                ext = posixpath.splitext(resolved)[1].lower()
+                data = icons.get(resolved)
+                if data and ext in SUPPORTED_ICON_EXTS:
+                    return ExtractedIcon(data=data, ext=ext, source_path=resolved)
+        return None
+
+    early_icon: ExtractedIcon | None = None
 
     try:
         with tarfile.open(fileobj=proc.stdout, mode="r|") as tf:
@@ -1117,6 +1177,11 @@ def inspect_deb_payload(deb_path: str, package_name: str) -> tuple[ExtractedIcon
                         elif icon_val:
                             stem = posixpath.splitext(icon_val)[0]
                             wanted_tokens.add(_norm_icon_token(stem))
+                        if not need_size:
+                            early_icon = _find_early_icon()
+                            if early_icon is not None:
+                                stopped_early = True
+                                break
                     continue
 
                 if member.size > MAX_ICON_BYTES or not lower.endswith(SUPPORTED_ICON_EXTS):
@@ -1132,6 +1197,11 @@ def inspect_deb_payload(deb_path: str, package_name: str) -> tuple[ExtractedIcon
                     fh = tf.extractfile(member)
                     if fh is not None:
                         icons[norm] = fh.read()
+                        if not need_size:
+                            early_icon = _find_early_icon()
+                            if early_icon is not None:
+                                stopped_early = True
+                                break
     except (tarfile.TarError, OSError):
         return None, None
     finally:
@@ -1139,9 +1209,18 @@ def inspect_deb_payload(deb_path: str, package_name: str) -> tuple[ExtractedIcon
             proc.stdout.close()
         except OSError:
             pass
-        proc.wait()
+        if stopped_early and proc.poll() is None:
+            proc.terminate()
+        try:
+            proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
 
-    total_bytes: int | None = unpacked_bytes if (proc.returncode == 0 or saw_tar) else None
+    if stopped_early and early_icon is not None:
+        return early_icon, None
+
+    total_bytes: int | None = unpacked_bytes if (need_size and (proc.returncode == 0 or saw_tar)) else None
 
     valid_link_paths = [
         p
@@ -1164,18 +1243,11 @@ def inspect_deb_payload(deb_path: str, package_name: str) -> tuple[ExtractedIcon
         return None
 
     def _select_icon() -> ExtractedIcon | None:
-        pkg_norm = _norm_icon_token(package_name)
         scored_desktops: list[tuple[tuple[int, int, int], str, dict[str, str]]] = []
         for dpath, entry in desktops.items():
             if not entry.get("Icon"):
                 continue
-            is_app = 1 if entry.get("Type", "Application") == "Application" else 0
-            is_visible = 0 if (entry.get("NoDisplay", "").lower() == "true" or entry.get("Hidden", "").lower() == "true") else 1
-            dstem = _norm_icon_token(posixpath.splitext(posixpath.basename(dpath))[0])
-            dname = _norm_icon_token(entry.get("Name", ""))
-            dexec = _norm_icon_token(posixpath.basename((entry.get("Exec", "").split() or [""])[0]))
-            matches_pkg = 1 if (pkg_norm and (pkg_norm in dstem or dstem in pkg_norm or pkg_norm == dname or pkg_norm == dexec)) else 0
-            scored_desktops.append(((is_app, is_visible, matches_pkg), dpath, entry))
+            scored_desktops.append((_desktop_icon_match_score(dpath, entry, pkg_norm), dpath, entry))
         scored_desktops.sort(key=lambda item: item[0], reverse=True)
 
         fallback_theme_icon: ExtractedIcon | None = None
@@ -2413,8 +2485,19 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._installed_scan_delay_id = 0
         self._installed_defer_idle_id = 0
         self._deferred_installed_apps: list[tuple[int, InstalledDesktopApp]] = []
+        self.updates_items: list[upd.UpdateItem] = []
+        self.updates_selected: set[str] = set()
+        self.updates_loaded = False
+        self.updates_loading = False
+        self.updates_notes: dict[str, str] = {}
+        self._updates_return_page = ""
+        self._updates_load_seq = 0
+        self._updates_show_sync = False
+        self._updates_checks: dict[str, Gtk.CheckButton] = {}
         self._icon_theme_obj: Gtk.IconTheme | None = None
         self._icon_theme_has_cache: dict[str, bool] = {}
+        self._hero_icon_preview: ExtractedIcon | None = None
+        self._hero_icon_preview_authoritative = False
         self._initial_focus_cleared = False
         self._pending_remove_pkgs: list[str] = []
         self.appimage_install_dir = resolve_appimage_install_dir(settings)
@@ -2645,6 +2728,25 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.installed_nav_btn.connect("clicked", self._on_open_installed_clicked)
         header.pack_start(self.installed_nav_btn)
 
+        updates_icon = (
+            "software-update-available-symbolic"
+            if self._has_theme_icon("software-update-available-symbolic")
+            else "system-software-update-symbolic"
+        )
+        self.updates_nav_btn = Gtk.Button(
+            icon_name=updates_icon,
+            tooltip_text=_("Software Updates"),
+        )
+        self.updates_nav_btn.connect("clicked", self._on_open_updates_clicked)
+        self.updates_nav_dot = Gtk.Box(halign=Gtk.Align.END, valign=Gtk.Align.START, margin_top=5, margin_end=5)
+        self.updates_nav_dot.add_css_class("updates-nav-dot")
+        self.updates_nav_dot.set_can_target(False)
+        self.updates_nav_dot.set_visible(False)
+        self.updates_nav_overlay = Gtk.Overlay()
+        self.updates_nav_overlay.set_child(self.updates_nav_btn)
+        self.updates_nav_overlay.add_overlay(self.updates_nav_dot)
+        header.pack_start(self.updates_nav_overlay)
+
         open_icon = (
             "x-office-document-symbolic"
             if self._has_theme_icon("x-office-document-symbolic")
@@ -2744,6 +2846,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         hero_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
         self.hero_icon = Gtk.Image()
         self.hero_icon.set_pixel_size(56)
+        self.hero_icon.set_size_request(56, 56)
         self._set_hero_icon(None)
         hero_box.append(self.hero_icon)
 
@@ -2948,6 +3051,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.dep_list_label.add_css_class("caption")
         self.dep_expander.add_row(self.dep_list_label)
         self.dep_group.add(self.dep_expander)
+        self.dep_group.set_visible(False)
         content.append(self.dep_group)
 
         # Description group
@@ -2967,11 +3071,11 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.desc_group.add(desc_card)
         content.append(self.desc_group)
 
-        # Logs + Interactive PTY group
-        self.log_group = Adw.PreferencesGroup(title=esc(_("Execution Log & Terminal Input")))
+        # Logs (terminal input row appears only if a command actually prompts on stdin)
+        self.log_group = Adw.PreferencesGroup(title=esc(_("Operation Log")))
         self.log_expander = Adw.ExpanderRow(
-            title=esc(_("APT Output Details")),
-            subtitle=esc(_("Click to view log and terminal input")),
+            title=esc(_("Output Details")),
+            subtitle=esc(_("Click to view log")),
         )
 
         log_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_top=6, margin_bottom=10, margin_start=10, margin_end=10)
@@ -2991,23 +3095,27 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         log_scroll.set_child(self.log_view)
         log_box.append(log_scroll)
 
-        # Interactive PTY bar (active while process runs)
-        self.pty_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        # On-demand interactive prompt bar (shown only when a background command prompts for input)
+        self.pty_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.pty_bar.set_visible(False)
         self.pty_entry = Gtk.Entry(
-            placeholder_text=_("Send input to background terminal (e.g. y / n / option), press Enter…"),
+            placeholder_text=_("Enter response…"),
             hexpand=True,
         )
         self.pty_entry.connect("activate", self._on_pty_send_clicked)
         self.pty_bar.append(self.pty_entry)
 
+        quick_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        quick_box.add_css_class("linked")
         for label, payload in (("Y", "y\n"), ("N", "n\n"), (_("Enter"), "\n")):
             qbtn = Gtk.Button(label=label)
             qbtn.connect("clicked", lambda _b, p=payload: self._send_tty_input(p))
-            self.pty_bar.append(qbtn)
+            quick_box.append(qbtn)
+        self.pty_bar.append(quick_box)
 
         send_btn = Gtk.Button(label=_("Send"))
         send_btn.add_css_class("suggested-action")
+        send_btn.add_css_class("pill")
         send_btn.connect("clicked", self._on_pty_send_clicked)
         self.pty_bar.append(send_btn)
 
@@ -3160,6 +3268,129 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         inst_scroll.set_child(inst_clamp)
         self.stack.add_named(inst_scroll, "installed")
 
+        # 5. Software updates view
+        upd_scroll = Gtk.ScrolledWindow(vexpand=True)
+        upd_clamp = Adw.Clamp(
+            maximum_size=CONTENT_MAX_WIDTH,
+            margin_top=18,
+            margin_bottom=24,
+            margin_start=18,
+            margin_end=18,
+        )
+        upd_content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+
+        upd_hdr_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        upd_title = Gtk.Label(label=_("Software Updates"), xalign=0, hexpand=True)
+        upd_title.add_css_class("title-2")
+        upd_hdr_row.append(upd_title)
+
+        self.updates_sync_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, valign=Gtk.Align.CENTER)
+        self.updates_sync_spinner = Gtk.Spinner()
+        self.updates_sync_label = Gtk.Label(label=_("Checking…"))
+        self.updates_sync_label.add_css_class("dim-label")
+        self.updates_sync_label.add_css_class("caption")
+        self.updates_sync_box.append(self.updates_sync_spinner)
+        self.updates_sync_box.append(self.updates_sync_label)
+        self.updates_sync_box.set_visible(False)
+        upd_hdr_row.append(self.updates_sync_box)
+
+        self.updates_refresh_btn = Gtk.Button(
+            icon_name="view-refresh-symbolic",
+            tooltip_text=_("Check for updates"),
+            valign=Gtk.Align.CENTER,
+        )
+        self.updates_refresh_btn.add_css_class("flat")
+        self.updates_refresh_btn.add_css_class("circular")
+        self.updates_refresh_btn.connect("clicked", self._on_updates_refresh_clicked)
+        upd_hdr_row.append(self.updates_refresh_btn)
+        upd_content.append(upd_hdr_row)
+
+        self.updates_notice_card = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL,
+            spacing=10,
+            margin_top=2,
+            margin_bottom=2,
+        )
+        self.updates_notice_card.add_css_class("card")
+        self.updates_notice_card.add_css_class("installed-empty-card")
+        self.updates_notice_label = Gtk.Label(label="", xalign=0, hexpand=True, wrap=True)
+        self.updates_notice_label.add_css_class("caption")
+        self.updates_notice_label.add_css_class("dim-label")
+        self.updates_notice_card.append(self.updates_notice_label)
+        self.updates_auth_refresh_btn = Gtk.Button(
+            label=_("Refresh with Authorization"),
+            valign=Gtk.Align.CENTER,
+        )
+        self.updates_auth_refresh_btn.add_css_class("pill")
+        self.updates_auth_refresh_btn.connect("clicked", self._on_updates_auth_refresh_clicked)
+        self.updates_auth_refresh_btn.set_visible(False)
+        self.updates_notice_card.append(self.updates_auth_refresh_btn)
+        self.updates_notice_card.set_visible(False)
+        upd_content.append(self.updates_notice_card)
+
+        self.updates_actions_revealer = Gtk.Revealer(
+            transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN,
+            reveal_child=False,
+        )
+        upd_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        self.updates_apply_btn = Gtk.Button(label=_("Update All"), hexpand=True)
+        self.updates_apply_btn.add_css_class("pill")
+        self.updates_apply_btn.add_css_class("suggested-action")
+        self.updates_apply_btn.set_sensitive(False)
+        self.updates_apply_btn.connect("clicked", self._on_updates_apply_clicked)
+        upd_actions.append(self.updates_apply_btn)
+        self.updates_actions_revealer.set_child(upd_actions)
+        upd_content.append(self.updates_actions_revealer)
+
+        self.updates_progress_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        upd_content.append(self.updates_progress_slot)
+
+        self.updates_loading_box = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL,
+            spacing=10,
+            halign=Gtk.Align.CENTER,
+        )
+        self.updates_loading_box.add_css_class("card")
+        self.updates_loading_box.add_css_class("installed-empty-card")
+        self.updates_spinner = Gtk.Spinner()
+        self.updates_loading_box.append(self.updates_spinner)
+        self.updates_loading_box.append(Gtk.Label(label=_("Checking for available updates…")))
+        self.updates_loading_box.set_visible(False)
+        upd_content.append(self.updates_loading_box)
+
+        self.updates_empty_card = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            spacing=8,
+            halign=Gtk.Align.FILL,
+        )
+        self.updates_empty_card.add_css_class("card")
+        self.updates_empty_card.add_css_class("installed-empty-card")
+        upd_ok_icon = Gtk.Image.new_from_icon_name("emblem-ok-symbolic")
+        upd_ok_icon.set_pixel_size(32)
+        upd_ok_icon.add_css_class("dim-label")
+        self.updates_empty_card.append(upd_ok_icon)
+        self.updates_empty_label = Gtk.Label(
+            label=_("Everything is up to date"),
+            wrap=True,
+            justify=Gtk.Justification.CENTER,
+        )
+        self.updates_empty_label.add_css_class("heading")
+        self.updates_empty_card.append(self.updates_empty_label)
+        self.updates_empty_card.set_visible(False)
+        upd_content.append(self.updates_empty_card)
+
+        self.updates_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        self.updates_list.add_css_class("boxed-list")
+        self._updates_checks = {}
+        upd_content.append(self.updates_list)
+
+        self.updates_log_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        upd_content.append(self.updates_log_slot)
+
+        upd_clamp.set_child(upd_content)
+        upd_scroll.set_child(upd_clamp)
+        self.stack.add_named(upd_scroll, "updates")
+
         toolbar_view.set_content(self.stack)
         self.toast_overlay.set_child(toolbar_view)
         self.set_content(self.toast_overlay)
@@ -3214,8 +3445,12 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.log_group.set_visible(is_owner and (self.busy or self.log_buffer.get_char_count() > 0))
 
     def _attach_shared_exec_widgets(self, target_page: str) -> None:
-        p_slot = self.installed_progress_slot if target_page == "installed" else self.main_progress_slot
-        l_slot = self.installed_log_slot if target_page == "installed" else self.main_log_slot
+        if target_page == "installed":
+            p_slot, l_slot = self.installed_progress_slot, self.installed_log_slot
+        elif target_page == "updates":
+            p_slot, l_slot = self.updates_progress_slot, self.updates_log_slot
+        else:
+            p_slot, l_slot = self.main_progress_slot, self.main_log_slot
         for widget, dst in ((self.progress_box, p_slot), (self.log_group, l_slot)):
             parent = widget.get_parent()
             if parent is not dst:
@@ -3226,21 +3461,25 @@ class DebInstallerWindow(Adw.ApplicationWindow):
 
     def _switch_to_page(self, page_name: str) -> None:
         in_installed = page_name == "installed"
+        in_updates = page_name == "updates"
+        return_page = self._updates_return_page if in_updates else self._installed_return_page
         has_return = (
-            self._installed_return_page in ("main", "error")
+            return_page in ("main", "error")
             and (
                 self.deb_info is not None
                 or self.appimage_info is not None
                 or self.flatpak_info is not None
                 or self._is_batch()
-                or self._installed_return_page == "error"
+                or return_page == "error"
             )
         )
         self.open_btn.set_visible(True)
         self.open_dir_btn.set_visible(True)
         self.installed_nav_btn.set_visible(not in_installed)
-        self.back_btn.set_visible(in_installed and has_return)
-        self._attach_shared_exec_widgets("installed" if in_installed else "main")
+        self.updates_nav_overlay.set_visible(not in_updates)
+        self.back_btn.set_visible((in_installed or in_updates) and has_return)
+        slot_page = "installed" if in_installed else ("updates" if in_updates else "main")
+        self._attach_shared_exec_widgets(slot_page)
         self.stack.set_visible_child_name(page_name)
 
     def _on_window_mapped(self, _win: Adw.ApplicationWindow) -> None:
@@ -3380,7 +3619,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
     def _on_installed_back_clicked(self, _btn: Gtk.Button | None) -> None:
         if self.busy:
             return
-        target = self._installed_return_page
+        cur = self.stack.get_visible_child_name() or ""
+        target = self._updates_return_page if cur == "updates" else self._installed_return_page
         if (
             target == "main"
             and self.deb_info is None
@@ -3392,6 +3632,327 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         if target not in ("main", "error"):
             target = "installed"
         self._switch_to_page(target)
+
+    def _sync_updates_nav_badge(self) -> None:
+        count = len(self.updates_items)
+        self.updates_nav_dot.set_visible(count > 0)
+        if count > 0:
+            self.updates_nav_btn.set_tooltip_text(_("Software Updates ({count})").format(count=count))
+        else:
+            self.updates_nav_btn.set_tooltip_text(_("Software Updates"))
+
+    def _sync_updates_loading_ui(self) -> None:
+        first_loading = self.updates_loading and not self.updates_loaded
+        bg_sync = self.updates_loading and self.updates_loaded and self._updates_show_sync
+        self.updates_loading_box.set_visible(first_loading)
+        if first_loading:
+            self.updates_spinner.start()
+            self.updates_empty_card.set_visible(False)
+            self.updates_list.set_visible(False)
+            self.updates_actions_revealer.set_reveal_child(False)
+        else:
+            self.updates_spinner.stop()
+        self.updates_sync_box.set_visible(bg_sync)
+        if bg_sync:
+            self.updates_sync_spinner.start()
+        else:
+            self.updates_sync_spinner.stop()
+        self.updates_refresh_btn.set_sensitive((not self.busy) and (not self.updates_loading))
+        self.updates_auth_refresh_btn.set_sensitive((not self.busy) and (not self.updates_loading))
+
+    def _enrich_update_items(self, items: list[upd.UpdateItem]) -> list[upd.UpdateItem]:
+        apps = self.installed_apps
+        if not apps:
+            apps = load_installed_apps_cache(lang=self._installed_scan_lang()) or []
+        by_key: dict[tuple[str, str], InstalledDesktopApp] = {}
+        for app in apps:
+            by_key[(app.pkg_kind, app.package)] = app
+        for item in items:
+            matched = by_key.get((item.pkg_kind, item.package))
+            if matched is None and item.pkg_kind == "deb" and ":" in item.package:
+                matched = by_key.get(("deb", item.package.split(":", 1)[0]))
+            if matched is not None:
+                if matched.app_name:
+                    item.name = matched.app_name
+                if matched.icon_value:
+                    item.icon_value = matched.icon_value
+                if matched.summary:
+                    item.summary = matched.summary
+        return items
+
+    def _on_open_updates_clicked(self, _btn: Gtk.Button | None) -> None:
+        if self.busy:
+            return
+        cur = self.stack.get_visible_child_name() or ""
+        if cur in ("main", "error"):
+            self._updates_return_page = cur
+        self._switch_to_page("updates")
+        if not self.updates_loaded and not self.updates_loading:
+            self._reload_updates(refresh_apt=True, force_refresh=False)
+        else:
+            self._render_updates_list()
+
+    def _on_updates_refresh_clicked(self, _btn: Gtk.Button) -> None:
+        if self.busy or self.updates_loading:
+            return
+        self._reload_updates(refresh_apt=True, force_refresh=True, show_sync_indicator=True)
+
+    def _on_updates_auth_refresh_clicked(self, _btn: Gtk.Button) -> None:
+        if self.busy or self.updates_loading:
+            return
+        self._start_privileged_action("apt-refresh", ["cache"])
+
+    def _reload_updates(
+        self,
+        *,
+        refresh_apt: bool = False,
+        force_refresh: bool = False,
+        show_sync_indicator: bool = False,
+    ) -> None:
+        self._updates_load_seq += 1
+        seq = self._updates_load_seq
+        self.updates_loading = True
+        self._updates_show_sync = show_sync_indicator or self.updates_loaded
+        self._sync_updates_loading_ui()
+
+        def worker() -> None:
+            items, notes = upd.discover_available_updates(
+                refresh_apt=refresh_apt,
+                force_refresh=force_refresh,
+            )
+            GLib.idle_add(self._on_updates_loaded, seq, items, notes)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_updates_loaded(self, seq: int, items: list[upd.UpdateItem], notes: dict[str, str]) -> bool:
+        if seq != self._updates_load_seq:
+            return False
+        prev_uids = {upd.update_item_uid(it) for it in self.updates_items}
+        enriched = self._enrich_update_items(items)
+        new_uids = {upd.update_item_uid(it) for it in enriched}
+        if not self.updates_loaded:
+            self.updates_selected = set(new_uids)
+        else:
+            # Keep user deselections for existing items; auto-select newly discovered items
+            kept = self.updates_selected.intersection(new_uids)
+            added = new_uids - prev_uids
+            self.updates_selected = kept | added
+        self.updates_items = enriched
+        self.updates_notes = dict(notes or {})
+        self.updates_loaded = True
+        self.updates_loading = False
+        self._updates_show_sync = False
+        self._sync_updates_nav_badge()
+        self._sync_updates_loading_ui()
+        self._render_updates_list()
+        return False
+
+    def _update_updates_action_bar(self) -> None:
+        total = len(self.updates_items)
+        sel_count = sum(1 for it in self.updates_items if upd.update_item_uid(it) in self.updates_selected)
+        self.updates_actions_revealer.set_reveal_child(self.updates_loaded and total > 0)
+        if sel_count == total and total > 0:
+            self.updates_apply_btn.set_label(_("Update All ({count})").format(count=total))
+        elif sel_count > 0:
+            self.updates_apply_btn.set_label(_("Update Selected ({count})").format(count=sel_count))
+        else:
+            self.updates_apply_btn.set_label(_("Update All"))
+        self.updates_apply_btn.set_sensitive((not self.busy) and sel_count > 0)
+
+    def _on_update_check_toggled(self, chk: Gtk.CheckButton, uid: str) -> None:
+        if chk.get_active():
+            self.updates_selected.add(uid)
+        else:
+            self.updates_selected.discard(uid)
+        self._update_updates_action_bar()
+
+    def _render_updates_list(self) -> None:
+        self._sync_updates_nav_badge()
+        self._sync_updates_loading_ui()
+
+        refresh_err = self.updates_notes.get("apt_refresh", "")
+        other_errs: list[str] = []
+        if refresh_err in ("unavailable", "auth_required"):
+            self.updates_notice_label.set_text(
+                _("Automatic APT refresh requires authorization; showing cached updates")
+            )
+            self.updates_auth_refresh_btn.set_visible(True)
+            self.updates_notice_card.set_visible(True)
+        else:
+            if refresh_err:
+                other_errs.append(_("APT refresh: {err}").format(err=refresh_err))
+            for key, label in (("apt", "APT"), ("flatpak", "Flatpak"), ("snap", "Snap")):
+                err = self.updates_notes.get(key, "")
+                if err:
+                    other_errs.append(f"{label}: {err}")
+            self.updates_auth_refresh_btn.set_visible(False)
+            if other_errs:
+                self.updates_notice_label.set_text("\n".join(other_errs))
+                self.updates_notice_card.set_visible(True)
+            else:
+                self.updates_notice_card.set_visible(False)
+
+        while (child := self.updates_list.get_first_child()) is not None:
+            self.updates_list.remove(child)
+        self._updates_checks = {}
+
+        if not self.updates_loaded:
+            return
+
+        if not self.updates_items:
+            self.updates_empty_card.set_visible(True)
+            self.updates_list.set_visible(False)
+            self._update_updates_action_bar()
+            return
+
+        self.updates_empty_card.set_visible(False)
+        self.updates_list.set_visible(True)
+
+        kind_badges = {
+            "deb": ("deb", "tag-neutral"),
+            "flatpak": (_("Flatpak"), "tag-flatpak"),
+            "snap": (_("Snap"), "tag-snap"),
+        }
+
+        for item in self.updates_items:
+            uid = upd.update_item_uid(item)
+            row = Gtk.ListBoxRow()
+            row.set_activatable(False)
+            hbox = Gtk.Box(
+                orientation=Gtk.Orientation.HORIZONTAL,
+                spacing=12,
+                margin_top=10,
+                margin_bottom=10,
+                margin_start=12,
+                margin_end=12,
+            )
+
+            chk = Gtk.CheckButton(valign=Gtk.Align.CENTER)
+            chk.set_active(uid in self.updates_selected)
+            chk.connect("toggled", self._on_update_check_toggled, uid)
+            self._updates_checks[uid] = chk
+            hbox.append(chk)
+
+            if item.icon_value:
+                icon_w = self._resolve_app_icon_widget(item.icon_value)
+            else:
+                fallback = "package-x-generic" if item.pkg_kind == "deb" else "application-x-executable"
+                icon_w = Gtk.Image(pixel_size=36, valign=Gtk.Align.CENTER)
+                icon_w.set_from_icon_name(fallback if self._has_theme_icon(fallback) else "package-x-generic")
+                icon_w.add_css_class("installed-row-icon")
+            hbox.append(icon_w)
+
+            text_col = Gtk.Box(
+                orientation=Gtk.Orientation.VERTICAL,
+                spacing=2,
+                hexpand=True,
+                valign=Gtk.Align.CENTER,
+            )
+            title_lbl = Gtk.Label(
+                label=item.name,
+                xalign=0,
+                ellipsize=Pango.EllipsizeMode.END,
+            )
+            title_lbl.add_css_class("heading")
+            text_col.append(title_lbl)
+
+            sub_parts: list[str] = []
+            if item.size_text:
+                sub_parts.append(item.size_text)
+            if item.current_version and item.new_version:
+                sub_parts.append(
+                    f"{_format_display_version(item.current_version)} → {_format_display_version(item.new_version)}"
+                )
+            elif item.new_version:
+                sub_parts.append(_format_display_version(item.new_version))
+            if item.origin:
+                sub_parts.append(item.origin)
+            sub_lbl = Gtk.Label(
+                label="  ·  ".join(sub_parts),
+                xalign=0,
+                ellipsize=Pango.EllipsizeMode.END,
+            )
+            sub_lbl.add_css_class("caption")
+            sub_lbl.add_css_class("dim-label")
+            raw_tip = (
+                f"{item.package}: {item.current_version} → {item.new_version}"
+                if item.current_version
+                else f"{item.package}: {item.new_version}"
+            )
+            sub_lbl.set_tooltip_text(raw_tip)
+            text_col.append(sub_lbl)
+            hbox.append(text_col)
+
+            badges_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, valign=Gtk.Align.CENTER)
+            if item.is_security:
+                sec_lbl = Gtk.Label(label=_("Security"), valign=Gtk.Align.CENTER)
+                sec_lbl.add_css_class("status-tag")
+                sec_lbl.add_css_class("tag-warning")
+                badges_box.append(sec_lbl)
+            b_text, b_cls = kind_badges.get(item.pkg_kind, (item.pkg_kind, "tag-neutral"))
+            tag_lbl = Gtk.Label(label=b_text, valign=Gtk.Align.CENTER)
+            tag_lbl.add_css_class("status-tag")
+            tag_lbl.add_css_class(b_cls)
+            badges_box.append(tag_lbl)
+            hbox.append(badges_box)
+
+            row.set_child(hbox)
+            self.updates_list.append(row)
+
+        self._update_updates_action_bar()
+
+    def _on_updates_apply_clicked(self, _btn: Gtk.Button) -> None:
+        if self.busy:
+            return
+        selected = [it for it in self.updates_items if upd.update_item_uid(it) in self.updates_selected]
+        if not selected:
+            return
+        fp_user = list(dict.fromkeys(it.package for it in selected if it.pkg_kind == "flatpak" and it.install_scope == "user"))
+        fp_sys = list(dict.fromkeys(it.package for it in selected if it.pkg_kind == "flatpak" and it.install_scope != "user"))
+        snap_names = list(dict.fromkeys(it.package for it in selected if it.pkg_kind == "snap"))
+        deb_pkgs = list(dict.fromkeys(it.package for it in selected if it.pkg_kind == "deb"))
+
+        queue: list[tuple[str, object]] = []
+        if fp_user:
+            queue.append(("flatpak-user-update", fp_user))
+        if fp_sys:
+            queue.append(("flatpak-update", fp_sys))
+        if snap_names:
+            queue.append(("snap-update", snap_names))
+        if deb_pkgs:
+            queue.append(("apt-upgrade", deb_pkgs))
+        if not queue:
+            return
+        self._action_queue = queue
+        self._dispatch_next_queued_action()
+
+    def _run_flatpak_user_update(self, app_ids: list[str]) -> None:
+        def worker(emit_log, emit_progress) -> int:
+            env = os.environ.copy()
+            env["LC_ALL"] = "C.UTF-8"
+            cmd = ["flatpak", "update", "--user", "-y", "--noninteractive", *app_ids]
+            emit_log("$ " + " ".join(cmd), True)
+            emit_progress(0.15, _("Updating Flatpak packages…"))
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+                env=env,
+            )
+            assert proc.stdout is not None
+            for raw in proc.stdout:
+                line = raw.rstrip("\r\n")
+                if not line:
+                    continue
+                emit_log(line, True)
+                frac, clean = fmt.parse_flatpak_progress(line)
+                if frac is not None:
+                    emit_progress(frac, clean)
+            return proc.wait()
+
+        self._start_unprivileged_task("flatpak-user-update", _("Updating Flatpak packages…"), worker)
 
     def _reload_installed_apps(
         self,
@@ -4041,9 +4602,35 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         if path:
             self.load_targets([path])
 
+    def _set_hero_icon_loading(self) -> None:
+        self.hero_icon.clear()
+        self.hero_icon.set_pixel_size(56)
+        self.hero_icon.set_size_request(56, 56)
+        self.hero_icon.remove_css_class("icon-dropshadow")
+        self.hero_icon.add_css_class("hero-icon-placeholder")
+        self.hero_icon.set_tooltip_text(None)
+
+    def _lookup_instant_deb_icon(self, info: DebInfo) -> tuple[ExtractedIcon | None, bool]:
+        if info.relation in ("upgrade", "same", "downgrade", "partial"):
+            apps = self.installed_apps
+            if not apps:
+                apps = load_installed_apps_cache(lang=self._installed_scan_lang()) or []
+            for app in apps:
+                if app.pkg_kind != "deb" or app.package != info.package:
+                    continue
+                icon_val = (app.icon_value or "").strip()
+                if not icon_val:
+                    continue
+                if os.path.isfile(icon_val) or self._has_theme_icon(icon_val):
+                    return ExtractedIcon(theme_name=icon_val, source_path=app.desktop_path), True
+        if self._has_theme_icon(info.package):
+            return ExtractedIcon(theme_name=info.package), False
+        return None, False
+
     def _set_hero_icon(
         self, icon: ExtractedIcon | None, fallback_icon: str = "application-vnd.debian.binary-package"
     ) -> None:
+        self.hero_icon.remove_css_class("hero-icon-placeholder")
         if icon and icon.data:
             texture = _bytes_to_texture(icon.data, icon.ext)
             if texture is not None:
@@ -4096,6 +4683,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.batch_selected = set()
         self.batch_dir = None
         self.batch_sim_result = None
+        self._hero_icon_preview = None
+        self._hero_icon_preview_authoritative = False
         self.appimage_opts_group.set_visible(False)
 
     def _load_appimage(self, path: str) -> None:
@@ -4367,9 +4956,17 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self.deb_info = info
             self.info_group.set_visible(True)
             self.batch_group.set_visible(False)
-            self.dep_group.set_visible(True)
+            self.dep_group.set_visible(False)
+            self.dep_expander.set_expanded(False)
             self.row_maintainer.set_title(esc(_("Maintainer")))
-            self._set_hero_icon(None)
+            preview_icon, preview_auth = self._lookup_instant_deb_icon(info)
+            self._hero_icon_preview = preview_icon
+            self._hero_icon_preview_authoritative = preview_auth
+            if preview_icon is not None:
+                self.deb_info.extracted_icon = preview_icon
+                self._set_hero_icon(preview_icon)
+            else:
+                self._set_hero_icon_loading()
             self._render_info(info)
             self._switch_to_page("main")
 
@@ -4378,12 +4975,14 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self.dep_expander.set_expanded(False)
             self.dep_list_label.set_text(_("Analyzing…"))
 
+            need_size = info.installed_size_bytes is None
+
             def sim_worker() -> None:
                 updated = simulate_apt(info)
                 GLib.idle_add(self._on_simulate_done, seq, updated)
 
             def icon_worker() -> None:
-                icon, unpacked_bytes = inspect_deb_payload(info.path, info.package)
+                icon, unpacked_bytes = inspect_deb_payload(info.path, info.package, need_size=need_size)
                 GLib.idle_add(self._on_payload_scanned, seq, info.path, icon, unpacked_bytes)
 
             threading.Thread(target=sim_worker, daemon=True).start()
@@ -4406,7 +5005,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.info_group.set_visible(False)
         self.desc_group.set_visible(False)
         self.batch_group.set_visible(True)
-        self.dep_group.set_visible(True)
+        self.dep_group.set_visible(False)
+        self.dep_expander.set_expanded(False)
         self._set_batch_hero_icon()
         self._populate_batch_list()
         self._render_batch_summary()
@@ -4414,6 +5014,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._run_batch_simulate()
 
     def _set_batch_hero_icon(self) -> None:
+        self.hero_icon.remove_css_class("hero-icon-placeholder")
         if self._has_theme_icon("application-vnd.debian.binary-package"):
             self.hero_icon.set_from_icon_name("application-vnd.debian.binary-package")
         elif self._has_theme_icon("package-x-generic"):
@@ -4522,16 +5123,15 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         sim_seq = self._batch_sim_seq
         if not selected:
             self.batch_sim_result = (True, [], [], [], "")
-            self.dep_expander.set_title(esc(_("No packages selected")))
-            self.dep_expander.set_subtitle(esc(_("Select one or more packages above")))
+            self.dep_group.set_visible(False)
+            self.dep_expander.set_expanded(False)
             self.dep_list_label.set_text("")
             return
 
         mode_flag = self._desired_install_action()
-        self.dep_expander.set_title(esc(_("Analyzing dependencies…")))
-        self.dep_expander.set_subtitle(esc(_("Checking required packages…")))
+        self.dep_group.set_visible(False)
         self.dep_expander.set_expanded(False)
-        self.dep_list_label.set_text(_("Analyzing…"))
+        self.dep_list_label.set_text("")
 
         def worker() -> None:
             res = simulate_apt_batch(selected, mode_flag)
@@ -4658,8 +5258,23 @@ class DebInstallerWindow(Adw.ApplicationWindow):
     ) -> bool:
         if seq != self._load_seq or self.deb_info is None or self.deb_info.path != deb_path:
             return False
-        self.deb_info.extracted_icon = icon
-        self._set_hero_icon(icon)
+        preview = self._hero_icon_preview
+        preview_auth = self._hero_icon_preview_authoritative
+        self._hero_icon_preview = None
+        self._hero_icon_preview_authoritative = False
+        if icon is None and preview is not None and preview_auth:
+            self.deb_info.extracted_icon = preview
+        else:
+            self.deb_info.extracted_icon = icon
+            same_theme_preview = (
+                preview is not None
+                and icon is not None
+                and not icon.data
+                and bool(icon.theme_name)
+                and icon.theme_name == preview.theme_name
+            )
+            if not same_theme_preview:
+                self._set_hero_icon(icon)
         if self.deb_info.installed_size_bytes is None and unpacked_bytes is not None:
             self.deb_info.installed_size_bytes = unpacked_bytes
             self.deb_info.installed_size_estimated = True
@@ -4746,6 +5361,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         satisfied_detail: str,
     ) -> None:
         if not sim_ok:
+            self.dep_group.set_visible(True)
             self.dep_expander.set_title(esc(_("Dependency simulation failed")))
             self.dep_expander.set_subtitle(esc(_("Expand for details, or try refreshing apt sources")))
             self.dep_list_label.set_text(sim_error or _("Unknown simulation error"))
@@ -4764,26 +5380,20 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 )
             return
 
-        parts = []
-        detail_lines = []
-        if sim_install:
-            parts.append(_("{count} new dependencies").format(count=len(sim_install)))
-            detail_lines.append(_("Packages to be installed:\n  ") + ", ".join(sim_install))
-        if sim_upgrade:
-            parts.append(_("{count} packages to upgrade").format(count=len(sim_upgrade)))
-            detail_lines.append(_("Packages to be upgraded:\n  ") + ", ".join(sim_upgrade))
         if sim_remove:
-            parts.append(_("{count} conflicting packages to remove").format(count=len(sim_remove)))
-            detail_lines.append(_("⚠ Conflicting packages to be removed:\n  ") + ", ".join(sim_remove))
-
-        if not parts:
-            self.dep_expander.set_title(esc(_("All dependencies satisfied")))
-            self.dep_expander.set_subtitle(esc(_("No additional packages required")))
-            self.dep_list_label.set_text(satisfied_text if (satisfied_text := satisfied_detail) else "")
-        else:
-            self.dep_expander.set_title(esc(", ".join(parts)))
+            self.dep_group.set_visible(True)
+            self.dep_expander.set_title(
+                esc(_("{count} conflicting packages to remove").format(count=len(sim_remove)))
+            )
             self.dep_expander.set_subtitle(esc(_("Click to expand dependency list")))
-            self.dep_list_label.set_text("\n\n".join(detail_lines))
+            self.dep_list_label.set_text(
+                _("⚠ Conflicting packages to be removed:\n  ") + ", ".join(sim_remove)
+            )
+            return
+
+        self.dep_group.set_visible(False)
+        self.dep_expander.set_expanded(False)
+        self.dep_list_label.set_text("")
 
     def _setup_actions(self) -> None:
         self.set_default_action = Gio.SimpleAction.new("set-default-handler", None)
@@ -4870,6 +5480,12 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         saved_inst_show_sync = self._installed_show_sync
         saved_inst_return = self._installed_return_page
         saved_exec_owner = self._exec_owner_page
+        saved_upd_items = list(self.updates_items)
+        saved_upd_sel = set(self.updates_selected)
+        saved_upd_loaded = self.updates_loaded
+        saved_upd_notes = dict(self.updates_notes)
+        saved_upd_return = self._updates_return_page
+        saved_upd_sync = self._updates_show_sync
 
         if self._installed_defer_idle_id:
             GLib.source_remove(self._installed_defer_idle_id)
@@ -4886,6 +5502,13 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._installed_show_sync = saved_inst_show_sync
         self._installed_return_page = saved_inst_return
         self._exec_owner_page = saved_exec_owner
+        self.updates_items = saved_upd_items
+        self.updates_selected = saved_upd_sel
+        self.updates_loaded = saved_upd_loaded
+        self.updates_notes = saved_upd_notes
+        self._updates_return_page = saved_upd_return
+        self._updates_show_sync = saved_upd_sync
+        self._sync_updates_nav_badge()
 
         if visible_page == "installed":
             if saved_batch and len(saved_batch) > 1:
@@ -4913,7 +5536,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 self.batch_items = []
                 self.info_group.set_visible(True)
                 self.batch_group.set_visible(False)
-                self.dep_group.set_visible(True)
+                self.dep_group.set_visible(False)
                 self.appimage_opts_group.set_visible(False)
                 self.row_maintainer.set_title(esc(_("Maintainer")))
                 self._set_hero_icon(saved_info.extracted_icon)
@@ -4950,30 +5573,33 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self._set_batch_hero_icon()
             self._populate_batch_list()
             self._render_batch_summary()
+            self.dep_group.set_visible(False)
             if saved_batch_sim is not None:
                 sim_ok, si, su, sr, se = saved_batch_sim
                 sel_cnt = len(self._selected_batch_items())
                 self._render_simulation_result(
                     sim_ok, si, su, sr, se, _("{count} packages selected").format(count=sel_cnt)
                 )
-            self.dep_group.set_visible(True)
             self.appimage_opts_group.set_visible(False)
-            self.dep_expander.set_expanded(dep_expanded)
+            self.dep_expander.set_expanded(dep_expanded and self.dep_group.get_visible())
             self._switch_to_page("main")
         elif visible_page == "main" and saved_info is not None:
             self.deb_info = saved_info
             self.batch_items = []
             self.info_group.set_visible(True)
             self.batch_group.set_visible(False)
-            self.dep_group.set_visible(True)
+            self.dep_group.set_visible(False)
             self.appimage_opts_group.set_visible(False)
             self.row_maintainer.set_title(esc(_("Maintainer")))
             self._set_hero_icon(saved_info.extracted_icon)
             self._render_info(saved_info)
             if saved_info.sim_ok or saved_info.sim_error:
                 self._on_simulate_done(saved_seq, saved_info)
-            self.dep_expander.set_expanded(dep_expanded)
+            self.dep_expander.set_expanded(dep_expanded and self.dep_group.get_visible())
             self._switch_to_page("main")
+        elif visible_page == "updates":
+            self._switch_to_page("updates")
+            self._render_updates_list()
         elif visible_page == "error":
             self.error_page.set_description(error_desc)
             self._switch_to_page("error")
@@ -5000,9 +5626,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         elif progress_mode == "error" and saved_rc is not None:
             progress_text = _("Failed (exit code: {code})").format(code=saved_rc)
         self._set_progress_state(progress_mode, progress_text, progress_frac)
-        self._sync_shared_exec_visibility(
-            "installed" if (self.stack.get_visible_child_name() == "installed") else "main"
-        )
+        cur_slot = self.stack.get_visible_child_name()
+        self._sync_shared_exec_visibility(cur_slot if cur_slot in ("installed", "updates") else "main")
         return False
 
     def _on_theme_button_toggled(self, btn: Gtk.ToggleButton, scheme: str) -> None:
@@ -5682,7 +6307,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self.progress_icon.add_css_class("error")
 
     def _set_busy(
-        self, busy: bool, *, wait_message: str | None = None, interactive_pty: bool = True
+        self, busy: bool, *, wait_message: str | None = None, interactive_pty: bool = False
     ) -> None:
         self.busy = busy
         if self._is_batch():
@@ -5715,8 +6340,13 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.open_btn.set_sensitive(not busy)
         self.open_dir_btn.set_sensitive(not busy)
         self.installed_nav_btn.set_sensitive(not busy)
+        self.updates_nav_btn.set_sensitive(not busy)
         self.back_btn.set_sensitive(not busy)
         self._sync_installed_loading_ui()
+        self._sync_updates_loading_ui()
+        self.updates_list.set_sensitive(not busy)
+        if self.updates_loaded:
+            self._update_updates_action_bar()
         self.installed_list.set_sensitive(not busy)
         self.installed_search_entry.set_sensitive(not busy)
         self.installed_filter_widget.set_sensitive(not busy)
@@ -5725,7 +6355,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.language_dropdown.set_sensitive(not busy)
         self.pty_bar.set_visible(busy and interactive_pty)
         if busy:
-            self._exec_owner_page = "installed" if self.stack.get_visible_child_name() == "installed" else "main"
+            cur_page = self.stack.get_visible_child_name()
+            self._exec_owner_page = cur_page if cur_page in ("installed", "updates") else "main"
             self.banner.set_revealed(False)
             self.banner_action_kind = ""
             self.conffile_prompt_open = False
@@ -5940,7 +6571,19 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self._run_appimage_uninstall(payload)  # type: ignore[arg-type]
         elif act in ("flatpak-user-remove", "flatpak-user-purge"):
             self._run_flatpak_user_uninstall(payload, purge=(act == "flatpak-user-purge"))  # type: ignore[arg-type]
-        elif act in ("flatpak-remove", "flatpak-purge", "snap-remove", "snap-purge", "remove", "purge"):
+        elif act == "flatpak-user-update":
+            self._run_flatpak_user_update(payload)  # type: ignore[arg-type]
+        elif act in (
+            "flatpak-remove",
+            "flatpak-purge",
+            "flatpak-update",
+            "snap-remove",
+            "snap-purge",
+            "snap-update",
+            "apt-upgrade",
+            "remove",
+            "purge",
+        ):
             self._start_privileged_action(act, payload)  # type: ignore[arg-type]
         return True
 
@@ -5957,6 +6600,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         if not self.busy:
             return
         self._send_helper_msg({"type": "tty_input", "data": data})
+        self.pty_bar.set_visible(False)
 
     def _on_pty_send_clicked(self, _widget) -> None:
         text = self.pty_entry.get_text()
@@ -6041,8 +6685,9 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             if not newline and text.strip():
                 if CONFFILE_PROMPT_RE.search(text):
                     self._show_conffile_dialog(_("(Configuration file conflict detected; inspect log or choose an action)"))
-                elif TTY_PROMPT_RE.search(text):
+                elif TTY_PROMPT_RE.search(text) and not self.last_action.startswith(("appimage-", "flatpak-", "snap-")):
                     self.log_expander.set_expanded(True)
+                    self.pty_bar.set_visible(True)
                     self.pty_entry.grab_focus()
                     self._set_progress_state(
                         "running",
@@ -6251,7 +6896,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 not self.banner.get_revealed()
                 and not is_non_apt
                 and not self.last_action.startswith("update-")
-                and self.last_action not in ("remove", "purge", "repair-dpkg")
+                and self.last_action not in ("remove", "purge", "repair-dpkg", "apt-refresh", "apt-upgrade", "update-apt-upgrade")
             ):
                 self._show_banner(
                     _("Installation failed; try refreshing apt sources and retrying"),
@@ -6269,6 +6914,19 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         if rc not in (126, 127):
             if self.installed_loaded or self.stack.get_visible_child_name() == "installed":
                 self._reload_installed_apps()
+            if (
+                self.last_action
+                in (
+                    "apt-refresh",
+                    "apt-upgrade",
+                    "update-apt-upgrade",
+                    "flatpak-user-update",
+                    "flatpak-update",
+                    "snap-update",
+                )
+                or self.stack.get_visible_child_name() == "updates"
+            ):
+                self._reload_updates(refresh_apt=False)
             if self.appimage_info is not None and not had_queue:
                 try:
                     lang = self._installed_scan_lang()

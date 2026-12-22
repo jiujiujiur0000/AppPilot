@@ -360,6 +360,35 @@ def find_lock_holders() -> list[dict[str, str]]:
     return holders
 
 
+def run_pipe_cmd(cmd_args: list[str], env: dict[str, str]) -> tuple[int, str]:
+    """Run non-interactive commands (Flatpak/Snap) without PTY spinner/CR redraw clutter."""
+    emit({"type": "log", "text": f"$ {' '.join(cmd_args)}", "newline": True})
+    captured_tail: list[str] = []
+    proc = subprocess.Popen(
+        cmd_args,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        bufsize=1,
+        env=env,
+    )
+    assert proc.stdout is not None
+    for raw in proc.stdout:
+        line = raw.rstrip("\r\n")
+        if "\r" in line:
+            line = line.rsplit("\r", 1)[-1]
+        clean = strip_ansi(line).strip()
+        if not clean:
+            continue
+        captured_tail.append(clean)
+        if len(captured_tail) > 120:
+            del captured_tail[0]
+        emit({"type": "log", "text": clean, "newline": True})
+    rc = proc.wait()
+    return rc, "\n".join(captured_tail)
+
+
 def run_cmd(cmd_args: list[str], env: dict[str, str], use_status_fd: bool = True) -> tuple[int, str]:
     tmp_dir = tempfile.mkdtemp(prefix="apt-deb-dc-")
     sock_path = os.path.join(tmp_dir, "debconf.sock")
@@ -765,7 +794,7 @@ def main() -> int:
         if action == "flatpak-purge":
             cmd.append("--delete-data")
         cmd.extend(targets)
-        rc, _log_text = run_cmd(cmd, env, use_status_fd=False)
+        rc, _log_text = run_pipe_cmd(cmd, env)
         emit({"type": "exit", "code": rc})
         return rc
 
@@ -796,7 +825,87 @@ def main() -> int:
         if action == "snap-purge":
             cmd.append("--purge")
         cmd.extend(targets)
-        rc, _log_text = run_cmd(cmd, env, use_status_fd=False)
+        rc, _log_text = run_pipe_cmd(cmd, env)
+        emit({"type": "exit", "code": rc})
+        return rc
+
+    if action == "apt-refresh":
+        emit({"type": "phase", "stage": "update", "text": _("Updating package index (apt-get update)...")})
+        rc, log_text = run_cmd(["apt-get", "update"], env, use_status_fd=True)
+        emit_diagnostics(rc, log_text)
+        emit({"type": "exit", "code": rc})
+        return rc
+
+    if action in ("apt-upgrade", "update-apt-upgrade"):
+        upgrade_all = targets == ["--all"]
+        if not upgrade_all:
+            for pkg in targets:
+                if not VALID_PKG_RE.match(pkg):
+                    emit({"type": "log", "text": _("Error: Invalid package name: {pkg}").format(pkg=pkg), "newline": True})
+                    emit({"type": "exit", "code": 2})
+                    return 2
+        if action == "update-apt-upgrade":
+            emit({"type": "phase", "stage": "update", "text": _("Updating package index (apt-get update)...")})
+            rc, log_text = run_cmd(["apt-get", "update"], env, use_status_fd=True)
+            if rc != 0:
+                emit_diagnostics(rc, log_text)
+                emit({"type": "exit", "code": rc})
+                return rc
+        if upgrade_all:
+            phase_text = _("Upgrading system packages...")
+            cmd = ["apt-get", "upgrade", "-y"]
+        else:
+            phase_text = (
+                _("Updating {count} packages...").format(count=len(targets))
+                if len(targets) > 1
+                else _("Updating package {pkg}...").format(pkg=targets[0])
+            )
+            cmd = ["apt-get", "install", "--only-upgrade", "-y", *targets]
+        emit({"type": "phase", "stage": "install", "text": phase_text})
+        rc, log_text = run_cmd(cmd, env, use_status_fd=True)
+        emit_diagnostics(rc, log_text)
+        emit({"type": "exit", "code": rc})
+        return rc
+
+    if action == "flatpak-update":
+        for app_id in targets:
+            if not VALID_FLATPAK_ID_RE.match(app_id):
+                emit({"type": "log", "text": _("Error: Invalid Flatpak application ID: {app_id}").format(app_id=app_id), "newline": True})
+                emit({"type": "exit", "code": 2})
+                return 2
+        if not shutil.which("flatpak"):
+            emit({"type": "log", "text": _("Error: Flatpak is not installed"), "newline": True})
+            emit({"type": "exit", "code": 1})
+            return 1
+        phase_text = (
+            _("Updating {count} Flatpak packages...").format(count=len(targets))
+            if len(targets) > 1
+            else _("Updating Flatpak package {app_id}...").format(app_id=targets[0])
+        )
+        emit({"type": "phase", "stage": "install", "text": phase_text})
+        cmd = ["flatpak", "update", "--system", "-y", "--noninteractive", *targets]
+        rc, _log_text = run_pipe_cmd(cmd, env)
+        emit({"type": "exit", "code": rc})
+        return rc
+
+    if action == "snap-update":
+        for snap_name in targets:
+            if not VALID_SNAP_NAME_RE.match(snap_name):
+                emit({"type": "log", "text": _("Error: Invalid Snap name: {snap}").format(snap=snap_name), "newline": True})
+                emit({"type": "exit", "code": 2})
+                return 2
+        if not shutil.which("snap"):
+            emit({"type": "log", "text": _("Error: Snap is not installed"), "newline": True})
+            emit({"type": "exit", "code": 1})
+            return 1
+        phase_text = (
+            _("Updating {count} Snap packages...").format(count=len(targets))
+            if len(targets) > 1
+            else _("Updating Snap package {snap}...").format(snap=targets[0])
+        )
+        emit({"type": "phase", "stage": "install", "text": phase_text})
+        cmd = ["snap", "refresh", *targets]
+        rc, _log_text = run_pipe_cmd(cmd, env)
         emit({"type": "exit", "code": rc})
         return rc
 

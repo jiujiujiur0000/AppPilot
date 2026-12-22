@@ -365,6 +365,57 @@ print "PERL_OK:$cap:$go_ret:$gval\n";
             deb_none = build_test_deb(tmpdir, package="libnothing")
             self.assertIsNone(gui.extract_deb_icon(str(deb_none), "libnothing"))
 
+    def test_inspect_deb_payload_early_stop_when_size_not_needed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            deb_file = build_test_deb(
+                tmpdir,
+                package="fast-app",
+                files={
+                    "usr/share/applications/fast-app.desktop": (
+                        "[Desktop Entry]\n"
+                        "Type=Application\n"
+                        "Name=Fast App\n"
+                        "Icon=fast-app\n"
+                    ).encode("utf-8"),
+                    "usr/share/icons/hicolor/16x16/apps/fast-app.png": SAMPLE_PNG,
+                    "usr/share/icons/hicolor/scalable/apps/fast-app.svg": SAMPLE_SVG,
+                    "usr/share/z-tail/payload.bin": os.urandom(256 * 1024),
+                },
+            )
+            import tarfile as _tarfile
+
+            real_open = _tarfile.open
+            seen_members: list[str] = []
+
+            class _SpyTar:
+                def __init__(self, inner) -> None:
+                    self._inner = inner
+
+                def __enter__(self):
+                    self._inner.__enter__()
+                    return self
+
+                def __exit__(self, *exc):
+                    return self._inner.__exit__(*exc)
+
+                def __iter__(self):
+                    for m in self._inner:
+                        seen_members.append(m.name)
+                        yield m
+
+                def extractfile(self, member):
+                    return self._inner.extractfile(member)
+
+            with mock.patch.object(_tarfile, "open", side_effect=lambda *a, **kw: _SpyTar(real_open(*a, **kw))):
+                icon, unpacked = gui.inspect_deb_payload(str(deb_file), "fast-app", need_size=False)
+
+            self.assertIsNotNone(icon)
+            assert icon is not None
+            self.assertEqual(icon.ext, ".svg")
+            self.assertEqual(icon.data, SAMPLE_SVG)
+            self.assertIsNone(unpacked)
+            self.assertFalse(any("z-tail/payload.bin" in name for name in seen_members))
+
     def test_collect_deb_paths_and_batch_inspection(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
@@ -989,11 +1040,104 @@ class TestDebPilotGUI(unittest.TestCase):
                 # Test hero icon rendering (SVG, PNG, fallback)
                 win._set_hero_icon(gui.ExtractedIcon(data=SAMPLE_SVG, ext=".svg", source_path="test.svg"))
                 self.assertIsNotNone(win.hero_icon.get_paintable())
+                self.assertFalse(win.hero_icon.has_css_class("hero-icon-placeholder"))
                 win._set_hero_icon(gui.ExtractedIcon(data=SAMPLE_PNG, ext=".png", source_path="test.png"))
                 self.assertIsNotNone(win.hero_icon.get_paintable())
                 win._set_hero_icon(None)
                 self.assertIsNone(win.hero_icon.get_paintable())
                 self.assertTrue(bool(win.hero_icon.get_icon_name()))
+
+                # Loading placeholder must not flash the default deb icon
+                win._set_hero_icon_loading()
+                self.assertIsNone(win.hero_icon.get_paintable())
+                self.assertIsNone(win.hero_icon.get_icon_name())
+                self.assertTrue(win.hero_icon.has_css_class("hero-icon-placeholder"))
+
+                # Instant preview lookup for an already-installed deb app preserves icon if payload scan finds none
+                with tempfile.NamedTemporaryFile(suffix=".png") as tmp_ico:
+                    tmp_ico.write(SAMPLE_PNG)
+                    tmp_ico.flush()
+                    win.installed_apps = [
+                        gui.InstalledDesktopApp(
+                            package="demo-upgrade-app",
+                            app_name="Demo Upgrade",
+                            desktop_names=["demo-upgrade-app.desktop"],
+                            icon_value=tmp_ico.name,
+                            version="1.0.0",
+                            arch="amd64",
+                            summary="Demo",
+                            installed_size_bytes=1024,
+                            installed_size="1 KB",
+                            origin_kind="local",
+                            origin_detail="",
+                            is_manual=True,
+                            pkg_kind="deb",
+                        )
+                    ]
+                    upgrade_info = gui.DebInfo(
+                        path="/tmp/demo-upgrade.deb",
+                        package="demo-upgrade-app",
+                        version="2.0.0",
+                        arch="amd64",
+                        maintainer="Tester",
+                        homepage="",
+                        installed_size="1 KB",
+                        file_size="1 KB",
+                        summary="Demo",
+                        description="",
+                        depends="",
+                        installed_version="1.0.0",
+                        installed_status="ii",
+                        relation="upgrade",
+                    )
+                    preview_icon, preview_auth = win._lookup_instant_deb_icon(upgrade_info)
+                    self.assertIsNotNone(preview_icon)
+                    assert preview_icon is not None
+                    self.assertTrue(preview_auth)
+                    self.assertEqual(preview_icon.theme_name, tmp_ico.name)
+
+                    win._load_seq += 1
+                    seq = win._load_seq
+                    win.deb_info = upgrade_info
+                    win._hero_icon_preview = preview_icon
+                    win._hero_icon_preview_authoritative = True
+                    win._set_hero_icon(preview_icon)
+                    self.assertFalse(win.hero_icon.has_css_class("hero-icon-placeholder"))
+                    win._on_payload_scanned(seq, upgrade_info.path, None, None)
+                    self.assertEqual(win.deb_info.extracted_icon, preview_icon)
+                    self.assertFalse(win.hero_icon.has_css_class("hero-icon-placeholder"))
+
+                # New package with no instant icon shows placeholder until payload scan completes
+                with tempfile.TemporaryDirectory() as td_new:
+                    new_deb = build_test_deb(td_new, package="unseen-noicon-pkg-xyz")
+                    with (
+                        mock.patch.object(win, "_has_theme_icon", return_value=False),
+                        mock.patch.object(gui.threading, "Thread") as mock_thread,
+                    ):
+                        mock_thread.return_value.start.return_value = None
+                        win.load_targets([str(new_deb)])
+                        self.assertFalse(win.dep_group.get_visible())
+                        self.assertIsNone(win.hero_icon.get_paintable())
+                        self.assertIsNone(win.hero_icon.get_icon_name())
+                        self.assertTrue(win.hero_icon.has_css_class("hero-icon-placeholder"))
+                        cur_seq = win._load_seq
+                        win._on_payload_scanned(cur_seq, str(new_deb.resolve()), None, None)
+                        self.assertFalse(win.hero_icon.has_css_class("hero-icon-placeholder"))
+                    win._set_hero_icon(None)
+                    self.assertTrue(bool(win.hero_icon.get_icon_name()))
+                    win.installed_apps = []
+
+                # APT dependency analysis stays hidden unless conflicts or errors occur
+                win._render_simulation_result(True, [], [], [], "", "None")
+                self.assertFalse(win.dep_group.get_visible())
+                win._render_simulation_result(True, ["libextra"], ["libold"], [], "", "libextra")
+                self.assertFalse(win.dep_group.get_visible())
+                win._render_simulation_result(True, ["libextra"], [], ["conflict-pkg"], "", "libextra")
+                self.assertTrue(win.dep_group.get_visible())
+                self.assertIn("conflict-pkg", win.dep_list_label.get_text())
+                win._render_simulation_result(False, [], [], [], "E: Unmet dependencies", "")
+                self.assertTrue(win.dep_group.get_visible())
+                self.assertEqual(win.banner_action_kind, "update-retry")
 
                 # Test uninstall + Purge switch UI and rc cleanup mode (English defaults)
                 installed_info = gui.DebInfo(
@@ -1974,9 +2118,14 @@ class TestAppImageAndFlatpak(unittest.TestCase):
             cmds.append((list(cmd_args), use_status_fd))
             return 0, ""
 
+        def fake_run_pipe_cmd(cmd_args, env):
+            cmds.append((list(cmd_args), False))
+            return 0, ""
+
         with (
             mock.patch.object(helper, "emit", side_effect=events.append),
             mock.patch.object(helper, "run_cmd", side_effect=fake_run_cmd),
+            mock.patch.object(helper, "run_pipe_cmd", side_effect=fake_run_pipe_cmd),
             mock.patch.object(helper.shutil, "which", return_value="/usr/bin/flatpak"),
         ):
             with mock.patch.object(sys, "argv", ["debpilot-root-helper", "flatpak-remove", "bad id!"]):
@@ -2134,9 +2283,14 @@ class TestAppImageAndFlatpak(unittest.TestCase):
             cmds.append((list(cmd_args), use_status_fd))
             return 0, ""
 
+        def fake_run_pipe_cmd(cmd_args, env):
+            cmds.append((list(cmd_args), False))
+            return 0, ""
+
         with (
             mock.patch.object(helper, "emit", side_effect=events.append),
             mock.patch.object(helper, "run_cmd", side_effect=fake_run_cmd),
+            mock.patch.object(helper, "run_pipe_cmd", side_effect=fake_run_pipe_cmd),
         ):
             with (
                 mock.patch.object(helper.shutil, "which", return_value="/usr/bin/snap"),
@@ -2821,8 +2975,9 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                     self.assertIn("dep-b", imp_c3.get_subtitle())
                     dlg_c3.force_close()
 
-                # Verify HeaderBar navigation ordering: installed_nav_btn precedes open_btn
-                self.assertIs(win.installed_nav_btn.get_next_sibling(), win.open_btn)
+                # Verify HeaderBar navigation ordering: installed_nav_btn precedes updates_nav_overlay and open_btn
+                self.assertIs(win.installed_nav_btn.get_next_sibling(), win.updates_nav_overlay)
+                self.assertIs(win.updates_nav_overlay.get_next_sibling(), win.open_btn)
 
                 # Verify completed progress card and log remain scoped to the page that ran the operation
                 win._switch_to_page("main")
@@ -2840,6 +2995,262 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                 win._on_installed_back_clicked(None)
                 self.assertTrue(win.progress_box.get_visible())
                 self.assertTrue(win.log_group.get_visible())
+            except BaseException as exc:  # pragma: no cover
+                errors.append(exc)
+            finally:
+                app.quit()
+
+        app.connect("activate", on_activate)
+        try:
+            with (
+                mock.patch.object(gui, "_settings_path", return_value=tmp / "settings.json"),
+                mock.patch.object(gui, "_default_prompt_skip_path", return_value=tmp / "skip"),
+                mock.patch.object(gui, "_installed_apps_cache_path", return_value=tmp / "cache.json"),
+            ):
+                rc = app.run(["debpilot"])
+        finally:
+            gui.set_language()
+            tmp_obj.cleanup()
+        self.assertEqual(rc, 0)
+        if errors:
+            raise errors[0]
+
+
+class TestSoftwareUpdater(unittest.TestCase):
+    def test_parsers_and_sorting(self) -> None:
+        import debpilot_updates as upd
+
+        apt_out = (
+            "Listing...\n"
+            "curl/resolute-updates,resolute-security 8.18.0-1ubuntu2.10 amd64 [upgradable from: 8.18.0-1ubuntu2.9]\n"
+            "libssl3t64/resolute-updates 3.0.13-0ubuntu3.4 i386 [upgradable from: 3.0.13-0ubuntu3.3]\n"
+            "hello/resolute-updates 2.10-5 all [upgradable from: 2.10-4]\n"
+        )
+        apt_items = upd.parse_apt_upgradable(apt_out, native_arch="amd64")
+        self.assertEqual(len(apt_items), 3)
+        self.assertEqual(apt_items[0].package, "curl")
+        self.assertTrue(apt_items[0].is_security)
+        self.assertEqual(apt_items[0].current_version, "8.18.0-1ubuntu2.9")
+        self.assertEqual(apt_items[0].new_version, "8.18.0-1ubuntu2.10")
+        self.assertEqual(apt_items[1].package, "libssl3t64:i386")
+        self.assertFalse(apt_items[1].is_security)
+        self.assertEqual(apt_items[2].package, "hello")
+
+        fp_inst = upd.parse_flatpak_installed_versions("org.mozilla.firefox\tstable\t134.0\n")
+        fp_items = upd.parse_flatpak_updates(
+            "org.mozilla.firefox\tFirefox\t135.0\tstable\tflathub\n"
+            "org.gnome.Platform\tGNOME Platform\t\t47\tflathub\n",
+            "user",
+            fp_inst,
+        )
+        self.assertEqual(len(fp_items), 2)
+        self.assertEqual(fp_items[0].current_version, "134.0")
+        self.assertEqual(fp_items[0].new_version, "135.0")
+        self.assertEqual(fp_items[0].install_scope, "user")
+        self.assertEqual(fp_items[1].new_version, "47")
+
+        snap_inst = upd.parse_snap_installed_versions(
+            "Name    Version   Rev  Tracking\n"
+            "firefox 161.0-1   9300 latest/stable\n"
+        )
+        snap_items = upd.parse_snap_updates(
+            "Name     Version    Rev   Size   Publisher   Notes\n"
+            "firefox  162.0.1-1  9372  301MB  mozilla**   -\n",
+            snap_inst,
+        )
+        self.assertEqual(len(snap_items), 1)
+        self.assertEqual(snap_items[0].current_version, "161.0-1")
+        self.assertEqual(snap_items[0].new_version, "162.0.1-1")
+        self.assertEqual(snap_items[0].size_text, "301MB")
+        self.assertEqual(snap_items[0].origin, "mozilla**")
+        self.assertEqual(upd.parse_snap_updates("All snaps up to date.\n"), [])
+
+        frac, msg = upd.parse_snap_progress("Download snap firefox 42%")
+        self.assertAlmostEqual(frac or 0.0, 0.42)
+        self.assertIn("42%", msg)
+
+        ordered = upd.sort_update_items([snap_items[0], fp_items[0], apt_items[2], apt_items[0]])
+        self.assertEqual([i.package for i in ordered], ["curl", "hello", "org.mozilla.firefox", "firefox"])
+
+    def test_root_helper_update_actions(self) -> None:
+        import importlib.machinery
+        import importlib.util
+
+        helper_path = REPO_ROOT / "libexec" / "debpilot-root-helper"
+        loader = importlib.machinery.SourceFileLoader("debpilot_root_helper_upd_test", str(helper_path))
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        assert spec is not None
+        helper_mod = importlib.util.module_from_spec(spec)
+        loader.exec_module(helper_mod)
+
+        def run_helper(argv: list[str], which_map: dict[str, str | None] | None = None):
+            calls: list[list[str]] = []
+            events: list[dict] = []
+
+            def fake_run_cmd(cmd, env, use_status_fd=True):
+                calls.append(list(cmd))
+                return 0, ""
+
+            def fake_run_pipe_cmd(cmd, env):
+                calls.append(list(cmd))
+                return 0, ""
+
+            def fake_which(name: str):
+                if which_map is not None:
+                    return which_map.get(name)
+                return f"/usr/bin/{name}"
+
+            with (
+                mock.patch.object(sys, "argv", ["debpilot-root-helper", *argv]),
+                mock.patch.object(helper_mod, "run_cmd", side_effect=fake_run_cmd),
+                mock.patch.object(helper_mod, "run_pipe_cmd", side_effect=fake_run_pipe_cmd),
+                mock.patch.object(helper_mod, "emit", side_effect=events.append),
+                mock.patch.object(helper_mod.shutil, "which", side_effect=fake_which),
+            ):
+                rc = helper_mod.main()
+            return rc, calls, events
+
+        rc, calls, _ = run_helper(["apt-refresh", "cache"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(calls, [["apt-get", "update"]])
+
+        rc, calls, _ = run_helper(["apt-upgrade", "bad pkg;rm"])
+        self.assertEqual(rc, 2)
+        self.assertEqual(calls, [])
+
+        rc, calls, _ = run_helper(["apt-upgrade", "curl", "libssl3t64:i386"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(calls, [["apt-get", "install", "--only-upgrade", "-y", "curl", "libssl3t64:i386"]])
+
+        rc, calls, _ = run_helper(["flatpak-update", "not-valid-id"])
+        self.assertEqual(rc, 2)
+        self.assertEqual(calls, [])
+
+        rc, calls, _ = run_helper(["flatpak-update", "org.gnome.Platform"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(calls, [["flatpak", "update", "--system", "-y", "--noninteractive", "org.gnome.Platform"]])
+
+        rc, calls, _ = run_helper(["snap-update", "BAD_NAME!"])
+        self.assertEqual(rc, 2)
+        self.assertEqual(calls, [])
+
+        rc, calls, _ = run_helper(["snap-update", "firefox", "core24"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(calls, [["snap", "refresh", "firefox", "core24"]])
+
+    @unittest.skipUnless(
+        bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")),
+        "GUI display not available in headless environment",
+    )
+    def test_gui_updates_page_and_queue(self) -> None:
+        import gi
+
+        gi.require_version("Gtk", "4.0")
+        gi.require_version("Adw", "1")
+        from gi.repository import Adw, GLib
+        import debpilot_updates as upd
+
+        tmp_obj = tempfile.TemporaryDirectory()
+        tmp = Path(tmp_obj.name)
+        app = Adw.Application(application_id=f"dev.debpilot.UpdTest{os.getpid()}")
+        errors: list[BaseException] = []
+
+        def on_activate(_app) -> None:
+            try:
+                win = gui.DebInstallerWindow(app)
+                win._reload_updates = lambda **kw: None  # type: ignore[method-assign]
+                win._on_open_updates_clicked(None)
+                self.assertEqual(win.stack.get_visible_child_name(), "updates")
+                self.assertFalse(win.updates_nav_overlay.get_visible())
+                self.assertTrue(win.installed_nav_btn.get_visible())
+
+                items = [
+                    upd.UpdateItem(
+                        pkg_kind="deb",
+                        package="curl",
+                        name="curl",
+                        current_version="8.18.0-1",
+                        new_version="8.18.0-2",
+                        origin="resolute-security",
+                        is_security=True,
+                    ),
+                    upd.UpdateItem(
+                        pkg_kind="flatpak",
+                        package="org.mozilla.firefox",
+                        name="Firefox",
+                        current_version="134.0",
+                        new_version="135.0",
+                        origin="flathub",
+                        install_scope="user",
+                        branch="stable",
+                    ),
+                    upd.UpdateItem(
+                        pkg_kind="snap",
+                        package="core24",
+                        name="core24",
+                        current_version="1",
+                        new_version="2",
+                        size_text="70MB",
+                        origin="canonical**",
+                    ),
+                ]
+                win._updates_load_seq += 1
+                win._on_updates_loaded(win._updates_load_seq, items, {"apt_refresh": "auth_required"})
+                self.assertTrue(win.updates_nav_dot.get_visible())
+                self.assertIn("3", win.updates_nav_btn.get_tooltip_text() or "")
+                self.assertTrue(win.updates_auth_refresh_btn.get_visible())
+                self.assertEqual(len(win._updates_checks), 3)
+                self.assertIn("3", win.updates_apply_btn.get_label() or "")
+
+                # Deselecting snap keeps deselection on refresh
+                win._updates_checks["snap:core24"].set_active(False)
+                self.assertNotIn("snap:core24", win.updates_selected)
+                win._updates_load_seq += 1
+                win._on_updates_loaded(win._updates_load_seq, items, {})
+                self.assertNotIn("snap:core24", win.updates_selected)
+                self.assertFalse(win.updates_auth_refresh_btn.get_visible())
+
+                # Language switch keeps updates page and selection
+                win._rebuild_ui_preserving_state()
+                while GLib.MainContext.default().pending():
+                    GLib.MainContext.default().iteration(False)
+                self.assertEqual(win.stack.get_visible_child_name(), "updates")
+                self.assertNotIn("snap:core24", win.updates_selected)
+                self.assertIn("deb:curl", win.updates_selected)
+
+                # Apply queues unprivileged flatpak user update before privileged apt-upgrade
+                win._updates_checks["snap:core24"].set_active(True)
+                dispatched: list[tuple[str, object]] = []
+                with mock.patch.object(win, "_dispatch_next_queued_action", side_effect=lambda: dispatched.extend(win._action_queue)):
+                    win._on_updates_apply_clicked(None)
+                self.assertEqual(
+                    dispatched,
+                    [
+                        ("flatpak-user-update", ["org.mozilla.firefox"]),
+                        ("snap-update", ["core24"]),
+                        ("apt-upgrade", ["curl"]),
+                    ],
+                )
+
+                # Empty list hides badge and reveals up-to-date card
+                win._updates_load_seq += 1
+                win._on_updates_loaded(win._updates_load_seq, [], {})
+                self.assertFalse(win.updates_nav_dot.get_visible())
+                self.assertTrue(win.updates_empty_card.get_visible())
+                self.assertFalse(win.updates_actions_revealer.get_reveal_child())
+
+                # Terminal input bar stays hidden by default and on snap prompts, appears only on APT TTY prompts
+                win.last_action = "snap-update"
+                win._set_busy(True)
+                self.assertFalse(win.pty_bar.get_visible())
+                win._handle_helper_msg({"type": "log", "text": "Continue? [y/N]", "newline": False})
+                self.assertFalse(win.pty_bar.get_visible())
+                win.last_action = "apt-upgrade"
+                win._handle_helper_msg({"type": "log", "text": "Continue? [y/N]", "newline": False})
+                self.assertTrue(win.pty_bar.get_visible())
+                win._send_tty_input("y\n")
+                self.assertFalse(win.pty_bar.get_visible())
+                win._set_busy(False)
             except BaseException as exc:  # pragma: no cover
                 errors.append(exc)
             finally:

@@ -16,882 +16,881 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
-#: bin/debpilot:469 bin/debpilot:1376 bin/debpilot:1377 bin/debpilot:1381
-#: bin/debpilot:1606 bin/debpilot:1749 bin/debpilot:1750 bin/debpilot:1794
-#: bin/debpilot:3625 bin/debpilot:3627 bin/debpilot:4429 bin/debpilot:4622
-#: bin/debpilot:4623 bin/debpilot:5540 lib/debpilot_formats.py:269
-#: lib/debpilot_formats.py:290 lib/debpilot_formats.py:713
-#: lib/debpilot_formats.py:780 lib/debpilot_formats.py:1153
-#: lib/debpilot_formats.py:1171 lib/debpilot_formats.py:1543
-#: lib/debpilot_formats.py:1545 lib/debpilot_formats.py:1667
-#: lib/debpilot_formats.py:1668 lib/debpilot_formats.py:1671
-#: lib/debpilot_formats.py:1806 lib/debpilot_formats.py:1810
-#: bin/debpilot-cli:120
+#: bin/debpilot:481 bin/debpilot:486 bin/debpilot:1469 bin/debpilot:1470
+#: bin/debpilot:1474 bin/debpilot:1699 bin/debpilot:1842 bin/debpilot:1843
+#: bin/debpilot:1887 bin/debpilot:4207 bin/debpilot:4209 bin/debpilot:5051
+#: bin/debpilot:5243 bin/debpilot:5244 bin/debpilot:6210
+#: lib/debpilot_formats.py:269 lib/debpilot_formats.py:290
+#: lib/debpilot_formats.py:713 lib/debpilot_formats.py:780
+#: lib/debpilot_formats.py:1153 lib/debpilot_formats.py:1171
+#: lib/debpilot_formats.py:1543 lib/debpilot_formats.py:1545
+#: lib/debpilot_formats.py:1667 lib/debpilot_formats.py:1668
+#: lib/debpilot_formats.py:1671 lib/debpilot_formats.py:1806
+#: lib/debpilot_formats.py:1810 bin/debpilot-cli:120
 msgid "Unknown"
 msgstr "Inconnu"
 
-#: bin/debpilot:1265 bin/debpilot:1266
+#: bin/debpilot:1358 bin/debpilot:1359
 msgid "No summary"
 msgstr "Aucun résumé"
 
-#: bin/debpilot:1291
+#: bin/debpilot:1384
 #, python-brace-format
 msgid "Unable to read folder: {err}"
 msgstr "Impossible de lire le dossier : {err}"
 
-#: bin/debpilot:1328
+#: bin/debpilot:1421
 #, python-brace-format
 msgid "No .deb packages found in folder: {path}"
 msgstr "Aucun paquet .deb trouvé dans le dossier : {path}"
 
-#: bin/debpilot:1355
+#: bin/debpilot:1448
 msgid "No .deb package files found in selection"
 msgstr "Aucun fichier .deb trouvé dans la sélection"
 
-#: bin/debpilot:1362 lib/debpilot_formats.py:614 lib/debpilot_formats.py:1441
+#: bin/debpilot:1455 lib/debpilot_formats.py:614 lib/debpilot_formats.py:1441
 #, python-brace-format
 msgid "File not found: {path}"
 msgstr "Fichier introuvable : {path}"
 
-#: bin/debpilot:1366
+#: bin/debpilot:1459
 msgid "Not a valid .deb package archive"
 msgstr "Ce fichier n'est pas une archive .deb valide"
 
-#: bin/debpilot:1374
+#: bin/debpilot:1467
 msgid "Unable to read package name (empty Package field)"
 msgstr "Impossible de lire le nom du paquet (champ Package vide)"
 
-#: bin/debpilot:1378
+#: bin/debpilot:1471
 msgid "Not provided"
 msgstr "Non fourni"
 
-#: bin/debpilot:2172 libexec/debpilot-root-helper:148
+#: bin/debpilot:2265 libexec/debpilot-root-helper:148
 msgid "Package Configuration"
 msgstr "Configuration du paquet"
 
-#: bin/debpilot:2186
+#: bin/debpilot:2279
 msgid "Back / Cancel"
 msgstr "Retour / Annuler"
 
-#: bin/debpilot:2190 bin/debpilot:4267
+#: bin/debpilot:2283 bin/debpilot:4877
 msgid "OK"
 msgstr "Valider"
 
-#: bin/debpilot:2241
+#: bin/debpilot:2334
 msgid "Yes / Accept"
 msgstr "Oui / Accepter"
 
-#: bin/debpilot:2242
+#: bin/debpilot:2335
 msgid "No / Decline"
 msgstr "Non / Refuser"
 
-#: bin/debpilot:2447 bin/debpilot:2521
+#: bin/debpilot:2551 bin/debpilot:2625
 msgid "Follow system"
 msgstr "Suivre le système"
 
-#: bin/debpilot:2448
+#: bin/debpilot:2552
 msgid "Light"
 msgstr "Clair"
 
-#: bin/debpilot:2449
+#: bin/debpilot:2553
 msgid "Dark"
 msgstr "Sombre"
 
-#: bin/debpilot:2473
+#: bin/debpilot:2577
 msgid "Appearance"
 msgstr "Apparence"
 
-#: bin/debpilot:2519
+#: bin/debpilot:2623
 msgid "Language"
 msgstr "Langue"
 
-#: bin/debpilot:2543
+#: bin/debpilot:2647
 msgid "Refresh APT sources"
 msgstr "Actualiser les dépôts APT"
 
-#: bin/debpilot:2543
+#: bin/debpilot:2647
 msgid "Update package index before installing"
 msgstr "Mettre à jour l’index des paquets avant l’installation"
 
-#: bin/debpilot:2566
+#: bin/debpilot:2670
 msgid "Default .deb handler"
 msgstr "Application .deb par défaut"
 
-#: bin/debpilot:2572
+#: bin/debpilot:2676
 msgid "Active"
 msgstr "Activé"
 
-#: bin/debpilot:2577
+#: bin/debpilot:2681
 msgid "Set Default"
 msgstr "Définir"
 
-#: bin/debpilot:2582
+#: bin/debpilot:2686
 msgid "Not registered"
 msgstr "Non enregistré"
 
-#: bin/debpilot:2599
+#: bin/debpilot:2703
 msgid "About DebPilot"
 msgstr "À propos de DebPilot"
 
-#: bin/debpilot:2615
+#: bin/debpilot:2719
 msgid "Back"
 msgstr "Retour"
 
-#: bin/debpilot:2622 bin/debpilot:3011
+#: bin/debpilot:2726 bin/debpilot:3140
 msgid "Installed Desktop Apps"
 msgstr "Applications installées"
 
-#: bin/debpilot:2632
+#: bin/debpilot:2738 bin/debpilot:3283 bin/debpilot:3642
+msgid "Software Updates"
+msgstr "Mises à jour logicielles"
+
+#: bin/debpilot:2755
 msgid "Open package files (.deb, .AppImage, Flatpak)…"
 msgstr "Ouvrir des paquets (.deb, .AppImage, Flatpak)…"
 
-#: bin/debpilot:2636
+#: bin/debpilot:2759
 msgid "Open folder containing .deb packages…"
 msgstr "Ouvrir un dossier contenant des .deb…"
 
-#: bin/debpilot:2644
+#: bin/debpilot:2767
 msgid "Menu"
 msgstr "Menu"
 
-#: bin/debpilot:2667
+#: bin/debpilot:2790
 msgid "DebPilot is not currently the default handler for .deb files"
-msgstr ""
-"DebPilot n'est pas actuellement l'application par défaut pour les "
-"fichiers .deb"
+msgstr "DebPilot n'est pas actuellement l'application par défaut pour les fichiers .deb"
 
-#: bin/debpilot:2675
+#: bin/debpilot:2798
 msgid "Set as Default"
 msgstr "Définir par défaut"
 
-#: bin/debpilot:2682
+#: bin/debpilot:2805
 msgid "Do not ask again"
 msgstr "Ne plus demander"
 
-#: bin/debpilot:2703
-msgid ""
-"Choose or drop .deb, .AppImage, .flatpakref, .flatpak files, or a package "
-"folder here to install."
-msgstr ""
-"Choisissez ou déposez des fichiers .deb, .AppImage, .flatpakref, .flatpak ou "
-"un dossier pour installer."
+#: bin/debpilot:2826
+msgid "Choose or drop .deb, .AppImage, .flatpakref, .flatpak files, or a package folder here to install."
+msgstr "Choisissez ou déposez des fichiers .deb, .AppImage, .flatpakref, .flatpak ou un dossier pour installer."
 
-#: bin/debpilot:2711
+#: bin/debpilot:2834
 msgid "Unable to Read Package"
 msgstr "Impossible de lire le paquet"
 
-#: bin/debpilot:2747 bin/debpilot:4668
+#: bin/debpilot:2871 bin/debpilot:5304
 msgid "Install"
 msgstr "Installer"
 
-#: bin/debpilot:2753 bin/debpilot:3872 bin/debpilot:4127 bin/debpilot:4261
-#: bin/debpilot:4672
+#: bin/debpilot:2877 bin/debpilot:4454 bin/debpilot:4737 bin/debpilot:4871
+#: bin/debpilot:5308
 msgid "Uninstall"
 msgstr "Désinstaller"
 
-#: bin/debpilot:2792
+#: bin/debpilot:2916
 msgid "Dismiss"
 msgstr "Fermer"
 
-#: bin/debpilot:2810
+#: bin/debpilot:2934
 msgid "Package Information"
 msgstr "Informations sur le paquet"
 
-#: bin/debpilot:2819 bin/debpilot-cli:139
+#: bin/debpilot:2943 bin/debpilot-cli:139
 msgid "Version"
 msgstr "Version"
 
-#: bin/debpilot:2839 bin/debpilot-cli:140
+#: bin/debpilot:2963 bin/debpilot-cli:140
 msgid "Architecture"
 msgstr "Architecture"
 
-#: bin/debpilot:2840
+#: bin/debpilot:2964
 msgid "Size"
 msgstr "Taille"
 
-#: bin/debpilot:2841 bin/debpilot:4350 bin/debpilot:4897 bin/debpilot:4949
+#: bin/debpilot:2965 bin/debpilot:4961 bin/debpilot:5541 bin/debpilot:5593
 msgid "Maintainer"
 msgstr "Mainteneur"
 
-#: bin/debpilot:2842
+#: bin/debpilot:2966
 msgid "Package Path"
 msgstr "Chemin du paquet"
 
-#: bin/debpilot:2848 bin/debpilot-cli:147
+#: bin/debpilot:2972 bin/debpilot-cli:147
 msgid "Packages"
 msgstr "Paquets"
 
-#: bin/debpilot:2849 bin/debpilot:4585
+#: bin/debpilot:2973 bin/debpilot:5206
 msgid "Deselect All"
 msgstr "Tout désélectionner"
 
-#: bin/debpilot:2873
+#: bin/debpilot:2997
 msgid "AppImage Integration Options"
 msgstr "Options d'intégration AppImage"
 
-#: bin/debpilot:2875
+#: bin/debpilot:2999
 msgid "Run without FUSE (compatibility mode)"
 msgstr "Exécuter sans FUSE (mode compatibilité)"
 
-#: bin/debpilot:2876
+#: bin/debpilot:3000
 msgid "Sets APPIMAGE_EXTRACT_AND_RUN=1 so it launches without libfuse2"
 msgstr "Définit APPIMAGE_EXTRACT_AND_RUN=1 pour démarrer sans libfuse2"
 
-#: bin/debpilot:2879
+#: bin/debpilot:3003
 msgid "Launch with --no-sandbox"
 msgstr "Lancer avec --no-sandbox"
 
-#: bin/debpilot:2880
+#: bin/debpilot:3004
 msgid "Optional workaround for Electron AppImages restricted by AppArmor"
-msgstr ""
-"Contournement optionnel pour les AppImages Electron limités par AppArmor"
+msgstr "Contournement optionnel pour les AppImages Electron limités par AppArmor"
 
-#: bin/debpilot:2882
+#: bin/debpilot:3006
 msgid "Install Location"
 msgstr "Emplacement d'installation"
 
-#: bin/debpilot:2886
+#: bin/debpilot:3010
 msgid "Reset to default folder"
 msgstr "Rétablir le dossier par défaut"
 
-#: bin/debpilot:2895
+#: bin/debpilot:3019
 msgid "Change"
 msgstr "Modifier"
 
-#: bin/debpilot:2896
+#: bin/debpilot:3020
 msgid "Change install folder…"
 msgstr "Changer le dossier d'installation…"
 
-#: bin/debpilot:2904
+#: bin/debpilot:3028
 msgid "Desktop Shortcut"
 msgstr "Raccourci bureau"
 
-#: bin/debpilot:2913
+#: bin/debpilot:3037
 msgid "APT Dependency Analysis"
 msgstr "Analyse des dépendances APT"
 
-#: bin/debpilot:2915 bin/debpilot:4355 bin/debpilot:4510
+#: bin/debpilot:3039 bin/debpilot:4973
 msgid "Analyzing dependencies…"
 msgstr "Analyse des dépendances…"
 
-#: bin/debpilot:2916 bin/debpilot:4356 bin/debpilot:4511
+#: bin/debpilot:3040 bin/debpilot:4974
 msgid "Checking required packages…"
 msgstr "Vérification des paquets requis…"
 
-#: bin/debpilot:2933
+#: bin/debpilot:3058
 msgid "Details"
 msgstr "Détails"
 
-#: bin/debpilot:2950
-msgid "Execution Log & Terminal Input"
-msgstr "Journal d'exécution et entrée terminal"
+#: bin/debpilot:3075
+msgid "Operation Log"
+msgstr "Journal d'opération"
 
-#: bin/debpilot:2952
-msgid "APT Output Details"
-msgstr "Détails de sortie APT"
+#: bin/debpilot:3077
+msgid "Output Details"
+msgstr "Détails de la sortie"
 
-#: bin/debpilot:2953
-msgid "Click to view log and terminal input"
-msgstr "Cliquer pour afficher le journal et l’entrée du terminal"
+#: bin/debpilot:3078
+msgid "Click to view log"
+msgstr "Cliquer pour afficher le journal"
 
-#: bin/debpilot:2977
-msgid "Send input to background terminal (e.g. y / n / option), press Enter…"
-msgstr ""
-"Envoyer une entrée au terminal (ex. y / n / option), appuyez sur Entrée…"
+#: bin/debpilot:3102
+msgid "Enter response…"
+msgstr "Saisir une réponse…"
 
-#: bin/debpilot:2983
+#: bin/debpilot:3110
 msgid "Enter"
 msgstr "Entrée"
 
-#: bin/debpilot:2988
+#: bin/debpilot:3116
 msgid "Send"
 msgstr "Envoyer"
 
-#: bin/debpilot:3017
+#: bin/debpilot:3146
 msgid "Refreshing…"
 msgstr "Actualisation…"
 
-#: bin/debpilot:3027
+#: bin/debpilot:3156
 msgid "Refresh installed apps"
 msgstr "Actualiser les applications installées"
 
-#: bin/debpilot:3038
+#: bin/debpilot:3167
 msgid "Search app name, package name, or summary…"
 msgstr "Rechercher un nom, paquet ou résumé…"
 
-#: bin/debpilot:3052 bin/debpilot:3063
+#: bin/debpilot:3181 bin/debpilot:3192
 msgid "User Installed"
 msgstr "Utilisateur"
 
-#: bin/debpilot:3053 bin/debpilot:3064
+#: bin/debpilot:3182 bin/debpilot:3193
 msgid "System Apps"
 msgstr "Système"
 
-#: bin/debpilot:3085 bin/debpilot:3725
+#: bin/debpilot:3214 bin/debpilot:4307
 msgid "Uninstall Selected"
 msgstr "Désinstaller la sélection"
 
-#: bin/debpilot:3107
+#: bin/debpilot:3236
 msgid "Scanning installed desktop applications…"
 msgstr "Analyse des applications installées…"
 
-#: bin/debpilot:3119
+#: bin/debpilot:3248
 msgid "No matching installed desktop apps"
 msgstr "Aucune application bureau installée correspondante"
 
-#: bin/debpilot:3170
+#: bin/debpilot:3289
+msgid "Checking…"
+msgstr "Vérification…"
+
+#: bin/debpilot:3299
+msgid "Check for updates"
+msgstr "Rechercher des mises à jour"
+
+#: bin/debpilot:3321
+msgid "Refresh with Authorization"
+msgstr "Actualiser avec autorisation"
+
+#: bin/debpilot:3336 bin/debpilot:3759
+msgid "Update All"
+msgstr "Tout mettre à jour"
+
+#: bin/debpilot:3357
+msgid "Checking for available updates…"
+msgstr "Recherche des mises à jour disponibles…"
+
+#: bin/debpilot:3373
+msgid "Everything is up to date"
+msgstr "Tout est à jour"
+
+#: bin/debpilot:3422
 msgid "Choose Package Files…"
 msgstr "Choisir des paquets…"
 
-#: bin/debpilot:3176
+#: bin/debpilot:3428
 msgid "Open Folder…"
 msgstr "Ouvrir un dossier…"
 
-#: bin/debpilot:3184
+#: bin/debpilot:3436
 msgid "Installed Desktop Apps…"
 msgstr "Applications installées…"
 
-#: bin/debpilot:3597
-msgid "AppImage"
-msgstr "AppImage"
+#: bin/debpilot:3640
+#, python-brace-format
+msgid "Software Updates ({count})"
+msgstr "Mises à jour logicielles ({count})"
 
-#: bin/debpilot:3599 bin/debpilot:3611 bin/debpilot:4281
+#: bin/debpilot:3755
+#, python-brace-format
+msgid "Update All ({count})"
+msgstr "Tout mettre à jour ({count})"
+
+#: bin/debpilot:3757
+#, python-brace-format
+msgid "Update Selected ({count})"
+msgstr "Mettre à jour la sélection ({count})"
+
+#: bin/debpilot:3777
+msgid "Automatic APT refresh requires authorization; showing cached updates"
+msgstr "L'actualisation APT automatique nécessite une autorisation ; affichage des mises à jour en cache"
+
+#: bin/debpilot:3783
+#, python-brace-format
+msgid "APT refresh: {err}"
+msgstr "Actualisation APT : {err}"
+
+#: bin/debpilot:3813 bin/debpilot:4181 bin/debpilot:4193 bin/debpilot:4891
 msgid "Flatpak"
 msgstr "Flatpak"
 
-#: bin/debpilot:3601
+#: bin/debpilot:3814 bin/debpilot:4183
 msgid "Snap"
 msgstr "Snap"
 
-#: bin/debpilot:3609
+#: bin/debpilot:3888
+msgid "Security"
+msgstr "Sécurité"
+
+#: bin/debpilot:3935 bin/debpilot:3955
+msgid "Updating Flatpak packages…"
+msgstr "Mise à jour des paquets Flatpak…"
+
+#: bin/debpilot:4179
+msgid "AppImage"
+msgstr "AppImage"
+
+#: bin/debpilot:4191
 msgid "Local"
 msgstr "Local"
 
-#: bin/debpilot:3613
+#: bin/debpilot:4195
 msgid "Snap Store"
 msgstr "Snap Store"
 
-#: bin/debpilot:3615
+#: bin/debpilot:4197
 msgid "3rd-Party"
 msgstr "Dépôt tiers"
 
-#: bin/debpilot:3617
+#: bin/debpilot:4199
 msgid "Official Repo"
 msgstr "Dépôt officiel"
 
-#: bin/debpilot:3645
+#: bin/debpilot:4227
 #, python-brace-format
 msgid "Shortcuts: {names}"
 msgstr "Raccourcis : {names}"
 
-#: bin/debpilot:3649
+#: bin/debpilot:4231
 msgid "Publisher"
 msgstr "Éditeur"
 
-#: bin/debpilot:3651 bin/debpilot:4138 bin/debpilot:4280
+#: bin/debpilot:4233 bin/debpilot:4748 bin/debpilot:4890
 msgid "Source"
 msgstr "Source"
 
-#: bin/debpilot:3675
+#: bin/debpilot:4257
 #, python-brace-format
 msgid "Uninstall {app}…"
 msgstr "Désinstaller {app}…"
 
-#: bin/debpilot:3698
+#: bin/debpilot:4280
 #, python-brace-format
 msgid "User Installed ({count})"
 msgstr "Utilisateur ({count})"
 
-#: bin/debpilot:3699
+#: bin/debpilot:4281
 #, python-brace-format
 msgid "System Apps ({count})"
 msgstr "Système ({count})"
 
-#: bin/debpilot:3725
+#: bin/debpilot:4307
 #, python-brace-format
 msgid "Uninstall Selected ({count})"
 msgstr "Désinstaller la sélection ({count})"
 
-#: bin/debpilot:3799
+#: bin/debpilot:4381
 #, python-brace-format
 msgid "Uninstall {count} apps?"
 msgstr "Désinstaller {count} applications ?"
 
-#: bin/debpilot:3801 bin/debpilot:5250
+#: bin/debpilot:4383 bin/debpilot:5920
 #, python-brace-format
 msgid "Uninstall {pkg}?"
 msgstr "Désinstaller {pkg} ?"
 
-#: bin/debpilot:3805 bin/debpilot:5255
+#: bin/debpilot:4387 bin/debpilot:5925
 #, python-brace-format
-msgid ""
-"⚠ Warning: Essential system packages are included ({pkgs}). Removing them "
-"may break your system."
-msgstr ""
-"⚠ Avertissement : des paquets système essentiels sont inclus ({pkgs}). Les "
-"supprimer peut casser le système."
+msgid "⚠ Warning: Essential system packages are included ({pkgs}). Removing them may break your system."
+msgstr "⚠ Avertissement : des paquets système essentiels sont inclus ({pkgs}). Les supprimer peut casser le système."
 
-#: bin/debpilot:3819
+#: bin/debpilot:4401
 msgid "Delete user data & config"
 msgstr "Supprimer les données et la configuration"
 
-#: bin/debpilot:3822
+#: bin/debpilot:4404
 msgid "Purge app data & snapshot"
 msgstr "Purger les données et l’instantané"
 
-#: bin/debpilot:3823
+#: bin/debpilot:4405
 msgid "Removes Snap without saving a backup snapshot (snap remove --purge)"
-msgstr ""
-"Supprime Snap sans enregistrer d’instantané de sauvegarde (snap remove --"
-"purge)"
+msgstr "Supprime Snap sans enregistrer d’instantané de sauvegarde (snap remove --purge)"
 
-#: bin/debpilot:3825
+#: bin/debpilot:4407
 msgid "Delete app data & configuration"
 msgstr "Supprimer les données et la configuration"
 
-#: bin/debpilot:3826
+#: bin/debpilot:4408
 msgid "Also remove Flatpak user data (~/.var/app)"
 msgstr "Supprimer aussi les données utilisateur Flatpak (~/.var/app)"
 
-#: bin/debpilot:3828 bin/debpilot:3831 bin/debpilot:3834
+#: bin/debpilot:4410 bin/debpilot:4413 bin/debpilot:4416
 msgid "Purge configuration files & app data"
 msgstr "Purger la configuration et les données"
 
-#: bin/debpilot:3829
+#: bin/debpilot:4411
 msgid "Also remove configs, user data, and detected folders"
-msgstr ""
-"Supprimer aussi les configurations, données utilisateur et dossiers détectés"
+msgstr "Supprimer aussi les configurations, données utilisateur et dossiers détectés"
 
-#: bin/debpilot:3832
+#: bin/debpilot:4414
 msgid "Also remove configs, user data, and Snap snapshots"
-msgstr ""
-"Supprimer aussi les configurations, données utilisateur et instantanés Snap"
+msgstr "Supprimer aussi les configurations, données utilisateur et instantanés Snap"
 
-#: bin/debpilot:3835
+#: bin/debpilot:4417
 msgid "Also remove .deb configs and Flatpak user data"
 msgstr "Supprimer aussi les configs .deb et les données Flatpak"
 
-#: bin/debpilot:3842 bin/debpilot:5273 bin/debpilot:5438
+#: bin/debpilot:4424 bin/debpilot:5943 bin/debpilot:6108
 msgid "Removal Impact"
 msgstr "Impact de la suppression"
 
-#: bin/debpilot:3843
+#: bin/debpilot:4425
 msgid "Checking dependent .deb packages affected by removal…"
 msgstr "Vérification des paquets .deb dépendants…"
 
-#: bin/debpilot:3855
+#: bin/debpilot:4437
 #, python-brace-format
 msgid "View data folders ({count})"
 msgstr "Voir les dossiers de données ({count})"
 
-#: bin/debpilot:3871 bin/debpilot:5167 bin/debpilot:5238 bin/debpilot:5294
+#: bin/debpilot:4453 bin/debpilot:5837 bin/debpilot:5908 bin/debpilot:5964
 msgid "Cancel"
 msgstr "Annuler"
 
-#: bin/debpilot:3872 bin/debpilot:3880 bin/debpilot:5295 bin/debpilot:5301
+#: bin/debpilot:4454 bin/debpilot:4462 bin/debpilot:5965 bin/debpilot:5971
 msgid "Uninstall Only"
 msgstr "Désinstaller uniquement"
 
-#: bin/debpilot:3880 bin/debpilot:5301
+#: bin/debpilot:4462 bin/debpilot:5971
 msgid "Purge Completely"
 msgstr "Purger complètement"
 
-#: bin/debpilot:3938
+#: bin/debpilot:4520
 msgid "An operation is in progress, please wait"
 msgstr "Une opération est en cours, veuillez patienter"
 
-#: bin/debpilot:3949 bin/debpilot:3955
+#: bin/debpilot:4531 bin/debpilot:4537
 msgid "Please drop .deb, .AppImage, .flatpakref, .flatpak files, or a folder"
-msgstr ""
-"Déposez des fichiers .deb, .AppImage, .flatpakref, .flatpak ou un dossier"
+msgstr "Déposez des fichiers .deb, .AppImage, .flatpakref, .flatpak ou un dossier"
 
-#: bin/debpilot:3964
+#: bin/debpilot:4546
 msgid "Choose Package Files"
 msgstr "Choisir des paquets"
 
-#: bin/debpilot:3968
+#: bin/debpilot:4550
 msgid "Supported Packages (*.deb, *.AppImage, *.flatpakref, *.flatpak)"
 msgstr "Paquets pris en charge (*.deb, *.AppImage, *.flatpakref, *.flatpak)"
 
-#: bin/debpilot:3974
+#: bin/debpilot:4556
 msgid "Debian Packages (*.deb)"
 msgstr "Paquets Debian (*.deb)"
 
-#: bin/debpilot:3979
+#: bin/debpilot:4561
 msgid "AppImage (*.AppImage)"
 msgstr "AppImage (*.AppImage)"
 
-#: bin/debpilot:3985
+#: bin/debpilot:4567
 msgid "Flatpak (*.flatpakref, *.flatpak)"
 msgstr "Flatpak (*.flatpakref, *.flatpak)"
 
-#: bin/debpilot:4011
+#: bin/debpilot:4593
 msgid "Choose Folder Containing .deb Packages"
 msgstr "Choisir un dossier de paquets .deb"
 
-#: bin/debpilot:4033
+#: bin/debpilot:4641
 #, python-brace-format
 msgid "Extracted package icon: /{path}"
 msgstr "Icône extraite du paquet : /{path}"
 
-#: bin/debpilot:4035
+#: bin/debpilot:4643
 msgid "Extracted application icon from package"
 msgstr "Icône de l'application extraite du paquet"
 
-#: bin/debpilot:4050
+#: bin/debpilot:4658
 #, python-brace-format
 msgid "Theme icon: {name}"
 msgstr "Icône du thème : {name}"
 
-#: bin/debpilot:4068
+#: bin/debpilot:4676
 msgid "No standalone application icon found; showing default package icon"
 msgstr "Aucune icône autonome trouvée ; affichage de l'icône par défaut"
 
-#: bin/debpilot:4109
+#: bin/debpilot:4719
 msgid "AppImage portable desktop application"
 msgstr "Application bureau portable AppImage"
 
-#: bin/debpilot:4118 bin/debpilot:4123
+#: bin/debpilot:4728 bin/debpilot:4733
 msgid "Install AppImage"
 msgstr "Installer l'AppImage"
 
-#: bin/debpilot:4119
+#: bin/debpilot:4729
 msgid "Upgrade AppImage"
 msgstr "Mettre à niveau l'AppImage"
 
-#: bin/debpilot:4120
+#: bin/debpilot:4730
 msgid "Reinstall AppImage"
 msgstr "Réinstaller l'AppImage"
 
-#: bin/debpilot:4121
+#: bin/debpilot:4731
 msgid "Downgrade AppImage"
 msgstr "Rétrograder l'AppImage"
 
-#: bin/debpilot:4139
+#: bin/debpilot:4749
 msgid "Local AppImage file (no root required)"
 msgstr "Fichier AppImage local (sans droits root)"
 
-#: bin/debpilot:4145
+#: bin/debpilot:4755
 msgid "Extracted from embedded .desktop"
 msgstr "Extrait du .desktop intégré"
 
-#: bin/debpilot:4147
+#: bin/debpilot:4757
 msgid "Auto-generated fallback shortcut"
 msgstr "Raccourci de secours généré automatiquement"
 
-#: bin/debpilot:4155
-msgid ""
-"libfuse2 is not installed; compatibility mode is enabled by default, or "
-"install libfuse2"
-msgstr ""
-"libfuse2 n'est pas installé ; mode compatibilité activé par défaut, ou "
-"installez libfuse2"
+#: bin/debpilot:4765
+msgid "libfuse2 is not installed; compatibility mode is enabled by default, or install libfuse2"
+msgstr "libfuse2 n'est pas installé ; mode compatibilité activé par défaut, ou installez libfuse2"
 
-#: bin/debpilot:4156
+#: bin/debpilot:4766
 msgid "Install libfuse2"
 msgstr "Installer libfuse2"
 
-#: bin/debpilot:4189
+#: bin/debpilot:4799
 msgid "Choose AppImage Install Folder"
 msgstr "Choisir le dossier d'installation AppImage"
 
-#: bin/debpilot:4238
+#: bin/debpilot:4848
 msgid "Flatpak application"
 msgstr "Application Flatpak"
 
-#: bin/debpilot:4247
+#: bin/debpilot:4857
 msgid "Install Flatpak Runtime & Flathub"
 msgstr "Installer Flatpak et Flathub"
 
-#: bin/debpilot:4251
+#: bin/debpilot:4861
 msgid "Flatpak runtime is not installed yet"
 msgstr "L'environnement Flatpak n'est pas encore installé"
 
-#: bin/debpilot:4252 bin/debpilot:4257
+#: bin/debpilot:4862 bin/debpilot:4867
 msgid "Install Flatpak"
 msgstr "Installer Flatpak"
 
-#: bin/debpilot:4257
+#: bin/debpilot:4867
 msgid "Reinstall Flatpak"
 msgstr "Réinstaller Flatpak"
 
-#: bin/debpilot:4266
-msgid ""
-"Flatpak installed. Log out and back in once so your app menu picks up "
-"Flatpak shortcuts."
-msgstr ""
-"Flatpak est installé. Déconnectez-vous puis reconnectez-vous une fois pour "
-"actualiser le menu."
+#: bin/debpilot:4876
+msgid "Flatpak installed. Log out and back in once so your app menu picks up Flatpak shortcuts."
+msgstr "Flatpak est installé. Déconnectez-vous puis reconnectez-vous une fois pour actualiser le menu."
 
-#: bin/debpilot:4275
+#: bin/debpilot:4885
 #, python-brace-format
 msgid "{size} (metadata file)"
 msgstr "{size} (métadonnées)"
 
-#: bin/debpilot:4304
+#: bin/debpilot:4914
 msgid "Not run yet"
 msgstr "Pas encore exécuté"
 
-#: bin/debpilot:4321
-msgid ""
-"Cannot mix .deb packages with AppImage or Flatpak files. Please open them "
-"separately."
-msgstr ""
-"Impossible de mélanger des paquets .deb avec AppImage ou Flatpak. Ouvrez-les "
-"séparément."
+#: bin/debpilot:4931
+msgid "Cannot mix .deb packages with AppImage or Flatpak files. Please open them separately."
+msgstr "Impossible de mélanger des paquets .deb avec AppImage ou Flatpak. Ouvrez-les séparément."
 
-#: bin/debpilot:4358 bin/debpilot:4513
+#: bin/debpilot:4976
 msgid "Analyzing…"
 msgstr "Analyse…"
 
-#: bin/debpilot:4411
+#: bin/debpilot:5033
 msgid "Batch package bundle"
 msgstr "Ensemble de paquets"
 
-#: bin/debpilot:4422
+#: bin/debpilot:5044
 msgid "New Install"
 msgstr "Nouvelle installation"
 
-#: bin/debpilot:4423
+#: bin/debpilot:5045
 msgid "Upgrade"
 msgstr "Mise à niveau"
 
-#: bin/debpilot:4424
+#: bin/debpilot:5046
 msgid "Same Version"
 msgstr "Même version"
 
-#: bin/debpilot:4425
+#: bin/debpilot:5047
 msgid "Downgrade"
 msgstr "Rétrogradation"
 
-#: bin/debpilot:4426
+#: bin/debpilot:5048
 msgid "Needs Repair"
 msgstr "À réparer"
 
-#: bin/debpilot:4427
+#: bin/debpilot:5049
 msgid "Residual Config"
 msgstr "Config résiduelle"
 
-#: bin/debpilot:4504
-msgid "No packages selected"
-msgstr "Aucun paquet sélectionné"
-
-#: bin/debpilot:4505
-msgid "Select one or more packages above"
-msgstr "Sélectionnez un ou plusieurs paquets ci-dessus"
-
-#: bin/debpilot:4529 bin/debpilot:4936
+#: bin/debpilot:5150 bin/debpilot:5581
 #, python-brace-format
 msgid "{count} packages selected"
 msgstr "{count} paquets sélectionnés"
 
-#: bin/debpilot:4541
+#: bin/debpilot:5162
 #, python-brace-format
 msgid "{count} Selected Packages"
 msgstr "{count} paquets sélectionnés"
 
-#: bin/debpilot:4554
+#: bin/debpilot:5175
 #, python-brace-format
 msgid "No packages selected ({total} available)"
 msgstr "Aucun paquet sélectionné ({total} disponibles)"
 
-#: bin/debpilot:4557
+#: bin/debpilot:5178
 #, python-brace-format
 msgid "{total} packages"
 msgstr "{total} paquets"
 
-#: bin/debpilot:4559
+#: bin/debpilot:5180
 #, python-brace-format
 msgid "{selected} / {total} selected"
 msgstr "{selected} / {total} sélectionnés"
 
-#: bin/debpilot:4567
+#: bin/debpilot:5188
 #, python-brace-format
 msgid "{count} new"
 msgstr "{count} nouveaux"
 
-#: bin/debpilot:4569
+#: bin/debpilot:5190
 #, python-brace-format
 msgid "{count} upgrade"
 msgstr "{count} à mettre à niveau"
 
-#: bin/debpilot:4571
+#: bin/debpilot:5192
 #, python-brace-format
 msgid "{count} installed"
 msgstr "{count} installés"
 
-#: bin/debpilot:4573
+#: bin/debpilot:5194
 #, python-brace-format
 msgid "{count} downgrade"
 msgstr "{count} rétrogradations"
 
-#: bin/debpilot:4577
+#: bin/debpilot:5198
 #, python-brace-format
 msgid "{pkg_size} · Installed {inst_size}"
 msgstr "{pkg_size} · Installé {inst_size}"
 
-#: bin/debpilot:4583
+#: bin/debpilot:5204
 #, python-brace-format
 msgid "Packages ({selected}/{total})"
 msgstr "Paquets ({selected}/{total})"
 
-#: bin/debpilot:4585
+#: bin/debpilot:5206
 msgid "Select All"
 msgstr "Tout sélectionner"
 
-#: bin/debpilot:4589
+#: bin/debpilot:5210
 msgid "Install Packages"
 msgstr "Installer les paquets"
 
-#: bin/debpilot:4596
+#: bin/debpilot:5217
 #, python-brace-format
 msgid "Reinstall ({count})"
 msgstr "Réinstaller ({count})"
 
-#: bin/debpilot:4598
+#: bin/debpilot:5219
 #, python-brace-format
 msgid "Install / Downgrade ({count})"
 msgstr "Installer / Rétrograder ({count})"
 
-#: bin/debpilot:4600
+#: bin/debpilot:5221
 #, python-brace-format
 msgid "Upgrade ({count})"
 msgstr "Mettre à niveau ({count})"
 
-#: bin/debpilot:4602
+#: bin/debpilot:5223
 #, python-brace-format
 msgid "Install ({count})"
 msgstr "Installer ({count})"
 
-#: bin/debpilot:4609
+#: bin/debpilot:5230
 #, python-brace-format
 msgid "Purge ({count})"
 msgstr "Purger ({count})"
 
-#: bin/debpilot:4611
+#: bin/debpilot:5232
 #, python-brace-format
 msgid "Uninstall ({count})"
 msgstr "Désinstaller ({count})"
 
-#: bin/debpilot:4620
+#: bin/debpilot:5241
 #, python-brace-format
 msgid "~{size}"
 msgstr "env. {size}"
 
-#: bin/debpilot:4628
+#: bin/debpilot:5249
 #, python-brace-format
 msgid "Package {file_size}  /  Installed {inst_size}"
 msgstr "Paquet {file_size}  /  Installé {inst_size}"
 
-#: bin/debpilot:4661 bin/debpilot:4666
+#: bin/debpilot:5297 bin/debpilot:5302
 msgid "Install Package"
 msgstr "Installer le paquet"
 
-#: bin/debpilot:4662
+#: bin/debpilot:5298
 msgid "Upgrade Package"
 msgstr "Mettre à niveau le paquet"
 
-#: bin/debpilot:4663
+#: bin/debpilot:5299
 msgid "Reinstall Package"
 msgstr "Réinstaller le paquet"
 
-#: bin/debpilot:4664
+#: bin/debpilot:5300
 msgid "Downgrade Package"
 msgstr "Rétrograder le paquet"
 
-#: bin/debpilot:4665
+#: bin/debpilot:5301
 msgid "Repair & Install"
 msgstr "Réparer et installer"
 
-#: bin/debpilot:4672 bin/debpilot:5239
+#: bin/debpilot:5308 bin/debpilot:5909
 msgid "Purge Config"
 msgstr "Purger la config"
 
-#: bin/debpilot:4678
+#: bin/debpilot:5314
 #, python-brace-format
 msgid "{version} (residual config from {installed})"
 msgstr "{version} (configuration résiduelle de {installed})"
 
-#: bin/debpilot:4682
+#: bin/debpilot:5318
 #, python-brace-format
 msgid "{version} (residual config files present)"
 msgstr "{version} (fichiers de configuration résiduels présents)"
 
-#: bin/debpilot:4688
+#: bin/debpilot:5324
 #, python-brace-format
 msgid "{version} (installed: {installed})"
 msgstr "{version} (installé : {installed})"
 
-#: bin/debpilot:4714
+#: bin/debpilot:5350
 #, python-brace-format
 msgid "Declared dependencies: {deps}"
 msgstr "Dépendances déclarées : {deps}"
 
-#: bin/debpilot:4714
+#: bin/debpilot:5350
 msgid "None"
 msgstr "Aucune"
 
-#: bin/debpilot:4728
+#: bin/debpilot:5365
 msgid "Dependency simulation failed"
 msgstr "Échec de la simulation des dépendances"
 
-#: bin/debpilot:4729
+#: bin/debpilot:5366
 msgid "Expand for details, or try refreshing apt sources"
 msgstr "Dépliez pour voir les détails ou actualisez les dépôts apt"
 
-#: bin/debpilot:4730 bin/debpilot:5328
+#: bin/debpilot:5367 bin/debpilot:5998
 msgid "Unknown simulation error"
 msgstr "Erreur de simulation inconnue"
 
-#: bin/debpilot:4734
+#: bin/debpilot:5371
 msgid "Previous dpkg run was interrupted and must be repaired first"
 msgstr "Une exécution dpkg précédente a été interrompue et doit être réparée"
 
-#: bin/debpilot:4735 bin/debpilot:6113
+#: bin/debpilot:5372 bin/debpilot:6803
 msgid "Repair dpkg"
 msgstr "Réparer dpkg"
 
-#: bin/debpilot:4740
+#: bin/debpilot:5377
 msgid "Dependency resolution failed; package index may be outdated"
-msgstr ""
-"Échec de résolution des dépendances ; l'index des paquets est peut-être "
-"obsolète"
+msgstr "Échec de résolution des dépendances ; l'index des paquets est peut-être obsolète"
 
-#: bin/debpilot:4741
+#: bin/debpilot:5378
 msgid "Update & Install"
 msgstr "Mettre à jour et installer"
 
-#: bin/debpilot:4749
-#, python-brace-format
-msgid "{count} new dependencies"
-msgstr "{count} nouvelles dépendances"
-
-#: bin/debpilot:4750
-msgid ""
-"Packages to be installed:\n"
-"  "
-msgstr ""
-"Paquets à installer :\n"
-"  "
-
-#: bin/debpilot:4752
-#, python-brace-format
-msgid "{count} packages to upgrade"
-msgstr "{count} paquets à mettre à niveau"
-
-#: bin/debpilot:4753
-msgid ""
-"Packages to be upgraded:\n"
-"  "
-msgstr ""
-"Paquets à mettre à niveau :\n"
-"  "
-
-#: bin/debpilot:4755
+#: bin/debpilot:5386
 #, python-brace-format
 msgid "{count} conflicting packages to remove"
 msgstr "{count} paquets en conflit à supprimer"
 
-#: bin/debpilot:4756
+#: bin/debpilot:5388
+msgid "Click to expand dependency list"
+msgstr "Cliquez pour afficher la liste des dépendances"
+
+#: bin/debpilot:5390
 msgid ""
 "⚠ Conflicting packages to be removed:\n"
 "  "
@@ -899,370 +898,325 @@ msgstr ""
 "⚠ Paquets en conflit qui seront supprimés :\n"
 "  "
 
-#: bin/debpilot:4759
-msgid "All dependencies satisfied"
-msgstr "Toutes les dépendances sont satisfaites"
-
-#: bin/debpilot:4760
-msgid "No additional packages required"
-msgstr "Aucun paquet supplémentaire requis"
-
-#: bin/debpilot:4764
-msgid "Click to expand dependency list"
-msgstr "Cliquez pour afficher la liste des dépendances"
-
-#: bin/debpilot:4968 bin/debpilot:6142
+#: bin/debpilot:5615 bin/debpilot:6832
 msgid "Finished (click to view log)"
 msgstr "Terminé (cliquez pour voir le journal)"
 
-#: bin/debpilot:4975 bin/debpilot:4978 bin/debpilot:5760 bin/debpilot:6141
+#: bin/debpilot:5622 bin/debpilot:5625 bin/debpilot:6436 bin/debpilot:6831
 #: lib/debpilot_formats.py:1081
 msgid "Completed"
 msgstr "Terminé"
 
-#: bin/debpilot:4980 bin/debpilot:6201
+#: bin/debpilot:5627 bin/debpilot:6891
 #, python-brace-format
 msgid "Failed (exit code: {code})"
 msgstr "Échec (code de sortie : {code})"
 
-#: bin/debpilot:5040
-msgid ""
-"Modern GTK4/Libadwaita GUI installer for local .deb, AppImage, and Flatpak "
-"packages."
-msgstr ""
-"Installateur GTK4/Libadwaita moderne pour paquets .deb, AppImage et Flatpak."
+#: bin/debpilot:5710
+msgid "Modern GTK4/Libadwaita GUI installer for local .deb, AppImage, and Flatpak packages."
+msgstr "Installateur GTK4/Libadwaita moderne pour paquets .deb, AppImage et Flatpak."
 
-#: bin/debpilot:5050
+#: bin/debpilot:5720
 msgid "DebPilot opens .deb files"
 msgstr "DebPilot ouvre les fichiers .deb"
 
-#: bin/debpilot:5055
+#: bin/debpilot:5725
 msgid "Not currently the default app"
 msgstr "Pas encore définie par défaut"
 
-#: bin/debpilot:5060
+#: bin/debpilot:5730
 msgid "Desktop entry not installed"
 msgstr "Entrée bureau non installée"
 
-#: bin/debpilot:5070
+#: bin/debpilot:5740
 msgid "DebPilot set as default handler for .deb files"
 msgstr "DebPilot défini comme application par défaut pour .deb"
 
-#: bin/debpilot:5072
+#: bin/debpilot:5742
 msgid "Failed to set default handler; please set it via file manager"
-msgstr ""
-"Échec de la configuration par défaut ; utilisez le gestionnaire de fichiers"
+msgstr "Échec de la configuration par défaut ; utilisez le gestionnaire de fichiers"
 
-#: bin/debpilot:5136 bin/debpilot:5334
+#: bin/debpilot:5806 bin/debpilot:6004
 #, python-brace-format
 msgid ", and {more} more"
 msgstr ", et {more} autres"
 
-#: bin/debpilot:5137
+#: bin/debpilot:5807
 #, python-brace-format
 msgid "Continuing will downgrade: {pkgs}."
 msgstr "Continuer rétrogradera : {pkgs}."
 
-#: bin/debpilot:5144
+#: bin/debpilot:5814
 #, python-brace-format
-msgid ""
-"{pkg} {installed} is currently installed. Continuing will downgrade it to "
-"{version}."
-msgstr ""
-"{pkg} {installed} est actuellement installé. Continuer le rétrogradera vers "
-"{version}."
+msgid "{pkg} {installed} is currently installed. Continuing will downgrade it to {version}."
+msgstr "{pkg} {installed} est actuellement installé. Continuer le rétrogradera vers {version}."
 
-#: bin/debpilot:5155
+#: bin/debpilot:5825
 msgid ""
 "Due to dependency conflicts, the following packages will be removed:\n"
 "• "
 msgstr ""
-"En raison de conflits de dépendances, les paquets suivants seront "
-"supprimés :\n"
+"En raison de conflits de dépendances, les paquets suivants seront supprimés :\n"
 "• "
 
-#: bin/debpilot:5164
+#: bin/debpilot:5834
 msgid "Continue Installation?"
 msgstr "Poursuivre l'installation ?"
 
-#: bin/debpilot:5168
+#: bin/debpilot:5838
 msgid "Continue"
 msgstr "Continuer"
 
-#: bin/debpilot:5230
+#: bin/debpilot:5900
 #, python-brace-format
 msgid "Purge residual config for {count} packages?"
 msgstr "Purger la config résiduelle de {count} paquets ?"
 
-#: bin/debpilot:5232
+#: bin/debpilot:5902
 #, python-brace-format
 msgid "Purge residual config for {pkg}?"
 msgstr "Purger la configuration résiduelle de {pkg} ?"
 
-#: bin/debpilot:5236
-msgid ""
-"This package is removed, but configuration files remain. Purging will delete "
-"them completely."
-msgstr ""
-"Ce paquet est supprimé, mais des fichiers de configuration subsistent. La "
-"purge les supprimera définitivement."
+#: bin/debpilot:5906
+msgid "This package is removed, but configuration files remain. Purging will delete them completely."
+msgstr "Ce paquet est supprimé, mais des fichiers de configuration subsistent. La purge les supprimera définitivement."
 
-#: bin/debpilot:5248
+#: bin/debpilot:5918
 #, python-brace-format
 msgid "Uninstall {count} packages?"
 msgstr "Désinstaller {count} paquets ?"
 
-#: bin/debpilot:5263
+#: bin/debpilot:5933
 msgid "Purge configuration files"
 msgstr "Purger les fichiers de configuration"
 
-#: bin/debpilot:5264
+#: bin/debpilot:5934
 msgid "Also remove configuration and state data"
 msgstr "Supprimer aussi la configuration et les données d’état"
 
-#: bin/debpilot:5274 bin/debpilot:5439
+#: bin/debpilot:5944 bin/debpilot:6109
 msgid "Checking dependent packages affected by removal…"
 msgstr "Vérification des dépendances affectées…"
 
-#: bin/debpilot:5280
+#: bin/debpilot:5950
 msgid "View related packages"
 msgstr "Afficher les paquets associés"
 
-#: bin/debpilot:5327
+#: bin/debpilot:5997
 msgid "Unable to simulate removal"
 msgstr "Impossible de simuler la suppression"
 
-#: bin/debpilot:5336
+#: bin/debpilot:6006
 #, python-brace-format
 msgid "⚠ Also removes {count} dependent packages"
 msgstr "⚠ Supprime également {count} paquets dépendants"
 
-#: bin/debpilot:5402
+#: bin/debpilot:6072
 #, python-brace-format
 msgid "{count} packages · ~{size}"
 msgstr "{count} paquets · ~{size}"
 
-#: bin/debpilot:5407
+#: bin/debpilot:6077
 #, python-brace-format
 msgid "{count} packages"
 msgstr "{count} paquets"
 
-#: bin/debpilot:5409
+#: bin/debpilot:6079
 msgid "Include related packages"
 msgstr "Inclure les paquets associés"
 
-#: bin/debpilot:5413
+#: bin/debpilot:6083
 #, python-brace-format
 msgid "View related packages ({count})"
 msgstr "Afficher les paquets associés ({count})"
 
-#: bin/debpilot:5470
+#: bin/debpilot:6140
 msgid "Checking suite components & dependent packages…"
 msgstr "Vérification des composants de la suite et des dépendances…"
 
-#: bin/debpilot:5688
+#: bin/debpilot:6364
 msgid "Waiting for administrator authorization…"
 msgstr "En attente d'autorisation administrateur…"
 
-#: bin/debpilot:5693
+#: bin/debpilot:6369
 msgid "Running…"
 msgstr "Exécution…"
 
-#: bin/debpilot:5714
+#: bin/debpilot:6390
 #, python-brace-format
 msgid "Operation failed: {err}"
 msgstr "Échec de l'opération : {err}"
 
-#: bin/debpilot:5737
+#: bin/debpilot:6413
 msgid "Installing AppImage…"
 msgstr "Installation de l'AppImage…"
 
-#: bin/debpilot:5749 bin/debpilot:5763
+#: bin/debpilot:6425 bin/debpilot:6439
 msgid "Removing AppImage…"
 msgstr "Suppression d'AppImage…"
 
-#: bin/debpilot:5759
+#: bin/debpilot:6435
 #, python-brace-format
 msgid "Error removing AppImage: {err}"
 msgstr "Erreur lors de la suppression d'AppImage : {err}"
 
-#: bin/debpilot:5760
+#: bin/debpilot:6436
 msgid "Failed"
 msgstr "Échec"
 
-#: bin/debpilot:5774
+#: bin/debpilot:6450
 msgid "Adding Flathub repository (user)…"
 msgstr "Ajout du dépôt Flathub (utilisateur)…"
 
-#: bin/debpilot:5797 bin/debpilot:5817
+#: bin/debpilot:6473 bin/debpilot:6493
 msgid "Installing Flatpak application…"
 msgstr "Installation de l'application Flatpak…"
 
-#: bin/debpilot:5830 bin/debpilot:5850
+#: bin/debpilot:6506 bin/debpilot:6526
 msgid "Removing Flatpak application…"
 msgstr "Suppression de l'application Flatpak…"
 
-#: bin/debpilot:5963
+#: bin/debpilot:6652
 #, python-brace-format
 msgid "Failed to start privileged helper: {err}"
 msgstr "Impossible de démarrer l'assistant privilégié : {err}"
 
-#: bin/debpilot:5998
+#: bin/debpilot:6687
 msgid "(Configuration file conflict detected; inspect log or choose an action)"
-msgstr ""
-"(Conflit de fichier de configuration détecté ; consultez le journal ou "
-"choisissez une action)"
+msgstr "(Conflit de fichier de configuration détecté ; consultez le journal ou choisissez une action)"
 
-#: bin/debpilot:6004
+#: bin/debpilot:6694
 msgid "Terminal prompt waiting for input — enter response in the log bar below"
 msgstr "Le terminal attend une saisie — répondez dans la barre ci-dessous"
 
-#: bin/debpilot:6021
+#: bin/debpilot:6711
 msgid "Waiting for package configuration…"
 msgstr "En attente de la configuration du paquet…"
 
-#: bin/debpilot:6025
+#: bin/debpilot:6715
 msgid "Continuing installation…"
 msgstr "Poursuite de l'installation…"
 
-#: bin/debpilot:6036
+#: bin/debpilot:6726
 msgid "Configuration File Conflict"
 msgstr "Conflit de fichier de configuration"
 
-#: bin/debpilot:6038
+#: bin/debpilot:6728
 #, python-brace-format
 msgid ""
-"The configuration file {path} has been modified locally and differs from the "
-"package version.\n"
+"The configuration file {path} has been modified locally and differs from the package version.\n"
 "\n"
-"Keeping your local file is recommended, or choose View Diff to inspect "
-"changes."
+"Keeping your local file is recommended, or choose View Diff to inspect changes."
 msgstr ""
-"Le fichier de configuration {path} a été modifié localement et diffère de "
-"celui du paquet.\n"
+"Le fichier de configuration {path} a été modifié localement et diffère de celui du paquet.\n"
 "\n"
-"Il est recommandé de conserver votre fichier local ou d'afficher les "
-"différences."
+"Il est recommandé de conserver votre fichier local ou d'afficher les différences."
 
-#: bin/debpilot:6042
+#: bin/debpilot:6732
 msgid "Keep Local (N)"
 msgstr "Conserver local (N)"
 
-#: bin/debpilot:6043
+#: bin/debpilot:6733
 msgid "View Diff (D)"
 msgstr "Voir le diff (D)"
 
-#: bin/debpilot:6044
+#: bin/debpilot:6734
 msgid "Use Package Version (Y)"
 msgstr "Utiliser la version du paquet (Y)"
 
-#: bin/debpilot:6081
+#: bin/debpilot:6771
 #, python-brace-format
 msgid "Refreshing package sources: {msg}"
 msgstr "Actualisation des sources : {msg}"
 
-#: bin/debpilot:6083
+#: bin/debpilot:6773
 msgid "Refreshing package sources…"
 msgstr "Actualisation des sources…"
 
-#: bin/debpilot:6090
+#: bin/debpilot:6780
 #, python-brace-format
 msgid "Downloading dependencies: {msg}"
 msgstr "Téléchargement des dépendances : {msg}"
 
-#: bin/debpilot:6092
+#: bin/debpilot:6782
 msgid "Downloading dependencies…"
 msgstr "Téléchargement des dépendances…"
 
-#: bin/debpilot:6095
+#: bin/debpilot:6785
 #, python-brace-format
 msgid "Downloading: {msg}"
 msgstr "Téléchargement : {msg}"
 
-#: bin/debpilot:6095
+#: bin/debpilot:6785
 msgid "Downloading…"
 msgstr "Téléchargement…"
 
-#: bin/debpilot:6103 bin/debpilot:6149
+#: bin/debpilot:6793 bin/debpilot:6839
 msgid "Installing package…"
 msgstr "Installation du paquet…"
 
-#: bin/debpilot:6106
+#: bin/debpilot:6796
 #, python-brace-format
 msgid "[dpkg error] {msg}"
 msgstr "[erreur dpkg] {msg}"
 
-#: bin/debpilot:6112
-msgid ""
-"Previous dpkg installation was interrupted; repair is required before "
-"continuing"
-msgstr ""
-"L'installation dpkg précédente a été interrompue et doit être réparée avant "
-"de continuer"
+#: bin/debpilot:6802
+msgid "Previous dpkg installation was interrupted; repair is required before continuing"
+msgstr "L'installation dpkg précédente a été interrompue et doit être réparée avant de continuer"
 
-#: bin/debpilot:6121
+#: bin/debpilot:6811
 #, python-brace-format
 msgid "APT/dpkg lock is held by {holders}"
 msgstr "Le verrou APT/dpkg est détenu par {holders}"
 
-#: bin/debpilot:6122 bin/debpilot:6128
+#: bin/debpilot:6812 bin/debpilot:6818
 msgid "Retry"
 msgstr "Réessayer"
 
-#: bin/debpilot:6127
+#: bin/debpilot:6817
 msgid "APT/dpkg lock is held by another process; please wait and retry"
-msgstr ""
-"Le verrou APT/dpkg est utilisé par un autre processus ; veuillez patienter "
-"et réessayer"
+msgstr "Le verrou APT/dpkg est utilisé par un autre processus ; veuillez patienter et réessayer"
 
-#: bin/debpilot:6134
+#: bin/debpilot:6824
 msgid "Package index may be outdated; refresh sources and retry"
-msgstr ""
-"L'index des paquets est peut-être obsolète ; actualisez les dépôts et "
-"réessayez"
+msgstr "L'index des paquets est peut-être obsolète ; actualisez les dépôts et réessayez"
 
-#: bin/debpilot:6135 bin/debpilot:6213
+#: bin/debpilot:6825 bin/debpilot:6903
 msgid "Update & Retry"
 msgstr "Mettre à jour et réessayer"
 
-#: bin/debpilot:6143
+#: bin/debpilot:6833
 msgid "Operation completed successfully"
 msgstr "Opération réussie"
 
-#: bin/debpilot:6198
+#: bin/debpilot:6888
 msgid "Authorization cancelled"
 msgstr "Autorisation annulée"
 
-#: bin/debpilot:6199
+#: bin/debpilot:6889
 msgid "Administrator authorization cancelled"
 msgstr "Autorisation administrateur annulée"
 
-#: bin/debpilot:6202
+#: bin/debpilot:6892
 msgid "Error occurred; click to view details"
 msgstr "Une erreur s'est produite ; cliquez pour voir les détails"
 
-#: bin/debpilot:6212
+#: bin/debpilot:6902
 msgid "Installation failed; try refreshing apt sources and retrying"
-msgstr ""
-"L'installation a échoué ; essayez d'actualiser les dépôts apt et réessayez"
+msgstr "L'installation a échoué ; essayez d'actualiser les dépôts apt et réessayez"
 
-#: bin/debpilot:6216
+#: bin/debpilot:6906
 #, python-brace-format
 msgid "Operation failed (exit code: {code})"
 msgstr "L'opération a échoué (code de sortie : {code})"
 
-#: bin/debpilot:6221
+#: bin/debpilot:6911
 msgid "Flatpak installed. Log out and back in once for menu shortcuts."
-msgstr ""
-"Flatpak installé. Reconnectez-vous une fois pour afficher les raccourcis."
+msgstr "Flatpak installé. Reconnectez-vous une fois pour afficher les raccourcis."
 
-#: bin/debpilot:6297
-msgid ""
-"An apt operation is still running; please wait so package state stays "
-"consistent"
-msgstr ""
-"Une opération apt est toujours en cours ; patientez pour préserver l'état "
-"des paquets"
+#: bin/debpilot:7000
+msgid "An apt operation is still running; please wait so package state stays consistent"
+msgstr "Une opération apt est toujours en cours ; patientez pour préserver l'état des paquets"
 
 #: lib/debpilot_formats.py:619
 #, python-brace-format
@@ -1394,140 +1348,177 @@ msgstr "ID d'application Flatpak invalide dans .flatpakref : {app_id}"
 msgid "Offline bundle"
 msgstr "Paquet hors ligne"
 
+#: lib/debpilot_updates.py:351
+msgid "Cache refresh timed out"
+msgstr "Délai dépassé lors de l'actualisation du cache"
+
 #: libexec/debpilot-root-helper:350
 msgid "Unknown process"
 msgstr "Processus inconnu"
 
-#: libexec/debpilot-root-helper:615
+#: libexec/debpilot-root-helper:644
 msgid "Usage error: <action> <target> required"
 msgstr "Erreur d'utilisation : <action> <target> requis"
 
-#: libexec/debpilot-root-helper:623
+#: libexec/debpilot-root-helper:652
 msgid "Repairing interrupted dpkg configuration (dpkg --configure -a)..."
-msgstr ""
-"Réparation de la configuration dpkg interrompue (dpkg --configure -a)..."
+msgstr "Réparation de la configuration dpkg interrompue (dpkg --configure -a)..."
 
-#: libexec/debpilot-root-helper:626
+#: libexec/debpilot-root-helper:655
 msgid "Checking and repairing broken dependencies (apt-get install -f)..."
-msgstr ""
-"Vérification et réparation des dépendances cassées (apt-get install -f)..."
+msgstr "Vérification et réparation des dépendances cassées (apt-get install -f)..."
 
-#: libexec/debpilot-root-helper:643
+#: libexec/debpilot-root-helper:672
 #, python-brace-format
 msgid "Error: Invalid .deb file path: {path}"
 msgstr "Erreur : chemin de fichier .deb invalide : {path}"
 
-#: libexec/debpilot-root-helper:648 libexec/debpilot-root-helper:700
-#: libexec/debpilot-root-helper:721
+#: libexec/debpilot-root-helper:677 libexec/debpilot-root-helper:729
+#: libexec/debpilot-root-helper:750 libexec/debpilot-root-helper:833
+#: libexec/debpilot-root-helper:848
 msgid "Updating package index (apt-get update)..."
 msgstr "Mise à jour de l'index des paquets (apt-get update)..."
 
-#: libexec/debpilot-root-helper:656
+#: libexec/debpilot-root-helper:685
 #, python-brace-format
 msgid "Installing {count} packages..."
 msgstr "Installation de {count} paquets…"
 
-#: libexec/debpilot-root-helper:658
+#: libexec/debpilot-root-helper:687
 msgid "Installing package..."
 msgstr "Installation du paquet..."
 
-#: libexec/debpilot-root-helper:676
+#: libexec/debpilot-root-helper:705 libexec/debpilot-root-helper:844
 #, python-brace-format
 msgid "Error: Invalid package name: {pkg}"
 msgstr "Erreur : nom de paquet invalide : {pkg}"
 
-#: libexec/debpilot-root-helper:681
+#: libexec/debpilot-root-helper:710
 #, python-brace-format
 msgid "Purging {count} packages and configuration files..."
 msgstr "Purge de {count} paquets et fichiers de configuration…"
 
-#: libexec/debpilot-root-helper:683
+#: libexec/debpilot-root-helper:712
 #, python-brace-format
 msgid "Removing {count} packages..."
 msgstr "Suppression de {count} paquets…"
 
-#: libexec/debpilot-root-helper:687
+#: libexec/debpilot-root-helper:716
 #, python-brace-format
 msgid "Purging package and configuration files ({pkg})..."
 msgstr "Purge du paquet et des fichiers de configuration ({pkg})..."
 
-#: libexec/debpilot-root-helper:689
+#: libexec/debpilot-root-helper:718
 #, python-brace-format
 msgid "Removing package {pkg}..."
 msgstr "Suppression du paquet {pkg}..."
 
-#: libexec/debpilot-root-helper:713
+#: libexec/debpilot-root-helper:742
 #, python-brace-format
 msgid "Installing FUSE 2 runtime ({pkg})..."
 msgstr "Installation de FUSE 2 ({pkg})..."
 
-#: libexec/debpilot-root-helper:727
+#: libexec/debpilot-root-helper:756
 msgid "Installing Flatpak runtime..."
 msgstr "Installation de Flatpak..."
 
-#: libexec/debpilot-root-helper:730
+#: libexec/debpilot-root-helper:759
 msgid "Adding Flathub repository..."
 msgstr "Ajout du dépôt Flathub..."
 
-#: libexec/debpilot-root-helper:744
+#: libexec/debpilot-root-helper:773 libexec/debpilot-root-helper:873
 #, python-brace-format
 msgid "Error: Invalid Flatpak application ID: {app_id}"
 msgstr "Erreur : ID Flatpak invalide : {app_id}"
 
-#: libexec/debpilot-root-helper:748
+#: libexec/debpilot-root-helper:777 libexec/debpilot-root-helper:877
 msgid "Error: Flatpak is not installed"
 msgstr "Erreur : Flatpak n'est pas installé"
 
-#: libexec/debpilot-root-helper:753
+#: libexec/debpilot-root-helper:782
 #, python-brace-format
 msgid "Removing {count} Flatpak apps and data..."
 msgstr "Suppression de {count} apps Flatpak et données..."
 
-#: libexec/debpilot-root-helper:755
+#: libexec/debpilot-root-helper:784
 #, python-brace-format
 msgid "Removing {count} Flatpak apps..."
 msgstr "Suppression de {count} apps Flatpak..."
 
-#: libexec/debpilot-root-helper:759
+#: libexec/debpilot-root-helper:788
 #, python-brace-format
 msgid "Removing Flatpak app and data ({app_id})..."
 msgstr "Suppression de l'app Flatpak et des données ({app_id})..."
 
-#: libexec/debpilot-root-helper:761
+#: libexec/debpilot-root-helper:790
 #, python-brace-format
 msgid "Removing Flatpak app {app_id}..."
 msgstr "Suppression de l'app Flatpak {app_id}..."
 
-#: libexec/debpilot-root-helper:775
+#: libexec/debpilot-root-helper:804 libexec/debpilot-root-helper:894
 #, python-brace-format
 msgid "Error: Invalid Snap name: {snap}"
 msgstr "Erreur : nom Snap invalide : {snap}"
 
-#: libexec/debpilot-root-helper:779
+#: libexec/debpilot-root-helper:808 libexec/debpilot-root-helper:898
 msgid "Error: Snap is not installed"
 msgstr "Erreur : Snap n’est pas installé"
 
-#: libexec/debpilot-root-helper:784
+#: libexec/debpilot-root-helper:813
 #, python-brace-format
 msgid "Removing {count} Snap apps and data..."
 msgstr "Suppression de {count} applications Snap et de leurs données..."
 
-#: libexec/debpilot-root-helper:786
+#: libexec/debpilot-root-helper:815
 #, python-brace-format
 msgid "Removing {count} Snap apps..."
 msgstr "Suppression de {count} applications Snap..."
 
-#: libexec/debpilot-root-helper:790
+#: libexec/debpilot-root-helper:819
 #, python-brace-format
 msgid "Removing Snap app and data ({snap})..."
 msgstr "Suppression de l’application Snap et de ses données ({snap})..."
 
-#: libexec/debpilot-root-helper:792
+#: libexec/debpilot-root-helper:821
 #, python-brace-format
 msgid "Removing Snap app {snap}..."
 msgstr "Suppression de l’application Snap {snap}..."
 
-#: libexec/debpilot-root-helper:803
+#: libexec/debpilot-root-helper:855
+msgid "Upgrading system packages..."
+msgstr "Mise à niveau des paquets système..."
+
+#: libexec/debpilot-root-helper:859
+#, python-brace-format
+msgid "Updating {count} packages..."
+msgstr "Mise à jour de {count} paquets..."
+
+#: libexec/debpilot-root-helper:861
+#, python-brace-format
+msgid "Updating package {pkg}..."
+msgstr "Mise à jour du paquet {pkg}..."
+
+#: libexec/debpilot-root-helper:881
+#, python-brace-format
+msgid "Updating {count} Flatpak packages..."
+msgstr "Mise à jour de {count} paquets Flatpak..."
+
+#: libexec/debpilot-root-helper:883
+#, python-brace-format
+msgid "Updating Flatpak package {app_id}..."
+msgstr "Mise à jour du paquet Flatpak {app_id}..."
+
+#: libexec/debpilot-root-helper:902
+#, python-brace-format
+msgid "Updating {count} Snap packages..."
+msgstr "Mise à jour de {count} paquets Snap..."
+
+#: libexec/debpilot-root-helper:904
+#, python-brace-format
+msgid "Updating Snap package {snap}..."
+msgstr "Mise à jour du paquet Snap {snap}..."
+
+#: libexec/debpilot-root-helper:912
 #, python-brace-format
 msgid "Error: Unknown action {action}"
 msgstr "Erreur : action inconnue {action}"
@@ -1542,9 +1533,7 @@ msgstr "Utilisation : %s <paquet.deb|dossier> [paquet2.deb ...]"
 
 #: bin/debpilot-cli:51
 msgid "Hint: Double-click a .deb file or pass multiple .deb files / a folder."
-msgstr ""
-"Astuce : double-cliquez sur un fichier .deb ou passez plusieurs .deb / un "
-"dossier."
+msgstr "Astuce : double-cliquez sur un fichier .deb ou passez plusieurs .deb / un dossier."
 
 #: bin/debpilot-cli:74 bin/debpilot-cli:100
 msgid "File not found: %s"
@@ -1603,19 +1592,12 @@ msgid "If you entered n to cancel, press Enter to close;"
 msgstr "Si vous avez saisi n pour annuler, appuyez sur Entrée pour fermer ;"
 
 #: bin/debpilot-cli:172
-msgid ""
-"If dependencies were missing due to stale cache, enter r to update index and "
-"retry."
-msgstr ""
-"Si des dépendances manquent à cause d'un cache obsolète, saisissez r pour "
-"actualiser et réessayer."
+msgid "If dependencies were missing due to stale cache, enter r to update index and retry."
+msgstr "Si des dépendances manquent à cause d'un cache obsolète, saisissez r pour actualiser et réessayer."
 
 #: bin/debpilot-cli:173
-msgid ""
-"Enter r to run sudo apt update and retry, or press Enter to close [r/Enter]: "
-msgstr ""
-"Saisissez r pour lancer sudo apt update et réessayer, ou Entrée pour fermer "
-"[r/Enter] : "
+msgid "Enter r to run sudo apt update and retry, or press Enter to close [r/Enter]: "
+msgstr "Saisissez r pour lancer sudo apt update et réessayer, ou Entrée pour fermer [r/Enter] : "
 
 #: bin/debpilot-cli:184
 msgid "Done!"
@@ -1624,6 +1606,52 @@ msgstr "Terminé !"
 #: bin/debpilot-cli:186
 msgid "Finished (exit code: %s)"
 msgstr "Terminé (code de sortie : %s)"
+
+#~ msgid "Execution Log & Terminal Input"
+#~ msgstr "Journal d'exécution et entrée terminal"
+
+#~ msgid "APT Output Details"
+#~ msgstr "Détails de sortie APT"
+
+#~ msgid "Click to view log and terminal input"
+#~ msgstr "Cliquer pour afficher le journal et l’entrée du terminal"
+
+#~ msgid "Send input to background terminal (e.g. y / n / option), press Enter…"
+#~ msgstr "Envoyer une entrée au terminal (ex. y / n / option), appuyez sur Entrée…"
+
+#~ msgid "No packages selected"
+#~ msgstr "Aucun paquet sélectionné"
+
+#~ msgid "Select one or more packages above"
+#~ msgstr "Sélectionnez un ou plusieurs paquets ci-dessus"
+
+#, python-brace-format
+#~ msgid "{count} new dependencies"
+#~ msgstr "{count} nouvelles dépendances"
+
+#~ msgid ""
+#~ "Packages to be installed:\n"
+#~ "  "
+#~ msgstr ""
+#~ "Paquets à installer :\n"
+#~ "  "
+
+#, python-brace-format
+#~ msgid "{count} packages to upgrade"
+#~ msgstr "{count} paquets à mettre à niveau"
+
+#~ msgid ""
+#~ "Packages to be upgraded:\n"
+#~ "  "
+#~ msgstr ""
+#~ "Paquets à mettre à niveau :\n"
+#~ "  "
+
+#~ msgid "All dependencies satisfied"
+#~ msgstr "Toutes les dépendances sont satisfaites"
+
+#~ msgid "No additional packages required"
+#~ msgstr "Aucun paquet supplémentaire requis"
 
 #, python-brace-format
 #~ msgid "{count} folders detected (expand below to inspect)"
@@ -1636,14 +1664,10 @@ msgstr "Terminé (code de sortie : %s)"
 #~ msgstr "Supprime la copie AppImage, le raccourci et l'icône extraite"
 
 #~ msgid "Removes the Flatpak app; user data is kept unless enabled above"
-#~ msgstr ""
-#~ "Supprime l'application Flatpak ; les données sont conservées sauf option "
-#~ "ci-dessus"
+#~ msgstr "Supprime l'application Flatpak ; les données sont conservées sauf option ci-dessus"
 
 #~ msgid "Removes the Snap app; a snapshot is saved unless purged above"
-#~ msgstr ""
-#~ "Supprime l’application Snap ; un instantané est conservé sauf si l’option "
-#~ "ci-dessus est activée"
+#~ msgstr "Supprime l’application Snap ; un instantané est conservé sauf si l’option ci-dessus est activée"
 
 #, python-brace-format
 #~ msgid "{count} AppImage"
@@ -1690,13 +1714,8 @@ msgstr "Terminé (code de sortie : %s)"
 #~ msgid "Expand to view full output and interactive prompt bar"
 #~ msgstr "Déplier pour afficher la sortie complète et la barre de saisie"
 
-#~ msgid ""
-#~ "By default, apt-get remove uninstalls the package while keeping "
-#~ "configuration files. Enable Purge below to delete configuration files as "
-#~ "well."
-#~ msgstr ""
-#~ "Par défaut, apt-get remove conserve les fichiers de configuration. "
-#~ "Activez la purge ci-dessous pour les supprimer."
+#~ msgid "By default, apt-get remove uninstalls the package while keeping configuration files. Enable Purge below to delete configuration files as well."
+#~ msgstr "Par défaut, apt-get remove conserve les fichiers de configuration. Activez la purge ci-dessous pour les supprimer."
 
 #, python-brace-format
 #~ msgid "Include {count} related suite packages ({size})"
@@ -1705,4 +1724,3 @@ msgstr "Terminé (code de sortie : %s)"
 #, python-brace-format
 #~ msgid "Include {count} related suite packages"
 #~ msgstr "Inclure {count} paquets associés de la suite"
-
