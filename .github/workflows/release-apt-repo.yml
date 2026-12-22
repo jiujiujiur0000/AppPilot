@@ -21,6 +21,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Install build dependencies
         run: |
@@ -59,7 +61,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
           python3 - <<'PY'
-          import re, subprocess
+          import os, re, subprocess
           raw = subprocess.check_output(["dpkg-parsechangelog", "-S", "Changes"], text=True)
           bullets, cur = [], []
           for line in raw.splitlines():
@@ -68,14 +70,48 @@ jobs:
                   continue
               if s.startswith("* "):
                   if cur:
-                      bullets.append("- " + " ".join(cur))
+                      bullets.append(" ".join(cur))
                   cur = [s[2:].strip()]
               elif cur:
                   cur.append(s)
           if cur:
-              bullets.append("- " + " ".join(cur))
+              bullets.append(" ".join(cur))
+
+          groups = {"Added": [], "Changed": [], "Fixed": []}
+          for item in bullets:
+              low = item.lower()
+              m = re.match(r"^(added|add|changed|change|fixed|fix)\s*:\s*(.+)$", item, re.I)
+              if m:
+                  tag, body = m.group(1).lower(), m.group(2).strip()
+                  key = "Added" if tag.startswith("add") else ("Fixed" if tag.startswith("fix") else "Changed")
+                  groups[key].append(body)
+              elif re.match(r"^(fix|fixed|prevent|resolve|correct|avoid|repair|patch)\b", low) or any(
+                  kw in low for kw in ("bug", "crash", "flash")
+              ):
+                  groups["Fixed"].append(item)
+              elif re.match(r"^(add|added|introduce|support|implement|create|enable)\b", low):
+                  groups["Added"].append(item)
+              else:
+                  groups["Changed"].append(item)
+
+          parts = []
+          for name in ("Added", "Changed", "Fixed"):
+              if groups[name]:
+                  parts.append(f"### {name}\n\n" + "\n".join(f"- {b}" for b in groups[name]))
+
+          cur_tag = os.environ.get("GITHUB_REF_NAME", "")
+          repo = os.environ.get("GITHUB_REPOSITORY", "")
+          tags = subprocess.check_output(["git", "tag", "--list", "v*", "--sort=-v:refname"], text=True).splitlines()
+          prev_tag = ""
+          if cur_tag in tags:
+              idx = tags.index(cur_tag)
+              if idx + 1 < len(tags):
+                  prev_tag = tags[idx + 1]
+          if prev_tag and repo and cur_tag:
+              parts.append(f"**Full Changelog**: https://github.com/{repo}/compare/{prev_tag}...{cur_tag}")
+
           with open("dist/release-notes.md", "w", encoding="utf-8") as fh:
-              fh.write("## What's Changed\n\n" + "\n".join(bullets) + "\n")
+              fh.write("\n\n".join(parts) + "\n")
           PY
           cat dist/release-notes.md
 
@@ -84,7 +120,6 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           body_path: dist/release-notes.md
-          generate_release_notes: true
           files: |
             dist/apppilot_*.deb
             dist/AppPilot-*.AppImage
