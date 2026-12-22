@@ -613,14 +613,15 @@ print "PERL_OK:$cap:$go_ret:$gval\n";
             gui.set_language("C")
             helper.set_language("C")
             self.assertEqual(gui._("Install"), "Install")
-            self.assertEqual(gui._("Purge Completely"), "Purge Completely")
+            self.assertEqual(gui._("Uninstall"), "Uninstall")
             self.assertEqual(helper._("Package Configuration"), "Package Configuration")
 
             for lang in linguas:
                 gui.set_language(lang)
                 helper.set_language(lang)
                 self.assertNotEqual(gui._("Install"), "Install", f"{lang} missing 'Install'")
-                self.assertNotEqual(gui._("Uninstall Only"), "Uninstall Only", f"{lang} missing 'Uninstall Only'")
+                self.assertNotEqual(gui._("Uninstall"), "Uninstall", f"{lang} missing 'Uninstall'")
+                self.assertNotEqual(gui._("Uninstalling…"), "Uninstalling…", f"{lang} missing 'Uninstalling…'")
                 self.assertNotEqual(gui._("Completed"), "Completed", f"{lang} missing 'Completed'")
                 self.assertNotEqual(
                     gui._("Refreshing package sources: {msg}"),
@@ -955,6 +956,22 @@ class TestAppPilotGUI(unittest.TestCase):
                 self.assertEqual(gui.resolve_window_size({"window_width": 910, "window_height": 820}), (910, 820))
                 self.assertEqual(gui.resolve_window_size({"window_width": 100, "window_height": True}), (460, 700))
                 self.assertEqual(win.stack.get_visible_child_name(), "search")
+                self.assertFalse(win._standalone_installer)
+                self.assertTrue(win.split_view.get_show_sidebar())
+                self.assertTrue(win._startup_updates_scheduled)
+                if win._startup_updates_timer_id:
+                    GLib.source_remove(win._startup_updates_timer_id)
+                    win._startup_updates_timer_id = 0
+                with mock.patch.object(win, "_reload_updates") as upd_m:
+                    win.updates_loaded = False
+                    win.updates_loading = False
+                    win._on_startup_updates_check()
+                    upd_m.assert_called_once_with(refresh_apt=False, show_sync_indicator=False)
+                    self.assertEqual(win._startup_updates_timer_id, 0)
+                    win.updates_loaded = True
+                    win._on_startup_updates_check()
+                    self.assertEqual(upd_m.call_count, 1)
+                    win.updates_loaded = False
                 self.assertTrue(win.update_notify_enabled)
                 self.assertTrue(win.update_notify_switch.get_active())
                 self.assertFalse(win.installed_loaded)
@@ -1199,9 +1216,9 @@ class TestAppPilotGUI(unittest.TestCase):
                 self.assertIsNotNone(purge_row)
                 assert purge_row is not None
                 self.assertFalse(purge_row.get_active())
-                self.assertEqual(dlg_rm.get_response_label("confirm"), "Uninstall Only")
+                self.assertEqual(dlg_rm.get_response_label("confirm"), "Uninstall")
                 purge_row.set_active(True)
-                self.assertEqual(dlg_rm.get_response_label("confirm"), "Purge Completely")
+                self.assertEqual(dlg_rm.get_response_label("confirm"), "Uninstall")
 
                 dispatched: list[tuple[str, str]] = []
                 with mock.patch.object(win, "_start_privileged_action", side_effect=lambda a, t: dispatched.append((a, t))):
@@ -1432,9 +1449,8 @@ class TestAppPilotGUI(unittest.TestCase):
                         self.assertAlmostEqual(max_seen_frac, 1.0, places=3)
                         self.assertEqual(win.progress_mode, "hidden")
                         self.assertFalse(win.progress_box.get_visible())
-                        self.assertTrue(win.log_group.get_visible())
+                        self.assertFalse(win.log_group.get_visible())
                         self.assertFalse(win.log_expander.get_expanded())
-                        self.assertIn("Finished", win.log_expander.get_subtitle())
 
                         win._set_busy(True)
                         win._on_action_finished(100)
@@ -1442,6 +1458,8 @@ class TestAppPilotGUI(unittest.TestCase):
                         self.assertTrue(win.progress_box.has_css_class("status-error"))
                         self.assertFalse(win.progress_bar.get_visible())
                         self.assertTrue(win.progress_close_btn.get_visible())
+                        self.assertTrue(win.log_group.get_visible())
+                        self.assertTrue(win.log_expander.get_expanded())
                         self.assertIn("Failed", win.progress_label.get_text())
                         win.progress_close_btn.emit("clicked")
                         self.assertEqual(win.progress_mode, "hidden")
@@ -1835,6 +1853,7 @@ class TestAppPilotGUI(unittest.TestCase):
                 mock.patch.object(gui, "_installed_apps_cache_path", return_value=outer_cfg / "installed_apps.json"),
                 mock.patch.object(gui.upd, "is_update_timer_enabled", return_value=False),
                 mock.patch.object(gui.upd, "set_update_timer_enabled", return_value=(True, "")) as timer_set_m,
+                mock.patch.object(gui.upd, "discover_available_updates", return_value=([], {})),
             ):
                 rc = app.run(["apppilot"])
                 # Give startup timer worker thread a moment to run
@@ -2442,7 +2461,7 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                         str(REPO_ROOT / "scripts" / "build-appimage.sh"),
                         str(out_dir),
                         "--version",
-                        "0.7.0",
+                        "0.7.1",
                         "--arch",
                         arch,
                         "--runtime",
@@ -2451,20 +2470,20 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                     check=True,
                     capture_output=True,
                 )
-                out_file = out_dir / f"AppPilot-0.7.0-{arch}.AppImage"
+                out_file = out_dir / f"AppPilot-0.7.1-{arch}.AppImage"
                 self.assertTrue(out_file.is_file())
                 self.assertTrue(os.access(out_file, os.X_OK))
 
                 info = fmt.inspect_appimage(str(out_file))
                 self.assertEqual(info.app_name, "AppPilot")
-                self.assertEqual(info.version, "0.7.0")
+                self.assertEqual(info.version, "0.7.1")
                 self.assertEqual(info.arch, expected_deb_arch)
                 self.assertFalse(info.needs_fuse2)
                 self.assertIsNotNone(info.extracted_icon)
                 ext = info.extracted_icon["ext"] if isinstance(info.extracted_icon, dict) else info.extracted_icon.ext
                 self.assertEqual(ext, ".svg")
 
-            out_file = out_dir / "AppPilot-0.7.0-x86_64.AppImage"
+            out_file = out_dir / "AppPilot-0.7.1-x86_64.AppImage"
             info = fmt.inspect_appimage(str(out_file))
             listing = subprocess.run(
                 ["unsquashfs", "-q", "-o", str(info.squashfs_offset), "-l", str(out_file)],
@@ -2869,9 +2888,9 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                         ch = ch.get_next_sibling()
                 self.assertEqual(found_action_rows, [])
                 self.assertFalse(ai_switch.get_active())
-                self.assertEqual(ai_dlg_data.get_response_label("confirm"), "Uninstall Only")
+                self.assertEqual(ai_dlg_data.get_response_label("confirm"), "Uninstall")
                 ai_switch.set_active(True)
-                self.assertEqual(ai_dlg_data.get_response_label("confirm"), "Purge Completely")
+                self.assertEqual(ai_dlg_data.get_response_label("confirm"), "Uninstall")
                 with mock.patch.object(win, "_dispatch_next_queued_action"):
                     ai_dlg_data.emit("response", "confirm")
                 self.assertEqual(win._action_queue[0][0], "appimage-remove")
@@ -2961,6 +2980,90 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                     self.assertTrue(imp_c3.get_visible())
                     self.assertIn("dep-b", imp_c3.get_subtitle())
                     dlg_c3.force_close()
+
+                # Deferred fast-click while precheck is in flight: safe proceeds, risk re-prompts
+                queued_workers: list = []
+                confirmed_calls: list[tuple[str, bool, list[str]]] = []
+                reopened_titles: list[str] = []
+                with (
+                    mock.patch.object(gui, "_remove_preview_cache_path", return_value=tmp / "defer_cache.json"),
+                    mock.patch.object(gui, "_dpkg_status_fingerprint", return_value="999:999"),
+                    mock.patch.object(gui, "discover_related_split_packages", return_value=([], 0)),
+                    mock.patch.object(gui, "simulate_apt_remove", return_value=(True, [], "")),
+                    mock.patch.object(
+                        gui.threading,
+                        "Thread",
+                        side_effect=lambda target, daemon=True: mock.Mock(start=lambda: queued_workers.append(target)),
+                    ),
+                    mock.patch.object(
+                        win,
+                        "_on_remove_confirmed",
+                        side_effect=lambda r, p, pkgs: confirmed_calls.append((r, p, list(pkgs))),
+                    ),
+                ):
+                    dlg_d1, _pd1, imp_d1 = win._build_remove_dialog_with_impact(
+                        batch_items=[
+                            gui.DebInfo(
+                                path="", package="local-demo", version="1.0", arch="amd64",
+                                maintainer="", homepage="", installed_size="1.0 KB", file_size="0 B",
+                                summary="Local Demo", description="", depends="",
+                                installed_version="1.0", installed_status="ii", relation="same",
+                            )
+                        ],
+                        display_names=["Local Demo"],
+                    )
+                    self.assertFalse(imp_d1.get_visible())
+                    win._present_remove_dialog_with_impact(dlg_d1, ["local-demo"], imp_d1, companion_apps=[deb_cached_app])
+                    self.assertTrue(dlg_d1.get_response_enabled("confirm"))
+                    self.assertFalse(imp_d1.get_visible())
+                    dlg_d1.emit("response", "confirm")
+                    self.assertEqual(confirmed_calls, [])
+                    queued_workers.pop(0)()
+                    while GLib.MainContext.default().pending():
+                        GLib.MainContext.default().iteration(False)
+                    self.assertEqual(confirmed_calls, [("confirm", False, ["local-demo"])])
+
+                with (
+                    mock.patch.object(gui, "_remove_preview_cache_path", return_value=tmp / "defer_risk_cache.json"),
+                    mock.patch.object(gui, "_dpkg_status_fingerprint", return_value="999:1000"),
+                    mock.patch.object(gui, "discover_related_split_packages", return_value=([], 0)),
+                    mock.patch.object(gui, "simulate_apt_remove", return_value=(True, ["dep-risk"], "")),
+                    mock.patch.object(
+                        gui.threading,
+                        "Thread",
+                        side_effect=lambda target, daemon=True: mock.Mock(start=lambda: queued_workers.append(target)),
+                    ),
+                    mock.patch.object(
+                        win,
+                        "_on_remove_confirmed",
+                        side_effect=lambda r, p, pkgs: confirmed_calls.append((r, p, list(pkgs))),
+                    ),
+                ):
+                    dlg_d2, _pd2, imp_d2 = win._build_remove_dialog_with_impact(
+                        batch_items=[
+                            gui.DebInfo(
+                                path="", package="local-demo", version="1.0", arch="amd64",
+                                maintainer="", homepage="", installed_size="1.0 KB", file_size="0 B",
+                                summary="Local Demo", description="", depends="",
+                                installed_version="1.0", installed_status="ii", relation="same",
+                            )
+                        ],
+                        display_names=["Local Demo"],
+                    )
+                    confirmed_calls.clear()
+                    orig_present = win._present_remove_dialog_with_impact
+                    def spy_present(d, p, imp, companion_apps=None):
+                        reopened_titles.append(imp.get_subtitle() if imp is not None else "")
+                        d.force_close()
+                    win._present_remove_dialog_with_impact(dlg_d2, ["local-demo"], imp_d2, companion_apps=[deb_cached_app])
+                    dlg_d2.emit("response", "confirm")
+                    with mock.patch.object(win, "_present_remove_dialog_with_impact", side_effect=spy_present):
+                        queued_workers.pop(0)()
+                        while GLib.MainContext.default().pending():
+                            GLib.MainContext.default().iteration(False)
+                    self.assertEqual(confirmed_calls, [])
+                    self.assertEqual(len(reopened_titles), 1)
+                    del orig_present
 
                 # Verify sidebar layout: top search + package, bottom installed + updates + settings
                 self.assertIs(win.sidebar_rows["search"].get_next_sibling(), win.sidebar_rows["main"])
@@ -3067,13 +3170,24 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                     ],
                 )
 
-                # Verify completed log remains scoped to the page that ran the operation while success banner stays hidden
+                # Verify success hides both progress card and log across page switches; errors stay scoped to owner page
                 win._switch_to_page("main")
                 win._set_busy(True)
                 win._append_log("done", True)
                 win._set_busy(False)
                 win._finalize_completion_success()
                 self.assertFalse(win.progress_box.get_visible())
+                self.assertFalse(win.log_group.get_visible())
+
+                win._on_open_installed_clicked(None)
+                win._on_installed_back_clicked(None)
+                self.assertFalse(win.progress_box.get_visible())
+                self.assertFalse(win.log_group.get_visible())
+
+                win._set_busy(True)
+                win._append_log("err", True)
+                win._on_action_finished(100)
+                self.assertTrue(win.progress_box.get_visible())
                 self.assertTrue(win.log_group.get_visible())
 
                 win._on_open_installed_clicked(None)
@@ -3081,8 +3195,75 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                 self.assertFalse(win.log_group.get_visible())
 
                 win._on_installed_back_clicked(None)
-                self.assertFalse(win.progress_box.get_visible())
+                self.assertTrue(win.progress_box.get_visible())
                 self.assertTrue(win.log_group.get_visible())
+
+                # Long-list progress slots stay pinned outside ScrolledWindow, and indeterminate progress pulses
+                for slot in (win.installed_progress_slot, win.updates_progress_slot, win.search_progress_slot):
+                    parent = slot.get_parent()
+                    while parent is not None:
+                        self.assertNotIsInstance(parent, Gtk.ScrolledWindow)
+                        parent = parent.get_parent()
+                win._set_progress_state("running", "Working…", None)
+                self.assertNotEqual(win._pulse_timer_id, 0)
+                win._set_progress_state("running", "Working…", 0.5)
+                self.assertEqual(win._pulse_timer_id, 0)
+                win._set_progress_state("running", "Working…", None)
+                self.assertNotEqual(win._pulse_timer_id, 0)
+                win._set_progress_state("hidden")
+                self.assertEqual(win._pulse_timer_id, 0)
+
+                # Uninstall from Installed page uses a modal progress dialog, falling back to page card/log on error
+                win._switch_to_page("installed")
+                win._open_uninstall_progress_dialog("Uninstalling Demo…")
+                self.assertIsNotNone(win._uninstall_progress_dialog)
+                win._set_busy(True, wait_message="Removing…")
+                self.assertFalse(win.progress_box.get_visible())
+                self.assertFalse(win.log_group.get_visible())
+                win._set_progress_state("running", "Removing…", 0.4)
+                self.assertFalse(win.progress_box.get_visible())
+                assert win._uninstall_progress_bar is not None
+                assert win._uninstall_progress_pct is not None
+                self.assertAlmostEqual(win._uninstall_progress_bar.get_fraction(), 0.4, places=3)
+                self.assertEqual(win._uninstall_progress_pct.get_text(), "40%")
+                win._finalize_completion_success()
+                self.assertIsNone(win._uninstall_progress_dialog)
+                self.assertFalse(win.progress_box.get_visible())
+                self.assertFalse(win.log_group.get_visible())
+
+                win._open_uninstall_progress_dialog("Uninstalling Demo…")
+                win._set_busy(True, wait_message="Removing…")
+                win._on_action_finished(1)
+                self.assertIsNone(win._uninstall_progress_dialog)
+                self.assertTrue(win.progress_box.get_visible())
+                self.assertTrue(win.log_group.get_visible())
+                self.assertTrue(win.log_expander.get_expanded())
+
+                # Launching directly with a package path enters sidebar-free compact installer mode
+                gui.save_settings({"window_width": 1080, "window_height": 700})
+                with mock.patch.object(gui.DebInstallerWindow, "load_targets"):
+                    win_inst = gui.DebInstallerWindow(app, initial_paths=[str(ai_file)])
+                self.assertTrue(win_inst._standalone_installer)
+                self.assertEqual(
+                    win_inst.get_default_size(),
+                    (gui.INSTALLER_WINDOW_WIDTH, gui.INSTALLER_WINDOW_HEIGHT),
+                )
+                self.assertFalse(win_inst.split_view.get_show_sidebar())
+                self.assertFalse(win_inst.sidebar_toggle_btn.get_visible())
+                self.assertEqual(win_inst._startup_updates_timer_id, 0)
+                self.assertFalse(win_inst._startup_updates_scheduled)
+                with (
+                    mock.patch.object(win_inst, "get_width", return_value=680),
+                    mock.patch.object(win_inst, "get_height", return_value=560),
+                ):
+                    win_inst._save_window_size()
+                self.assertEqual(gui.load_settings().get("window_width"), 1080)
+                self.assertEqual(gui.load_settings().get("window_height"), 700)
+                win_inst._set_standalone_installer(False)
+                self.assertFalse(win_inst._standalone_installer)
+                self.assertTrue(win_inst.split_view.get_show_sidebar())
+                self.assertEqual(win_inst.get_default_size(), (1080, 700))
+                win_inst.close()
             except BaseException as exc:  # pragma: no cover
                 errors.append(exc)
             finally:
@@ -3288,6 +3469,27 @@ class TestSoftwareUpdater(unittest.TestCase):
                 self.assertTrue(win.updates_auth_refresh_btn.get_visible())
                 self.assertEqual(len(win._updates_checks), 3)
                 self.assertIn("3", win.updates_apply_btn.get_label() or "")
+                # Revision-only APT updates must preserve full raw versions instead of collapsing to "8.18.0 → 8.18.0"
+                first_row_texts: list[str] = []
+                stack_walk = [win.updates_list.get_first_child()]
+                while stack_walk:
+                    w = stack_walk.pop()
+                    if w is None:
+                        continue
+                    if isinstance(w, Gtk.Label):
+                        first_row_texts.append(w.get_text())
+                    ch = w.get_first_child()
+                    while ch is not None:
+                        stack_walk.append(ch)
+                        ch = ch.get_next_sibling()
+                self.assertTrue(
+                    any("8.18.0-1 → 8.18.0-2" in t for t in first_row_texts),
+                    f"expected raw revision diff in {first_row_texts!r}",
+                )
+                self.assertFalse(
+                    any("resolute-security" in t for t in first_row_texts),
+                    f"origin should live in tooltip only, got {first_row_texts!r}",
+                )
 
                 # Deselecting snap keeps deselection on refresh
                 win._updates_checks["snap:core24"].set_active(False)
@@ -3407,6 +3609,12 @@ class TestSoftwareUpdater(unittest.TestCase):
             ):
                 self.assertEqual(upd.run_update_check_and_notify(), 0)
                 self.assertEqual(upd.load_notified_fingerprint(), "")
+                self.assertEqual(upd.load_cached_update_count(), 0)
+
+            upd.save_notified_fingerprint("deb:curl=2\nsnap:core24=3", count=2, items=items)
+            self.assertEqual(upd.load_cached_update_count(), 2)
+            cached_loaded = upd.load_cached_update_items()
+            self.assertEqual([it.package for it in cached_loaded], [it.package for it in items])
 
             fake_appimage = root / "My Apps" / "AppPilot.AppImage"
             fake_appimage.parent.mkdir(parents=True, exist_ok=True)
@@ -3587,6 +3795,8 @@ class TestRepoSearch(unittest.TestCase):
                 win = gui.DebInstallerWindow(app)
                 win._on_open_search_clicked(None)
                 self.assertEqual(win.stack.get_visible_child_name(), "search")
+                self.assertFalse(win._standalone_installer)
+                self.assertTrue(win.split_view.get_show_sidebar())
                 self.assertIs(win.sidebar_pkg_list.get_selected_row(), win.sidebar_rows["search"])
                 self.assertEqual(win.search_clamp.get_valign(), Gtk.Align.CENTER)
                 self.assertFalse(win.search_empty_card.get_visible())
@@ -3628,6 +3838,8 @@ class TestRepoSearch(unittest.TestCase):
                 while GLib.MainContext.default().pending():
                     GLib.MainContext.default().iteration(False)
                 self.assertEqual(win.stack.get_visible_child_name(), "search")
+                self.assertFalse(win._standalone_installer)
+                self.assertTrue(win.split_view.get_show_sidebar())
                 self.assertTrue(win.search_results_list.get_visible())
             except BaseException as exc:  # pragma: no cover
                 errors.append(exc)

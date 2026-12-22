@@ -62,18 +62,20 @@ jobs:
         run: |
           python3 - <<'PY'
           import os, re, subprocess
-          raw = subprocess.check_output(["dpkg-parsechangelog", "-S", "Changes"], text=True)
           bullets, cur = [], []
-          for line in raw.splitlines():
-              s = line.strip()
-              if not s or re.match(r"^\S+ \([^)]+\) ", s):
-                  continue
-              if s.startswith("* "):
-                  if cur:
-                      bullets.append(" ".join(cur))
-                  cur = [s[2:].strip()]
-              elif cur:
-                  cur.append(s)
+          with open("debian/changelog", encoding="utf-8") as fh:
+              for line in fh:
+                  if line.startswith(" -- "):
+                      break
+                  s = line.strip()
+                  if not s or re.match(r"^\S+ \([^)]+\) ", s):
+                      continue
+                  if s.startswith("* "):
+                      if cur:
+                          bullets.append(" ".join(cur))
+                      cur = [s[2:].strip()]
+                  elif cur:
+                      cur.append(s)
           if cur:
               bullets.append(" ".join(cur))
 

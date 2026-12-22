@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, fields
 import json
 import os
 from pathlib import Path
@@ -556,13 +556,69 @@ def load_notified_fingerprint() -> str:
     return fp if isinstance(fp, str) else ""
 
 
-def save_notified_fingerprint(fingerprint: str) -> None:
+def load_cached_update_count() -> int:
     path = update_notify_state_path()
-    payload = {
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return 0
+    if not isinstance(data, dict) or data.get("schema") != NOTIFY_STATE_SCHEMA:
+        return 0
+    raw = data.get("count")
+    if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 0:
+        return raw
+    return 0
+
+
+_UPDATE_ITEM_FIELDS = {f.name for f in fields(UpdateItem)}
+
+
+def load_cached_update_items() -> list[UpdateItem]:
+    path = update_notify_state_path()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    if not isinstance(data, dict) or data.get("schema") != NOTIFY_STATE_SCHEMA:
+        return []
+    raw_items = data.get("items")
+    if not isinstance(raw_items, list):
+        return []
+    result: list[UpdateItem] = []
+    for entry in raw_items:
+        if not isinstance(entry, dict):
+            continue
+        filtered = {k: v for k, v in entry.items() if k in _UPDATE_ITEM_FIELDS}
+        if not filtered.get("pkg_kind") or not filtered.get("package"):
+            continue
+        try:
+            result.append(UpdateItem(**filtered))
+        except TypeError:
+            continue
+    return result
+
+
+def save_notified_fingerprint(
+    fingerprint: str,
+    *,
+    count: int | None = None,
+    items: list[UpdateItem] | None = None,
+) -> None:
+    path = update_notify_state_path()
+    if items is not None:
+        count_val = len(items)
+        items_payload = [asdict(it) for it in items]
+    else:
+        count_val = max(0, int(count)) if count is not None else len([ln for ln in fingerprint.splitlines() if ln])
+        items_payload = [] if (count_val == 0 or not fingerprint) else None
+    payload: dict = {
         "schema": NOTIFY_STATE_SCHEMA,
         "fingerprint": fingerprint,
+        "count": count_val,
         "updated_at": round(time.time(), 3),
     }
+    if items_payload is not None:
+        payload["items"] = items_payload
     tmp_path = path.with_suffix(f".tmp.{os.getpid()}")
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -636,14 +692,14 @@ def run_update_check_and_notify(
 ) -> int:
     items, _notes = discover_available_updates(refresh_apt=refresh_apt, force_refresh=force_refresh)
     if not items:
-        save_notified_fingerprint("")
+        save_notified_fingerprint("", count=0, items=[])
         return 0
     fp = compute_updates_fingerprint(items)
     if fp and fp == load_notified_fingerprint():
         return 0
     title, body = format_update_notification(items)
     if send_desktop_notification(title, body, desktop_id=desktop_id):
-        save_notified_fingerprint(fp)
+        save_notified_fingerprint(fp, count=len(items), items=items)
     return 0
 
 
