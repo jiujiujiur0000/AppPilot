@@ -2383,6 +2383,14 @@ class TestAppImageAndFlatpak(unittest.TestCase):
             )
 
             with (
+                mock.patch.dict(
+                    os.environ,
+                    {
+                        "XDG_CONFIG_HOME": str(cfg),
+                        "XDG_DATA_HOME": str(data),
+                        "XDG_CACHE_HOME": str(cache),
+                    },
+                ),
                 mock.patch.object(fmt.Path, "home", return_value=home),
                 mock.patch.object(fmt, "user_applications_dir", return_value=data / "applications"),
                 mock.patch.object(fmt, "user_appimage_icons_dir", return_value=data / "icons" / "apppilot-appimage"),
