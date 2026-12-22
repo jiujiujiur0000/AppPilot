@@ -1,7 +1,7 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
-Upstream-Name: DebPilot
+Upstream-Name: AppPilot
 Upstream-Contact: ren_pingjing <1458858779@qq.com>
-Source: https://github.com/jiujiujiur0000/DebPilot
+Source: https://github.com/jiujiujiur0000/AppPilot
 
 Files: *
 Copyright: 2026 ren_pingjing <1458858779@qq.com>

@@ -34,14 +34,14 @@ jobs:
         run: |
           dpkg-buildpackage -us -uc -b
           mkdir -p dist
-          cp ../debpilot_*.deb dist/
-          lintian --info dist/debpilot_*.deb || true
+          cp ../apppilot_*.deb dist/
+          lintian --info dist/apppilot_*.deb || true
 
       - name: Build AppImage packages
         run: |
           bash scripts/build-appimage.sh dist --arch x86_64
           bash scripts/build-appimage.sh dist --arch aarch64
-          ls -lh dist/DebPilot-*.AppImage
+          ls -lh dist/AppPilot-*.AppImage
 
       - name: Generate static APT repository
         env:
@@ -60,8 +60,8 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           files: |
-            dist/debpilot_*.deb
-            dist/DebPilot-*.AppImage
+            dist/apppilot_*.deb
+            dist/AppPilot-*.AppImage
 
       - name: Setup Pages
         uses: actions/configure-pages@v6

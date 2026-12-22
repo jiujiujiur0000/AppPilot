@@ -2,14 +2,17 @@
 set -e
 
 MIMEAPPS_FILE="/etc/xdg/mimeapps.list"
-DESKTOP_ID="dev.debpilot.DebPilot.desktop"
+DESKTOP_ID="dev.apppilot.AppPilot.desktop"
+LEGACY_DESKTOP_ID="dev.debpilot.DebPilot.desktop"
 
 unset_etc_mimeapps() {
     [ -f "$MIMEAPPS_FILE" ] || return 0
     tmp=$(mktemp)
-    awk -v desktop="$DESKTOP_ID" '
+    awk -v desktop="$DESKTOP_ID" -v legacy="$LEGACY_DESKTOP_ID" '
     $0 == "application/vnd.debian.binary-package=" desktop { next }
     $0 == "application/x-deb=" desktop { next }
+    $0 == "application/vnd.debian.binary-package=" legacy { next }
+    $0 == "application/x-deb=" legacy { next }
     { print }' "$MIMEAPPS_FILE" > "$tmp"
     if awk '
         /^[[:space:]]*$/ || /^[[:space:]]*#/ || $0 == "[Default Applications]" { next }

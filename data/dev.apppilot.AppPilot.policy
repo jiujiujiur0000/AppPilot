@@ -3,20 +3,20 @@
  "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/PolicyKit/1.0/policyconfig.dtd">
 <policyconfig>
-  <vendor>DebPilot</vendor>
-  <icon_name>debpilot</icon_name>
+  <vendor>AppPilot</vendor>
+  <icon_name>apppilot</icon_name>
 
-  <action id="dev.debpilot.DebPilot.root-helper">
-    <description>Run DebPilot package manager helper</description>
-    <description xml:lang="de">DebPilot-Paketverwaltungshelfer ausführen</description>
-    <description xml:lang="es">Ejecutar el asistente de gestión de paquetes de DebPilot</description>
-    <description xml:lang="fr">Exécuter l'assistant de gestion de paquets DebPilot</description>
-    <description xml:lang="ja">DebPilot パッケージ管理ヘルパーを実行</description>
-    <description xml:lang="ko">DebPilot 패키지 관리 도우미 실행</description>
-    <description xml:lang="pt_BR">Executar o auxiliar de gerenciamento de pacotes DebPilot</description>
-    <description xml:lang="ru">Запустить помощник управления пакетами DebPilot</description>
-    <description xml:lang="zh_CN">运行 DebPilot 软件包管理助手</description>
-    <description xml:lang="zh_TW">執行 DebPilot 套件管理輔助程式</description>
+  <action id="dev.apppilot.AppPilot.root-helper">
+    <description>Run AppPilot package manager helper</description>
+    <description xml:lang="de">AppPilot-Paketverwaltungshelfer ausführen</description>
+    <description xml:lang="es">Ejecutar el asistente de gestión de paquetes de AppPilot</description>
+    <description xml:lang="fr">Exécuter l'assistant de gestion de paquets AppPilot</description>
+    <description xml:lang="ja">AppPilot パッケージ管理ヘルパーを実行</description>
+    <description xml:lang="ko">AppPilot 패키지 관리 도우미 실행</description>
+    <description xml:lang="pt_BR">Executar o auxiliar de gerenciamento de pacotes AppPilot</description>
+    <description xml:lang="ru">Запустить помощник управления пакетами AppPilot</description>
+    <description xml:lang="zh_CN">运行 AppPilot 软件包管理助手</description>
+    <description xml:lang="zh_TW">執行 AppPilot 套件管理輔助程式</description>
     <message>Authentication is required to install, remove, or repair Debian packages</message>
     <message xml:lang="de">Zum Installieren, Entfernen oder Reparieren von Debian-Paketen ist eine Authentifizierung erforderlich</message>
     <message xml:lang="es">Se requiere autenticación para instalar, eliminar o reparar paquetes Debian</message>
@@ -32,6 +32,6 @@
       <allow_inactive>auth_admin</allow_inactive>
       <allow_active>auth_admin_keep</allow_active>
     </defaults>
-    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/debpilot/debpilot-root-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/apppilot/apppilot-root-helper</annotate>
   </action>
 </policyconfig>

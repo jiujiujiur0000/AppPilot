@@ -1,0 +1,562 @@
+"""Lightweight app search across local AppStream/APT, Flatpak, and Snap."""
+
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+import glob
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import socket
+import subprocess
+import tarfile
+import threading
+from typing import Callable
+import urllib.error
+import urllib.parse
+import urllib.request
+
+
+def _default_translate(text: str) -> str:
+    return text
+
+
+_ = _default_translate
+
+
+def set_translator(fn: Callable[[str], str]) -> None:
+    global _
+    _ = fn
+
+
+MAX_SEARCH_RESULTS = 40
+NOISE_PKG_RE = re.compile(r"^(?:lib.+-dev$|lib.+-dbg$|.*-dbgsym$|.*-doc$|.*-l10n-.*$)", re.IGNORECASE)
+
+
+@dataclass
+class SearchResult:
+    pkg_kind: str  # "deb" | "flatpak" | "snap"
+    package: str
+    name: str
+    summary: str = ""
+    version: str = ""
+    origin: str = ""
+    icon_hint: str = ""
+    icon_file: str = ""
+    icon_bytes: bytes = b""
+    icon_path: str = ""
+    icon_url: str = ""
+    is_desktop_app: bool = False
+    snap_classic: bool = False
+
+
+def search_result_uid(item: SearchResult) -> str:
+    return f"{item.pkg_kind}:{item.package}"
+
+
+def _clean_c_env() -> dict[str, str]:
+    env = os.environ.copy()
+    env["LANG"] = "C.UTF-8"
+    env["LC_ALL"] = "C.UTF-8"
+    env["LANGUAGE"] = "C"
+    return env
+
+
+def parse_appstream_search(stdout: str) -> list[SearchResult]:
+    results: list[SearchResult] = []
+    seen_pkgs: set[str] = set()
+    blocks = re.split(r"(?m)^---\s*$", stdout or "")
+    for block in blocks:
+        fields: dict[str, str] = {}
+        is_desktop = False
+        for raw in block.splitlines():
+            line = raw.strip()
+            if not line or ":" not in line:
+                continue
+            key, val = line.split(":", 1)
+            k = key.strip().lower()
+            v = val.strip()
+            if k == "identifier":
+                if "[desktop-application]" in v.lower():
+                    is_desktop = True
+                fields["identifier"] = v.split()[0] if v else ""
+            elif k in ("name", "summary", "package", "icon"):
+                fields[k] = v
+        pkg = fields.get("package", "").strip()
+        if not pkg or pkg in seen_pkgs:
+            continue
+        seen_pkgs.add(pkg)
+        name = fields.get("name", "").strip() or pkg
+        icon_raw = fields.get("icon", "").strip()
+        icon_stem = os.path.splitext(icon_raw)[0] if icon_raw else ""
+        # Ubuntu DEP-11 prefixes icon filenames with "<pkg>_"
+        if icon_stem.startswith(f"{pkg}_"):
+            icon_stem = icon_stem[len(pkg) + 1 :]
+        results.append(
+            SearchResult(
+                pkg_kind="deb",
+                package=pkg,
+                name=name,
+                summary=fields.get("summary", "").strip(),
+                icon_hint=icon_stem or pkg,
+                icon_file=icon_raw,
+                is_desktop_app=is_desktop,
+            )
+        )
+    return results
+
+
+def parse_apt_cache_search(stdout: str, query: str, exclude_pkgs: set[str] | None = None) -> list[SearchResult]:
+    skip = exclude_pkgs or set()
+    q_low = query.strip().lower()
+    allow_libs = q_low.startswith("lib")
+    results: list[SearchResult] = []
+    for raw in (stdout or "").splitlines():
+        if " - " not in raw:
+            continue
+        pkg, summary = raw.split(" - ", 1)
+        pkg = pkg.strip()
+        if not pkg or pkg in skip:
+            continue
+        if not allow_libs and NOISE_PKG_RE.match(pkg):
+            continue
+        results.append(
+            SearchResult(
+                pkg_kind="deb",
+                package=pkg,
+                name=pkg,
+                summary=summary.strip(),
+                icon_hint=pkg,
+                is_desktop_app=False,
+            )
+        )
+        if len(results) >= 20:
+            break
+    return results
+
+
+def parse_snap_find(stdout: str) -> list[SearchResult]:
+    results: list[SearchResult] = []
+    seen: set[str] = set()
+    for raw in (stdout or "").splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        low = line.lower()
+        if low.startswith("no matching snaps"):
+            return []
+        parts = line.split(None, 4)
+        if len(parts) < 2:
+            continue
+        if parts[0].lower() == "name" and parts[1].lower() == "version":
+            continue
+        name = parts[0].strip()
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        version = parts[1].strip()
+        publisher = parts[2].strip() if len(parts) > 2 else ""
+        notes = parts[3].strip() if len(parts) > 3 else ""
+        summary = parts[4].strip() if len(parts) > 4 else ""
+        results.append(
+            SearchResult(
+                pkg_kind="snap",
+                package=name,
+                name=name,
+                summary=summary,
+                version=version,
+                origin=publisher,
+                icon_hint=name,
+                is_desktop_app=True,
+                snap_classic=("classic" in notes.lower()),
+            )
+        )
+    return results
+
+
+def parse_flatpak_search(stdout: str) -> list[SearchResult]:
+    results: list[SearchResult] = []
+    seen: set[str] = set()
+    for raw in (stdout or "").splitlines():
+        line = raw.rstrip("\r\n")
+        if not line.strip():
+            continue
+        if line.strip().lower().startswith("no matches found"):
+            return []
+        parts = line.split("\t")
+        if len(parts) < 2:
+            continue
+        app_id = parts[0].strip()
+        if not app_id or app_id.lower() in ("application id", "application"):
+            continue
+        if app_id in seen:
+            continue
+        seen.add(app_id)
+        name = parts[1].strip() or app_id
+        summary = parts[2].strip() if len(parts) > 2 else ""
+        version = parts[3].strip() if len(parts) > 3 else ""
+        remotes = parts[5].strip() if len(parts) > 5 else (parts[4].strip() if len(parts) > 4 else "")
+        origin = remotes.split(",")[0].strip() if remotes else ""
+        results.append(
+            SearchResult(
+                pkg_kind="flatpak",
+                package=app_id,
+                name=name,
+                summary=summary,
+                version=version,
+                origin=origin,
+                icon_hint=app_id,
+                is_desktop_app=True,
+            )
+        )
+    return results
+
+
+def sort_search_results(items: list[SearchResult], query: str) -> list[SearchResult]:
+    q = (query or "").strip().lower()
+    kind_order = {"deb": 0, "flatpak": 1, "snap": 2}
+
+    def key(item: SearchResult) -> tuple[int, int, int, int, str]:
+        name_l = item.name.lower()
+        pkg_l = item.package.lower()
+        exact = 0 if (q and (pkg_l == q or name_l == q)) else 1
+        app_rank = 0 if item.is_desktop_app else 1
+        prefix = 0 if (q and (name_l.startswith(q) or pkg_l.startswith(q))) else (1 if q and (q in name_l or q in pkg_l) else 2)
+        return (exact, app_rank, prefix, kind_order.get(item.pkg_kind, 9), name_l)
+
+    return sorted(items, key=key)[:MAX_SEARCH_RESULTS]
+
+
+def _search_apt(query: str) -> tuple[list[SearchResult], str]:
+    env = _clean_c_env()
+    items: list[SearchResult] = []
+    seen_pkgs: set[str] = set()
+    err = ""
+    if shutil.which("appstreamcli"):
+        try:
+            res = subprocess.run(
+                ["appstreamcli", "search", query],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=15,
+            )
+            if res.returncode == 0:
+                items = parse_appstream_search(res.stdout)
+                seen_pkgs = {it.package for it in items}
+            elif res.stderr.strip():
+                err = res.stderr.strip()
+        except (OSError, subprocess.SubprocessError) as exc:
+            err = str(exc)
+
+    desktop_cnt = sum(1 for it in items if it.is_desktop_app)
+    if desktop_cnt < 5 and shutil.which("apt-cache"):
+        try:
+            res = subprocess.run(
+                ["apt-cache", "search", query],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=15,
+            )
+            if res.returncode == 0:
+                items.extend(parse_apt_cache_search(res.stdout, query, exclude_pkgs=seen_pkgs))
+        except (OSError, subprocess.SubprocessError) as exc:
+            if not err:
+                err = str(exc)
+    return items, err
+
+
+_DEP11_LOCK = threading.Lock()
+_DEP11_FINGERPRINT: tuple[tuple[str, int, int], ...] = ()
+_DEP11_INDEX: dict[str, tuple[str, str]] = {}
+MAX_SEARCH_ICON_BYTES = 512 * 1024
+
+
+def search_icon_cache_dir() -> Path:
+    cache_home = os.environ.get("XDG_CACHE_HOME", "").strip()
+    base = Path(cache_home) if cache_home else Path.home() / ".cache"
+    return base / "apppilot" / "search_icons"
+
+
+def _dep11_icon_tarballs() -> list[str]:
+    # Prefer 64x64@2 HiDPI tarballs first, falling back to 64x64
+    hidpi = sorted(glob.glob("/var/lib/apt/lists/*dep11_icons-64x64%402.tar.gz"))
+    std = sorted(glob.glob("/var/lib/apt/lists/*dep11_icons-64x64.tar.gz"))
+    return hidpi + std
+
+
+def _get_dep11_icon_index(tarballs: list[str] | None = None) -> dict[str, tuple[str, str]]:
+    global _DEP11_FINGERPRINT, _DEP11_INDEX
+    paths = _dep11_icon_tarballs() if tarballs is None else list(tarballs)
+    fp_list: list[tuple[str, int, int]] = []
+    for p in paths:
+        try:
+            st = os.stat(p)
+            fp_list.append((p, st.st_mtime_ns, st.st_size))
+        except OSError:
+            continue
+    fp = tuple(fp_list)
+    with _DEP11_LOCK:
+        if tarballs is None and fp == _DEP11_FINGERPRINT and _DEP11_INDEX:
+            return _DEP11_INDEX
+        index: dict[str, tuple[str, str]] = {}
+        for p, _mtime, _size in fp:
+            try:
+                with tarfile.open(p, "r:gz") as tf:
+                    for member in tf:
+                        if not member.isfile():
+                            continue
+                        base = os.path.basename(member.name)
+                        if base and base not in index:
+                            index[base] = (p, member.name)
+            except (tarfile.TarError, OSError):
+                continue
+        if tarballs is None:
+            _DEP11_FINGERPRINT = fp
+            _DEP11_INDEX = index
+        return index
+
+
+def populate_dep11_icons(items: list[SearchResult], *, tarballs: list[str] | None = None) -> None:
+    deb_items = [it for it in items if it.pkg_kind == "deb" and not it.icon_bytes and it.icon_file]
+    if not deb_items:
+        return
+    index = _get_dep11_icon_index(tarballs=tarballs)
+    if not index:
+        return
+    by_tar: dict[str, list[tuple[SearchResult, str]]] = {}
+    for it in deb_items:
+        hit = index.get(os.path.basename(it.icon_file))
+        if hit is not None:
+            tar_path, member_name = hit
+            by_tar.setdefault(tar_path, []).append((it, member_name))
+    for tar_path, wanted in by_tar.items():
+        wanted_map: dict[str, list[SearchResult]] = {}
+        for it, member_name in wanted:
+            wanted_map.setdefault(member_name, []).append(it)
+        try:
+            with tarfile.open(tar_path, "r:gz") as tf:
+                for member in tf:
+                    targets = wanted_map.get(member.name)
+                    if not targets or not member.isfile() or member.size > MAX_SEARCH_ICON_BYTES:
+                        continue
+                    fh = tf.extractfile(member)
+                    if fh is None:
+                        continue
+                    raw = fh.read()
+                    for it in targets:
+                        it.icon_bytes = raw
+                    wanted_map.pop(member.name, None)
+                    if not wanted_map:
+                        break
+        except (tarfile.TarError, OSError):
+            continue
+
+
+def resolve_flatpak_appstream_icon(app_id: str, origin: str = "") -> str:
+    if not app_id:
+        return ""
+    roots = [Path("/var/lib/flatpak/appstream"), Path.home() / ".local/share/flatpak/appstream"]
+    remotes = [origin] if origin else []
+    for root in roots:
+        if not root.is_dir():
+            continue
+        cand_remotes = remotes or [p.name for p in root.iterdir() if p.is_dir()]
+        for rem in cand_remotes:
+            rem_dir = root / rem
+            if not rem_dir.is_dir():
+                continue
+            for size in ("128x128", "64x64"):
+                for match in rem_dir.glob(f"*/active/icons/{size}/{app_id}.png"):
+                    if match.is_file():
+                        return str(match)
+    return ""
+
+
+def snap_icon_cache_path(icon_url: str) -> Path:
+    digest = hashlib.sha256(icon_url.encode("utf-8")).hexdigest()[:16]
+    parsed = urllib.parse.urlparse(icon_url)
+    ext = os.path.splitext(parsed.path)[1].lower()
+    if ext not in (".png", ".svg", ".webp", ".jpg", ".jpeg", ".ico"):
+        ext = ".png"
+    return search_icon_cache_dir() / f"snap_{digest}{ext}"
+
+
+def download_snap_icon(icon_url: str, *, timeout: float = 8.0) -> str:
+    if not icon_url or not icon_url.startswith(("https://", "http://")):
+        return ""
+    dest = snap_icon_cache_path(icon_url)
+    if dest.is_file() and dest.stat().st_size > 0:
+        return str(dest)
+    tmp_path = dest.with_suffix(dest.suffix + f".tmp.{os.getpid()}.{threading.get_ident()}")
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        req = urllib.request.Request(icon_url, headers={"User-Agent": "AppPilot"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = resp.read(MAX_SEARCH_ICON_BYTES + 1)
+        if not data or len(data) > MAX_SEARCH_ICON_BYTES:
+            return ""
+        tmp_path.write_bytes(data)
+        os.replace(tmp_path, dest)
+        return str(dest)
+    except (OSError, urllib.error.URLError, ValueError):
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return ""
+
+
+def parse_snapd_find_json(payload: dict) -> list[SearchResult]:
+    results: list[SearchResult] = []
+    seen: set[str] = set()
+    raw_items = payload.get("result")
+    if not isinstance(raw_items, list):
+        return []
+    for entry in raw_items:
+        if not isinstance(entry, dict):
+            continue
+        name = str(entry.get("name") or "").strip()
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        pub = entry.get("publisher") or {}
+        pub_name = ""
+        if isinstance(pub, dict):
+            pub_name = str(pub.get("display-name") or pub.get("username") or "").strip()
+        icon_url = str(entry.get("icon") or "").strip()
+        cached_path = ""
+        if icon_url:
+            cand = snap_icon_cache_path(icon_url)
+            if cand.is_file() and cand.stat().st_size > 0:
+                cached_path = str(cand)
+        results.append(
+            SearchResult(
+                pkg_kind="snap",
+                package=name,
+                name=name,
+                summary=str(entry.get("summary") or "").strip(),
+                version=str(entry.get("version") or "").strip(),
+                origin=pub_name,
+                icon_hint=name,
+                icon_path=cached_path,
+                icon_url=icon_url,
+                is_desktop_app=True,
+                snap_classic=(str(entry.get("confinement") or "").lower() == "classic"),
+            )
+        )
+    return results
+
+
+def _search_snapd_socket(query: str) -> list[SearchResult] | None:
+    sock_path = "/run/snapd.socket"
+    if not os.path.exists(sock_path):
+        return None
+    try:
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.settimeout(12.0)
+        sock.connect(sock_path)
+        req = f"GET /v2/find?q={urllib.parse.quote(query)} HTTP/1.0\r\nHost: localhost\r\n\r\n".encode("ascii")
+        sock.sendall(req)
+        chunks: list[bytes] = []
+        while True:
+            chunk = sock.recv(65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        sock.close()
+        raw = b"".join(chunks)
+        hdr_b, sep, body_b = raw.partition(b"\r\n\r\n")
+        if not sep:
+            return None
+        status_line = hdr_b.split(b"\r\n", 1)[0].decode("ascii", errors="replace")
+        if " 200 " not in status_line:
+            return None
+        data = json.loads(body_b.decode("utf-8", errors="replace"))
+        if not isinstance(data, dict) or data.get("type") == "error":
+            return None
+        return parse_snapd_find_json(data)
+    except (OSError, json.JSONDecodeError, ValueError):
+        return None
+
+
+def _search_snap(query: str) -> tuple[list[SearchResult], str]:
+    sock_res = _search_snapd_socket(query)
+    if sock_res is not None:
+        return sock_res, ""
+    if not shutil.which("snap"):
+        return [], ""
+    try:
+        res = subprocess.run(
+            ["snap", "find", "--color=never", query],
+            capture_output=True,
+            text=True,
+            env=_clean_c_env(),
+            timeout=20,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return [], str(exc)
+    if res.returncode != 0:
+        err = res.stderr.strip() or res.stdout.strip()
+        if "no matching snaps" in err.lower():
+            return [], ""
+        return [], err
+    return parse_snap_find(res.stdout), ""
+
+
+def _search_flatpak(query: str) -> tuple[list[SearchResult], str]:
+    if not shutil.which("flatpak"):
+        return [], ""
+    try:
+        res = subprocess.run(
+            [
+                "flatpak",
+                "search",
+                "--columns=application,name,description,version,branch,remotes",
+                query,
+            ],
+            capture_output=True,
+            text=True,
+            env=_clean_c_env(),
+            timeout=20,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return [], str(exc)
+    if res.returncode != 0:
+        err = res.stderr.strip() or res.stdout.strip()
+        if "no matches" in err.lower() or "no remotes" in err.lower():
+            return [], ""
+        return [], err
+    return parse_flatpak_search(res.stdout), ""
+
+
+def search_store_apps(query: str) -> tuple[list[SearchResult], dict[str, str]]:
+    """Search APT (AppStream first), Flatpak, and Snap concurrently."""
+    q = (query or "").strip()
+    if not q:
+        return [], {}
+    notes: dict[str, str] = {}
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        f_apt = pool.submit(_search_apt, q)
+        f_fp = pool.submit(_search_flatpak, q)
+        f_snap = pool.submit(_search_snap, q)
+        apt_items, apt_err = f_apt.result()
+        fp_items, fp_err = f_fp.result()
+        snap_items, snap_err = f_snap.result()
+    if apt_err:
+        notes["apt"] = apt_err
+    if fp_err:
+        notes["flatpak"] = fp_err
+    if snap_err:
+        notes["snap"] = snap_err
+    sorted_items = sort_search_results(apt_items + fp_items + snap_items, q)
+    populate_dep11_icons(sorted_items)
+    for it in sorted_items:
+        if it.pkg_kind == "flatpak" and not it.icon_path:
+            it.icon_path = resolve_flatpak_appstream_icon(it.package, it.origin)
+    return sorted_items, notes

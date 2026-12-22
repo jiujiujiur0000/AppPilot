@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Automated unit & integration tests for DebPilot."""
+"""Automated unit & integration tests for AppPilot."""
 
 from __future__ import annotations
 
@@ -19,11 +19,11 @@ from unittest import mock
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-HELPER_PATH = REPO_ROOT / "libexec" / "debpilot-root-helper"
-GUI_PATH = REPO_ROOT / "bin" / "debpilot"
+HELPER_PATH = REPO_ROOT / "libexec" / "apppilot-root-helper"
+GUI_PATH = REPO_ROOT / "bin" / "apppilot"
 
-helper = SourceFileLoader("debpilot_root_helper", str(HELPER_PATH)).load_module()
-gui = SourceFileLoader("debpilot_gui", str(GUI_PATH)).load_module()
+helper = SourceFileLoader("apppilot_root_helper", str(HELPER_PATH)).load_module()
+gui = SourceFileLoader("apppilot_gui", str(GUI_PATH)).load_module()
 fmt = gui.fmt
 
 
@@ -69,7 +69,7 @@ def build_test_deb(
     return deb_file
 
 
-class TestDebPilotBackend(unittest.TestCase):
+class TestAppPilotBackend(unittest.TestCase):
     def test_split_debconf_choices(self) -> None:
         self.assertEqual(helper.split_debconf_choices(r"A, B\, C, D"), ["A", "B, C", "D"])
         self.assertEqual(helper.split_debconf_choices(r"Option\ 1, Option 2"), ["Option 1", "Option 2"])
@@ -92,7 +92,7 @@ my ($ret, $cap) = $fe->talk("CAPB");
 $fe->talk("DATA", "test/eula", "type", "boolean");
 $fe->talk("DATA", "test/eula", "description", 'Do you accept ${PRODUCT}?');
 $fe->talk("DATA", "test/eula", "extended_description", 'Line 1\nLine 2');
-$fe->talk("SUBST", "test/eula", "PRODUCT", "DebPilot");
+$fe->talk("SUBST", "test/eula", "PRODUCT", "AppPilot");
 $fe->talk("SET", "test/eula", "false");
 $fe->talk("INPUT", "high", "test/eula");
 my $go_ret = $fe->talk("GO");
@@ -136,7 +136,7 @@ print "PERL_OK:$cap:$go_ret:$gval\n";
                                     srv.handle_command(cs, ln.decode())
                                     if srv.waiting_go and not replied:
                                         req = captured_reqs[-1]
-                                        self.assertEqual(req["questions"][0]["description"], "Do you accept DebPilot?")
+                                        self.assertEqual(req["questions"][0]["description"], "Do you accept AppPilot?")
                                         self.assertEqual(req["questions"][0]["extended_description"], "Line 1\nLine 2")
                                         srv.complete_go(req["id"], 0, {"test/eula": "true"})
                                         replied = True
@@ -469,9 +469,9 @@ print "PERL_OK:$cap:$go_ret:$gval\n";
                 self.assertEqual(remv, [])
                 self.assertEqual(err, "")
 
-            # Test debpilot-cli simulation over folder
+            # Test apppilot-cli simulation over folder
             res_cli = subprocess.run(
-                [str(REPO_ROOT / "bin" / "debpilot-cli"), "--simulate", "--no-pause", str(root / "bundle")],
+                [str(REPO_ROOT / "bin" / "apppilot-cli"), "--simulate", "--no-pause", str(root / "bundle")],
                 capture_output=True,
                 text=True,
                 env={**os.environ, "LC_ALL": "C.UTF-8"},
@@ -485,12 +485,12 @@ print "PERL_OK:$cap:$go_ret:$gval\n";
             deb1 = build_test_deb(tmpdir, package="pkg-one")
             deb2 = build_test_deb(tmpdir, package="pkg-two")
             with mock.patch.object(helper, "emit", side_effect=captured_emit.append):
-                with mock.patch.object(sys, "argv", ["debpilot-root-helper", "purge", "bad pkg!"]):
+                with mock.patch.object(sys, "argv", ["apppilot-root-helper", "purge", "bad pkg!"]):
                     rc_bad = helper.main()
                 self.assertEqual(rc_bad, 2)
 
                 with mock.patch.object(helper, "run_cmd", return_value=(0, "")) as mock_run:
-                    with mock.patch.object(sys, "argv", ["debpilot-root-helper", "purge", "demo-pkg"]):
+                    with mock.patch.object(sys, "argv", ["apppilot-root-helper", "purge", "demo-pkg"]):
                         rc_ok = helper.main()
                 self.assertEqual(rc_ok, 0)
                 self.assertEqual(mock_run.call_args[0][0], ["apt-get", "purge", "-y", "demo-pkg"])
@@ -498,7 +498,7 @@ print "PERL_OK:$cap:$go_ret:$gval\n";
                 # Multi-deb install and multi-pkg remove
                 with mock.patch.object(helper, "run_cmd", return_value=(0, "")) as mock_run_multi:
                     with mock.patch.object(
-                        sys, "argv", ["debpilot-root-helper", "install", str(deb1), str(deb2)]
+                        sys, "argv", ["apppilot-root-helper", "install", str(deb1), str(deb2)]
                     ):
                         rc_multi = helper.main()
                 self.assertEqual(rc_multi, 0)
@@ -506,7 +506,7 @@ print "PERL_OK:$cap:$go_ret:$gval\n";
 
                 with mock.patch.object(helper, "run_cmd", return_value=(0, "")) as mock_run_bad_multi:
                     with mock.patch.object(
-                        sys, "argv", ["debpilot-root-helper", "install", str(deb1), "/nonexistent/two.deb"]
+                        sys, "argv", ["apppilot-root-helper", "install", str(deb1), "/nonexistent/two.deb"]
                     ):
                         rc_bad_multi = helper.main()
                 self.assertEqual(rc_bad_multi, 2)
@@ -514,7 +514,7 @@ print "PERL_OK:$cap:$go_ret:$gval\n";
 
                 with mock.patch.object(helper, "run_cmd", return_value=(0, "")) as mock_run_rm:
                     with mock.patch.object(
-                        sys, "argv", ["debpilot-root-helper", "remove", "pkg-one", "pkg-two"]
+                        sys, "argv", ["apppilot-root-helper", "remove", "pkg-one", "pkg-two"]
                     ):
                         rc_rm = helper.main()
                 self.assertEqual(rc_rm, 0)
@@ -523,7 +523,7 @@ print "PERL_OK:$cap:$go_ret:$gval\n";
                 try:
                     captured_emit.clear()
                     with mock.patch.object(helper, "run_cmd", return_value=(0, "")):
-                        with mock.patch.object(sys, "argv", ["debpilot-root-helper", "--lang=ja", "purge", "demo-pkg"]):
+                        with mock.patch.object(sys, "argv", ["apppilot-root-helper", "--lang=ja", "purge", "demo-pkg"]):
                             rc_ja = helper.main()
                     self.assertEqual(rc_ja, 0)
                     phases = [m["text"] for m in captured_emit if m.get("type") == "phase"]
@@ -532,8 +532,8 @@ print "PERL_OK:$cap:$go_ret:$gval\n";
                     helper.set_language()
 
     def test_postinst_and_postrm_mimeapps_lifecycle(self) -> None:
-        postinst_src = (REPO_ROOT / "debian" / "debpilot.postinst").read_text(encoding="utf-8")
-        postrm_src = (REPO_ROOT / "debian" / "debpilot.postrm").read_text(encoding="utf-8")
+        postinst_src = (REPO_ROOT / "debian" / "apppilot.postinst").read_text(encoding="utf-8")
+        postrm_src = (REPO_ROOT / "debian" / "apppilot.postrm").read_text(encoding="utf-8")
 
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = Path(tmpdir)
@@ -571,8 +571,8 @@ print "PERL_OK:$cap:$go_ret:$gval\n";
             subprocess.run(["sh", str(p_inst), "configure"], check=True, env=env)
             content = mime_file.read_text(encoding="utf-8")
             self.assertIn("text/html=firefox.desktop", content)
-            self.assertIn("application/x-deb=dev.debpilot.DebPilot.desktop", content)
-            self.assertIn("application/vnd.debian.binary-package=dev.debpilot.DebPilot.desktop", content)
+            self.assertIn("application/x-deb=dev.apppilot.AppPilot.desktop", content)
+            self.assertIn("application/vnd.debian.binary-package=dev.apppilot.AppPilot.desktop", content)
             self.assertIn("text/plain=gedit.desktop;", content)
             self.assertEqual(mime_file.stat().st_mode & 0o777, 0o644)
 
@@ -580,7 +580,7 @@ print "PERL_OK:$cap:$go_ret:$gval\n";
             subprocess.run(["sh", str(p_rm), "remove"], check=True, env=env)
             after_rm = mime_file.read_text(encoding="utf-8")
             self.assertIn("text/html=firefox.desktop", after_rm)
-            self.assertNotIn("dev.debpilot.DebPilot.desktop", after_rm)
+            self.assertNotIn("dev.apppilot.AppPilot.desktop", after_rm)
 
             # 3. Fresh file created when absent, then deleted completely on purge
             mime_file.unlink()
@@ -598,7 +598,7 @@ print "PERL_OK:$cap:$go_ret:$gval\n";
         self.assertGreaterEqual(len(linguas), 9)
         for lang in ("zh_CN", "zh_TW", "ja", "ko", "fr", "de", "es", "ru", "pt_BR"):
             self.assertIn(lang, linguas)
-            mo_path = REPO_ROOT / "build" / "locale" / lang / "LC_MESSAGES" / "debpilot.mo"
+            mo_path = REPO_ROOT / "build" / "locale" / lang / "LC_MESSAGES" / "apppilot.mo"
             if not mo_path.is_file():
                 mo_path.parent.mkdir(parents=True, exist_ok=True)
                 subprocess.run(
@@ -627,18 +627,16 @@ print "PERL_OK:$cap:$go_ret:$gval\n";
                     "Refreshing package sources: {msg}",
                     f"{lang} missing 'Refreshing package sources'",
                 )
-                self.assertNotEqual(
-                    gui._("Installed Desktop Apps"),
-                    "Installed Desktop Apps",
-                    f"{lang} missing 'Installed Desktop Apps'",
-                )
+                self.assertNotEqual(gui._("Installed"), "Installed", f"{lang} missing 'Installed'")
+                self.assertNotEqual(gui._("Software Updates"), "Software Updates", f"{lang} missing 'Software Updates'")
+                self.assertNotEqual(gui._("Search"), "Search", f"{lang} missing 'Search'")
                 self.assertNotEqual(helper._("Unknown process"), "Unknown process", f"{lang} missing helper msg")
 
             env_en = os.environ.copy()
             env_en["LC_ALL"] = "C.UTF-8"
             env_en.pop("LANGUAGE", None)
             res_en = subprocess.run(
-                [str(REPO_ROOT / "bin" / "debpilot-cli"), "--no-pause", "/nonexistent/demo.deb"],
+                [str(REPO_ROOT / "bin" / "apppilot-cli"), "--no-pause", "/nonexistent/demo.deb"],
                 capture_output=True,
                 text=True,
                 env=env_en,
@@ -657,7 +655,7 @@ print "PERL_OK:$cap:$go_ret:$gval\n";
                 env_zh["LC_ALL"] = utf8_locale
                 env_zh["LANGUAGE"] = "zh_CN"
                 res_zh = subprocess.run(
-                    [str(REPO_ROOT / "bin" / "debpilot-cli"), "--no-pause", "/nonexistent/demo.deb"],
+                    [str(REPO_ROOT / "bin" / "apppilot-cli"), "--no-pause", "/nonexistent/demo.deb"],
                     capture_output=True,
                     text=True,
                     env=env_zh,
@@ -913,7 +911,7 @@ print "PERL_OK:$cap:$go_ret:$gval\n";
             deb_dir = tmp / "dist"
             repo_dir = tmp / "apt-repo"
             deb_dir.mkdir()
-            built = build_test_deb(deb_dir, package="debpilot", version="0.4.1-1")
+            built = build_test_deb(deb_dir, package="apppilot", version="0.4.1-1")
             subprocess.run(
                 ["bash", str(REPO_ROOT / "scripts" / "build-apt-repo.sh"), str(deb_dir), str(repo_dir)],
                 check=True,
@@ -922,7 +920,7 @@ print "PERL_OK:$cap:$go_ret:$gval\n";
             self.assertTrue((repo_dir / "dists" / "stable" / "Release").is_file())
             self.assertTrue((repo_dir / "dists" / "stable" / "main" / "binary-all" / "Packages").is_file())
             idx = (repo_dir / "index.html").read_text(encoding="utf-8")
-            self.assertIn("DebPilot APT Repository", idx)
+            self.assertIn("AppPilot APT Repository", idx)
             self.assertIn(built.name, idx)
 
 
@@ -930,14 +928,14 @@ print "PERL_OK:$cap:$go_ret:$gval\n";
     bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")),
     "GUI display not available in headless environment",
 )
-class TestDebPilotGUI(unittest.TestCase):
+class TestAppPilotGUI(unittest.TestCase):
     def test_gui_dialogs_and_diagnostics(self) -> None:
         from gi.repository import Adw, Gio, GLib, Gtk
 
         gui.set_language("C")
         errors: list[BaseException] = []
         outer_cfg_tmp = tempfile.TemporaryDirectory()
-        outer_cfg = Path(outer_cfg_tmp.name) / "debpilot"
+        outer_cfg = Path(outer_cfg_tmp.name) / "apppilot"
         with (
             mock.patch.object(gui, "_settings_path", return_value=outer_cfg / "settings.json"),
             mock.patch.object(gui, "_default_prompt_skip_path", return_value=outer_cfg / "skip-default-prompt"),
@@ -951,28 +949,22 @@ class TestDebPilotGUI(unittest.TestCase):
                 win = app.props.active_window
                 self.assertIsNotNone(win)
 
-                # Standalone launch opens directly on Installed Desktop Apps with top-left open buttons
+                # Standalone launch opens directly on the Search home page without eagerly loading installed apps
                 self.assertEqual(win.get_default_size(), (gui.DEFAULT_WINDOW_WIDTH, gui.DEFAULT_WINDOW_HEIGHT))
-                self.assertEqual(gui.resolve_window_size({}), (820, 780))
+                self.assertEqual(gui.resolve_window_size({}), (1080, 700))
                 self.assertEqual(gui.resolve_window_size({"window_width": 910, "window_height": 820}), (910, 820))
-                self.assertEqual(gui.resolve_window_size({"window_width": 100, "window_height": True}), (460, 780))
-                self.assertEqual(win.stack.get_visible_child_name(), "installed")
-                init_focus = win.get_focus()
-                self.assertFalse(
-                    init_focus is not None
-                    and (init_focus is win.installed_search_entry or init_focus.is_ancestor(win.installed_search_entry))
-                )
-                self.assertTrue(win.open_btn.get_visible())
-                expected_open_icon = (
-                    "x-office-document-symbolic"
-                    if win._has_theme_icon("x-office-document-symbolic")
-                    else "document-open-symbolic"
-                )
-                self.assertEqual(win.open_btn.get_icon_name(), expected_open_icon)
-                self.assertTrue(win.open_dir_btn.get_visible())
-                self.assertEqual(win.open_dir_btn.get_icon_name(), "folder-open-symbolic")
-                self.assertFalse(win.back_btn.get_visible())
-                self.assertFalse(win.installed_nav_btn.get_visible())
+                self.assertEqual(gui.resolve_window_size({"window_width": 100, "window_height": True}), (460, 700))
+                self.assertEqual(win.stack.get_visible_child_name(), "search")
+                self.assertTrue(win.update_notify_enabled)
+                self.assertTrue(win.update_notify_switch.get_active())
+                self.assertFalse(win.installed_loaded)
+                self.assertIs(win.sidebar_pkg_list.get_selected_row(), win.sidebar_rows["search"])
+                self.assertTrue(win.sidebar_rows["search"].get_visible())
+                self.assertTrue(win.sidebar_rows["installed"].get_visible())
+                self.assertTrue(win.sidebar_rows["updates"].get_visible())
+                self.assertFalse(win.sidebar_rows["main"].get_visible())
+                self.assertNotIn("open_file", win.sidebar_rows)
+                self.assertNotIn("open_dir", win.sidebar_rows)
 
                 replies: list[tuple[int, int, dict]] = []
                 payload = {
@@ -1258,8 +1250,8 @@ class TestDebPilotGUI(unittest.TestCase):
 
                 # Test in-app default .deb handler prompt bar, menu actions, settings, and About dialog
                 with tempfile.TemporaryDirectory() as cfg_dir:
-                    skip_path = Path(cfg_dir) / "debpilot" / "skip-default-prompt"
-                    settings_path = Path(cfg_dir) / "debpilot" / "settings.json"
+                    skip_path = Path(cfg_dir) / "apppilot" / "skip-default-prompt"
+                    settings_path = Path(cfg_dir) / "apppilot" / "settings.json"
                     with (
                         mock.patch.object(gui, "_default_prompt_skip_path", return_value=skip_path),
                         mock.patch.object(gui, "_settings_path", return_value=settings_path),
@@ -1295,17 +1287,17 @@ class TestDebPilotGUI(unittest.TestCase):
                             win._refresh_default_handler_prompt()
                             self.assertFalse(win.default_revealer.get_reveal_child())
 
-                        # Theme switcher updates Adw.StyleManager, UI badges/subtitles, and settings.json
+                        # Theme switcher updates Adw.StyleManager, check dot, and settings.json
                         style_mgr = Adw.StyleManager.get_default()
                         win.theme_buttons["dark"].set_active(True)
                         self.assertEqual(win.color_scheme, "dark")
                         self.assertEqual(gui.load_settings().get("color_scheme"), "dark")
-                        self.assertEqual(win.menu_theme_subtitle.get_text(), "Dark")
+                        self.assertTrue(win.theme_check_dots["dark"].get_visible())
                         self.assertEqual(style_mgr.get_color_scheme(), Adw.ColorScheme.FORCE_DARK)
 
                         win.color_scheme_action.change_state(GLib.Variant.new_string("light"))
                         self.assertTrue(win.theme_buttons["light"].get_active())
-                        self.assertEqual(win.menu_theme_subtitle.get_text(), "Light")
+                        self.assertTrue(win.theme_check_dots["light"].get_visible())
                         self.assertEqual(style_mgr.get_color_scheme(), Adw.ColorScheme.FORCE_LIGHT)
 
                         win.theme_buttons["system"].set_active(True)
@@ -1346,6 +1338,8 @@ class TestDebPilotGUI(unittest.TestCase):
                         win._render_info(installed_info)
                         win.stack.set_visible_child_name("main")
                         win.language_dropdown.set_selected(gui.SUPPORTED_LANG_CODES.index("ja"))
+                        while GLib.MainContext.default().pending():
+                            GLib.MainContext.default().iteration(False)
                         self.assertEqual(win.app_language, "ja")
                         self.assertEqual(gui.load_settings().get("language"), "ja")
                         self.assertEqual(win.stack.get_visible_child_name(), "main")
@@ -1361,8 +1355,12 @@ class TestDebPilotGUI(unittest.TestCase):
                         win.busy = False
 
                         win.language_dropdown.set_selected(gui.SUPPORTED_LANG_CODES.index("en"))
+                        while GLib.MainContext.default().pending():
+                            GLib.MainContext.default().iteration(False)
                         self.assertEqual(win.remove_btn.get_label(), "Uninstall")
                         win.language_dropdown.set_selected(gui.SUPPORTED_LANG_CODES.index("system"))
+                        while GLib.MainContext.default().pending():
+                            GLib.MainContext.default().iteration(False)
                         gui.set_language("C")
 
                         # Missing Installed-Size falls back cleanly to scanned payload size
@@ -1432,24 +1430,22 @@ class TestDebPilotGUI(unittest.TestCase):
                                 if win.progress_bar.get_visible():
                                     max_seen_frac = max(max_seen_frac, win.progress_bar.get_fraction())
                         self.assertAlmostEqual(max_seen_frac, 1.0, places=3)
-                        self.assertEqual(win.progress_mode, "success")
-                        self.assertTrue(win.progress_box.has_css_class("status-success"))
-                        self.assertFalse(win.progress_bar.get_visible())
-                        self.assertFalse(win.progress_spinner.get_visible())
-                        self.assertTrue(win.progress_icon.get_visible())
-                        self.assertTrue(win.progress_close_btn.get_visible())
-                        self.assertEqual(win.progress_label.get_text(), "Completed")
-
-                        win.progress_close_btn.emit("clicked")
                         self.assertEqual(win.progress_mode, "hidden")
                         self.assertFalse(win.progress_box.get_visible())
+                        self.assertTrue(win.log_group.get_visible())
+                        self.assertFalse(win.log_expander.get_expanded())
+                        self.assertIn("Finished", win.log_expander.get_subtitle())
 
                         win._set_busy(True)
                         win._on_action_finished(100)
                         self.assertEqual(win.progress_mode, "error")
                         self.assertTrue(win.progress_box.has_css_class("status-error"))
                         self.assertFalse(win.progress_bar.get_visible())
+                        self.assertTrue(win.progress_close_btn.get_visible())
                         self.assertIn("Failed", win.progress_label.get_text())
+                        win.progress_close_btn.emit("clicked")
+                        self.assertEqual(win.progress_mode, "hidden")
+                        self.assertFalse(win.progress_box.get_visible())
 
                         # Batch loading from DEBS folder + checkbox toggling + batch install dispatch
                         with tempfile.TemporaryDirectory() as batch_tmp:
@@ -1493,10 +1489,14 @@ class TestDebPilotGUI(unittest.TestCase):
 
                                 # Switching language in batch mode keeps batch view active
                                 win.language_dropdown.set_selected(gui.SUPPORTED_LANG_CODES.index("zh_CN"))
+                                while GLib.MainContext.default().pending():
+                                    GLib.MainContext.default().iteration(False)
                                 self.assertTrue(win._is_batch())
                                 self.assertTrue(win.batch_group.get_visible())
                                 self.assertEqual(win.primary_btn.get_label(), "安装 (2)")
                                 win.language_dropdown.set_selected(gui.SUPPORTED_LANG_CODES.index("system"))
+                                while GLib.MainContext.default().pending():
+                                    GLib.MainContext.default().iteration(False)
                                 gui.set_language("C")
 
                         # Installed Desktop Apps manager view, search, filtering, selection, and reparented exec slots
@@ -1547,10 +1547,8 @@ class TestDebPilotGUI(unittest.TestCase):
                         with mock.patch.object(win, "_reload_installed_apps"):
                             win._on_open_installed_clicked(None)
                         self.assertEqual(win.stack.get_visible_child_name(), "installed")
-                        self.assertTrue(win.open_btn.get_visible())
-                        self.assertTrue(win.open_dir_btn.get_visible())
-                        self.assertTrue(win.back_btn.get_visible())
-                        self.assertFalse(win.installed_nav_btn.get_visible())
+                        self.assertTrue(win.sidebar_rows["main"].get_visible())
+                        self.assertIs(win.sidebar_list.get_selected_row(), win.sidebar_rows["installed"])
                         self.assertIs(win.progress_box.get_parent(), win.installed_progress_slot)
                         self.assertIs(win.log_group.get_parent(), win.installed_log_slot)
                         self.assertFalse(win.log_group.get_visible())
@@ -1565,8 +1563,8 @@ class TestDebPilotGUI(unittest.TestCase):
                         def visible_installed_pkgs() -> list[str]:
                             return [
                                 pkg
-                                for pkg, chk in win._installed_checks.items()
-                                if chk.get_ancestor(Adw.ActionRow).get_child_visible()
+                                for pkg, row in win._installed_rows.items()
+                                if row.get_child_visible()
                             ]
 
                         self.assertEqual(visible_installed_pkgs(), ["local-demo", "code"])
@@ -1576,43 +1574,30 @@ class TestDebPilotGUI(unittest.TestCase):
                         win.installed_loaded = False
                         win._installed_loaded_lang = ""
                         win.installed_apps = []
-                        win.installed_selected.clear()
                         with mock.patch.object(gui.threading, "Thread", side_effect=lambda *a, **kw: mock.Mock()):
                             win._reload_installed_apps()
                         self.assertTrue(win.installed_loaded)
                         self.assertTrue(win.installed_loading)
                         self.assertEqual(win.installed_apps, fake_apps)
                         self.assertFalse(win.installed_loading_box.get_visible())
-                        # Startup cache-hit scan stays silent until user clicks Refresh
+                        # Startup cache-hit scan stays silent until explicit sync indicator is requested
                         self.assertFalse(win.installed_sync_box.get_visible())
-                        self.assertTrue(win.installed_refresh_btn.get_sensitive())
                         self.assertTrue(win.installed_list.get_visible())
-                        self.assertFalse(win.installed_actions_revealer.get_reveal_child())
                         self.assertEqual(visible_installed_pkgs(), ["local-demo", "code"])
 
-                        first_check = win._installed_checks["local-demo"]
-                        self.assertIsInstance(first_check.get_next_sibling(), Gtk.Image)
-                        self.assertIsNone(first_check.get_prev_sibling())
+                        first_row = win._installed_rows["local-demo"]
+                        # No selection checkboxes on installed rows
+                        self.assertFalse(hasattr(win, "installed_actions_revealer"))
 
-                        # Manual refresh reveals header sync indicator without hiding the list
+                        # Explicit refresh reveals sync indicator without hiding the list
                         win._on_installed_refresh_clicked(None)
                         self.assertTrue(win.installed_sync_box.get_visible())
-                        self.assertFalse(win.installed_refresh_btn.get_sensitive())
-
-                        first_check.set_active(True)
-                        self.assertEqual(win.installed_selected, {"local-demo"})
-                        self.assertTrue(win.installed_actions_revealer.get_reveal_child())
 
                         # Identical background scan finishes -> sync badge hides without rebuilding list rows
                         win._on_installed_apps_loaded(win._installed_load_seq, [gui.InstalledDesktopApp(**vars(a)) for a in fake_apps])
                         self.assertFalse(win.installed_loading)
                         self.assertFalse(win.installed_sync_box.get_visible())
-                        self.assertTrue(win.installed_refresh_btn.get_sensitive())
-                        self.assertIs(win._installed_checks["local-demo"], first_check)
-                        self.assertEqual(win.installed_selected, {"local-demo"})
-                        win.installed_selected.clear()
-                        first_check.set_active(False)
-                        self.assertFalse(win.installed_actions_revealer.get_reveal_child())
+                        self.assertIs(win._installed_rows["local-demo"], first_row)
                         self.assertTrue(win._focus_installed_search())
                         focus_w = win.get_focus()
                         self.assertIsNotNone(focus_w)
@@ -1620,7 +1605,7 @@ class TestDebPilotGUI(unittest.TestCase):
                             focus_w is win.installed_search_entry or focus_w.is_ancestor(win.installed_search_entry)
                         )
 
-                        # Changed background scan updates list and removes vanished selections while keeping valid ones
+                        # Changed background scan updates list and filter counts
                         updated_apps = [
                             fake_apps[0],
                             gui.InstalledDesktopApp(
@@ -1638,18 +1623,15 @@ class TestDebPilotGUI(unittest.TestCase):
                                 is_manual=True,
                             ),
                         ]
-                        win.installed_selected = {"local-demo", "gnome-clocks"}
                         win._installed_load_seq += 1
                         win._on_installed_apps_loaded(win._installed_load_seq, updated_apps)
-                        self.assertEqual(win.installed_selected, {"local-demo"})
                         self.assertEqual(win._get_installed_filter_labels(), ("User Installed (2)", "System Apps (0)"))
-                        win.installed_selected.clear()
 
                         win._installed_load_seq += 1
                         win._on_installed_apps_loaded(win._installed_load_seq, fake_apps)
 
                         def row_tags(pkg: str) -> list[str]:
-                            row = win._installed_checks[pkg].get_ancestor(Adw.ActionRow)
+                            row = win._installed_rows[pkg]
                             found: list[str] = []
                             stack = [row]
                             while stack:
@@ -1665,11 +1647,11 @@ class TestDebPilotGUI(unittest.TestCase):
                             return found
 
                         # User Installed view defers hidden system rows until idle or switching to System Apps
-                        self.assertEqual(list(win._installed_checks), ["local-demo", "code"])
+                        self.assertEqual(list(win._installed_rows), ["local-demo", "code"])
                         self.assertEqual(len(win._deferred_installed_apps), 1)
                         self.assertEqual(row_tags("local-demo"), ["deb"])
                         self.assertEqual(row_tags("code"), ["deb"])
-                        code_row = win._installed_checks["code"].get_ancestor(Adw.ActionRow)
+                        code_row = win._installed_rows["code"]
                         self.assertTrue(code_row.get_subtitle().endswith("3rd-Party"))
                         self.assertNotIn("packages.microsoft.com", code_row.get_subtitle())
                         self.assertIn("packages.microsoft.com", code_row.get_tooltip_text() or "")
@@ -1693,11 +1675,6 @@ class TestDebPilotGUI(unittest.TestCase):
                         self.assertTrue(win.log_group.get_visible())
                         win._set_busy(False)
                         win.log_group.set_visible(False)
-
-                        win._installed_checks["local-demo"].set_active(True)
-                        win._installed_checks["code"].set_active(True)
-                        self.assertEqual(win.installed_selected, {"local-demo", "code"})
-                        self.assertEqual(win.installed_uninstall_btn.get_label(), "Uninstall Selected (2)")
 
                         dlg_inst, purge_inst, impact_inst = win._build_remove_dialog_with_impact(
                             batch_items=[
@@ -1742,7 +1719,7 @@ class TestDebPilotGUI(unittest.TestCase):
                             while GLib.MainContext.default().pending():
                                 GLib.MainContext.default().iteration(False)
 
-                            comp_ui = dlg_inst._debpilot_remove_state
+                            comp_ui = dlg_inst._apppilot_remove_state
                             comp_row = comp_ui["companion_row"]
                             comp_exp = comp_ui["companion_expander"]
                             self.assertTrue(comp_row.get_visible())
@@ -1840,7 +1817,7 @@ class TestDebPilotGUI(unittest.TestCase):
                         self.assertEqual(gui.load_settings().get("window_height"), 790)
 
                 about_dlg = win._build_about_dialog()
-                self.assertEqual(about_dlg.get_application_name(), "DebPilot")
+                self.assertEqual(about_dlg.get_application_name(), "AppPilot")
                 self.assertEqual(about_dlg.get_version(), gui.APP_VERSION)
                 self.assertEqual(about_dlg.get_license_type(), Gtk.License.CUSTOM)
                 self.assertIn("MITNC-1.0", about_dlg.get_license())
@@ -1856,8 +1833,18 @@ class TestDebPilotGUI(unittest.TestCase):
                 mock.patch.object(gui, "_settings_path", return_value=outer_cfg / "settings.json"),
                 mock.patch.object(gui, "_default_prompt_skip_path", return_value=outer_cfg / "skip-default-prompt"),
                 mock.patch.object(gui, "_installed_apps_cache_path", return_value=outer_cfg / "installed_apps.json"),
+                mock.patch.object(gui.upd, "is_update_timer_enabled", return_value=False),
+                mock.patch.object(gui.upd, "set_update_timer_enabled", return_value=(True, "")) as timer_set_m,
             ):
-                rc = app.run(["debpilot"])
+                rc = app.run(["apppilot"])
+                # Give startup timer worker thread a moment to run
+                import time as _t
+                for _ in range(20):
+                    if timer_set_m.called:
+                        break
+                    _t.sleep(0.01)
+                self.assertTrue(timer_set_m.called)
+                self.assertTrue(timer_set_m.call_args.args[0])
         finally:
             gui.set_language()
             outer_cfg_tmp.cleanup()
@@ -1923,7 +1910,7 @@ class TestAppImageAndFlatpak(unittest.TestCase):
             tmp = Path(tmpdir)
             apps_root = tmp / "Applications"
             desktop_dir = tmp / "applications"
-            icons_dir = tmp / "icons" / "debpilot-appimage"
+            icons_dir = tmp / "icons" / "apppilot-appimage"
 
             desktop_bytes = (
                 "[Desktop Entry]\n"
@@ -1985,7 +1972,7 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                 dtxt = Path(res.desktop_path).read_text(encoding="utf-8")
                 self.assertIn("APPIMAGE_EXTRACT_AND_RUN=1", dtxt)
                 self.assertIn("--no-sandbox", dtxt)
-                self.assertIn("X-DebPilot-Managed=appimage", dtxt)
+                self.assertIn("X-AppPilot-Managed=appimage", dtxt)
                 if gui.shutil.which("desktop-file-validate") if hasattr(gui, "shutil") else __import__("shutil").which("desktop-file-validate"):
                     chk = subprocess.run(["desktop-file-validate", res.desktop_path], capture_output=True, text=True)
                     self.assertEqual(chk.returncode, 0, chk.stdout + chk.stderr)
@@ -2019,15 +2006,23 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                 res_nd = fmt.install_appimage(info_nd, extract_and_run=False, no_sandbox=False)
                 self.assertTrue(Path(res_nd.desktop_path).is_file())
 
-                # Discover skips dangling entries
+                # Discover also picks up legacy X-DebPilot-* AppImage entries and skips dangling ones
+                legacy_ai = apps_root / "LegacyApp.AppImage"
+                legacy_ai.write_bytes(b"app")
+                (desktop_dir / "debpilot-appimage-legacy-app.desktop").write_text(
+                    f"[Desktop Entry]\nType=Application\nName=LegacyApp\nExec={legacy_ai}\n"
+                    f"X-DebPilot-Managed=appimage\nX-DebPilot-AppImage-Id=legacy-app\n"
+                    f"X-DebPilot-AppImage-Path={legacy_ai}\n",
+                    encoding="utf-8",
+                )
                 (desktop_dir / "dangling.desktop").write_text(
                     "[Desktop Entry]\nType=Application\nName=Ghost\nExec=/nonexistent/Ghost.AppImage\n"
-                    "X-DebPilot-Managed=appimage\nX-DebPilot-AppImage-Id=ghost\n"
-                    "X-DebPilot-AppImage-Path=/nonexistent/Ghost.AppImage\n",
+                    "X-AppPilot-Managed=appimage\nX-AppPilot-AppImage-Id=ghost\n"
+                    "X-AppPilot-AppImage-Path=/nonexistent/Ghost.AppImage\n",
                     encoding="utf-8",
                 )
                 found = fmt.discover_installed_appimages()
-                self.assertEqual(sorted(x["package"] for x in found), ["demo-app", "nodesktool"])
+                self.assertEqual(sorted(x["package"] for x in found), ["demo-app", "legacy-app", "nodesktool"])
 
                 # Uninstall removes binary, desktop, managed icon, but refuses outside icon path
                 outside_icon = tmp / "keep-me.png"
@@ -2128,10 +2123,10 @@ class TestAppImageAndFlatpak(unittest.TestCase):
             mock.patch.object(helper, "run_pipe_cmd", side_effect=fake_run_pipe_cmd),
             mock.patch.object(helper.shutil, "which", return_value="/usr/bin/flatpak"),
         ):
-            with mock.patch.object(sys, "argv", ["debpilot-root-helper", "flatpak-remove", "bad id!"]):
+            with mock.patch.object(sys, "argv", ["apppilot-root-helper", "flatpak-remove", "bad id!"]):
                 self.assertEqual(helper.main(), 2)
             cmds.clear()
-            with mock.patch.object(sys, "argv", ["debpilot-root-helper", "flatpak-purge", "org.example.Demo"]):
+            with mock.patch.object(sys, "argv", ["apppilot-root-helper", "flatpak-purge", "org.example.Demo"]):
                 self.assertEqual(helper.main(), 0)
             self.assertEqual(
                 cmds,
@@ -2144,12 +2139,12 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                     "run",
                     return_value=subprocess.CompletedProcess(["apt-cache"], 0, stdout="Package: libfuse2t64\n", stderr=""),
                 ),
-                mock.patch.object(sys, "argv", ["debpilot-root-helper", "install-fuse2", "-"]),
+                mock.patch.object(sys, "argv", ["apppilot-root-helper", "install-fuse2", "-"]),
             ):
                 self.assertEqual(helper.main(), 0)
             self.assertEqual(cmds, [(["apt-get", "install", "-y", "libfuse2t64"], True)])
             cmds.clear()
-            with mock.patch.object(sys, "argv", ["debpilot-root-helper", "setup-flatpak", "-"]):
+            with mock.patch.object(sys, "argv", ["apppilot-root-helper", "setup-flatpak", "-"]):
                 self.assertEqual(helper.main(), 0)
             self.assertEqual(
                 cmds,
@@ -2275,7 +2270,7 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                 loc_by_pkg = {i["package"]: i for i in loc_items}
                 self.assertEqual(loc_by_pkg["firefox"]["app_name"], "Firefox 浏览器")
 
-        # Verify debpilot-root-helper snap-remove / snap-purge validation and dispatch
+        # Verify apppilot-root-helper snap-remove / snap-purge validation and dispatch
         events: list[dict] = []
         cmds: list[tuple[list[str], bool]] = []
 
@@ -2294,26 +2289,26 @@ class TestAppImageAndFlatpak(unittest.TestCase):
         ):
             with (
                 mock.patch.object(helper.shutil, "which", return_value="/usr/bin/snap"),
-                mock.patch.object(sys, "argv", ["debpilot-root-helper", "snap-remove", "Bad_Name!"]),
+                mock.patch.object(sys, "argv", ["apppilot-root-helper", "snap-remove", "Bad_Name!"]),
             ):
                 self.assertEqual(helper.main(), 2)
             cmds.clear()
             with (
                 mock.patch.object(helper.shutil, "which", return_value=None),
-                mock.patch.object(sys, "argv", ["debpilot-root-helper", "snap-remove", "firefox"]),
+                mock.patch.object(sys, "argv", ["apppilot-root-helper", "snap-remove", "firefox"]),
             ):
                 self.assertEqual(helper.main(), 1)
             cmds.clear()
             with (
                 mock.patch.object(helper.shutil, "which", return_value="/usr/bin/snap"),
-                mock.patch.object(sys, "argv", ["debpilot-root-helper", "snap-remove", "firefox"]),
+                mock.patch.object(sys, "argv", ["apppilot-root-helper", "snap-remove", "firefox"]),
             ):
                 self.assertEqual(helper.main(), 0)
             self.assertEqual(cmds, [(["snap", "remove", "firefox"], False)])
             cmds.clear()
             with (
                 mock.patch.object(helper.shutil, "which", return_value="/usr/bin/snap"),
-                mock.patch.object(sys, "argv", ["debpilot-root-helper", "snap-purge", "firefox", "mission-center"]),
+                mock.patch.object(sys, "argv", ["apppilot-root-helper", "snap-purge", "firefox", "mission-center"]),
             ):
                 self.assertEqual(helper.main(), 0)
             self.assertEqual(cmds, [(["snap", "remove", "--purge", "firefox", "mission-center"], False)])
@@ -2353,7 +2348,7 @@ class TestAppImageAndFlatpak(unittest.TestCase):
             with (
                 mock.patch.object(fmt.Path, "home", return_value=home),
                 mock.patch.object(fmt, "user_applications_dir", return_value=data / "applications"),
-                mock.patch.object(fmt, "user_appimage_icons_dir", return_value=data / "icons" / "debpilot-appimage"),
+                mock.patch.object(fmt, "user_appimage_icons_dir", return_value=data / "icons" / "apppilot-appimage"),
                 mock.patch.object(fmt, "appimage_apps_dir", return_value=apps_dir),
             ):
                 ok, err = fmt.uninstall_appimage(
@@ -2455,7 +2450,7 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                         str(REPO_ROOT / "scripts" / "build-appimage.sh"),
                         str(out_dir),
                         "--version",
-                        "0.6.2",
+                        "0.7.0",
                         "--arch",
                         arch,
                         "--runtime",
@@ -2464,20 +2459,20 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                     check=True,
                     capture_output=True,
                 )
-                out_file = out_dir / f"DebPilot-0.6.2-{arch}.AppImage"
+                out_file = out_dir / f"AppPilot-0.7.0-{arch}.AppImage"
                 self.assertTrue(out_file.is_file())
                 self.assertTrue(os.access(out_file, os.X_OK))
 
                 info = fmt.inspect_appimage(str(out_file))
-                self.assertEqual(info.app_name, "DebPilot")
-                self.assertEqual(info.version, "0.6.2")
+                self.assertEqual(info.app_name, "AppPilot")
+                self.assertEqual(info.version, "0.7.0")
                 self.assertEqual(info.arch, expected_deb_arch)
                 self.assertFalse(info.needs_fuse2)
                 self.assertIsNotNone(info.extracted_icon)
                 ext = info.extracted_icon["ext"] if isinstance(info.extracted_icon, dict) else info.extracted_icon.ext
                 self.assertEqual(ext, ".svg")
 
-            out_file = out_dir / "DebPilot-0.6.2-x86_64.AppImage"
+            out_file = out_dir / "AppPilot-0.7.0-x86_64.AppImage"
             info = fmt.inspect_appimage(str(out_file))
             listing = subprocess.run(
                 ["unsquashfs", "-q", "-o", str(info.squashfs_offset), "-l", str(out_file)],
@@ -2487,10 +2482,10 @@ class TestAppImageAndFlatpak(unittest.TestCase):
             ).stdout
             for expected in (
                 "AppRun",
-                "usr/bin/debpilot",
-                "usr/libexec/debpilot/debpilot-root-helper",
-                "usr/share/debpilot/debpilot_formats.py",
-                "usr/share/locale/zh_CN/LC_MESSAGES/debpilot.mo",
+                "usr/bin/apppilot",
+                "usr/libexec/apppilot/apppilot-root-helper",
+                "usr/share/apppilot/apppilot_formats.py",
+                "usr/share/locale/zh_CN/LC_MESSAGES/apppilot.mo",
             ):
                 self.assertIn(expected, listing)
 
@@ -2503,7 +2498,7 @@ class TestAppImageAndFlatpak(unittest.TestCase):
 
         gi.require_version("Gtk", "4.0")
         gi.require_version("Adw", "1")
-        from gi.repository import Adw, GLib, Gtk
+        from gi.repository import Adw, GLib, Gtk, Gtk
 
         tmp_obj = tempfile.TemporaryDirectory()
         tmp = Path(tmp_obj.name)
@@ -2525,7 +2520,7 @@ class TestAppImageAndFlatpak(unittest.TestCase):
             encoding="utf-8",
         )
 
-        app = Adw.Application(application_id="dev.debpilot.FormatsTest")
+        app = Adw.Application(application_id="dev.apppilot.FormatsTest")
         errors: list[BaseException] = []
 
         def on_activate(_app: Adw.Application) -> None:
@@ -2701,8 +2696,8 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                 def visible_uids() -> list[str]:
                     return [
                         uid
-                        for uid, chk in win._installed_checks.items()
-                        if chk.get_ancestor(Adw.ActionRow).get_child_visible()
+                        for uid, row in win._installed_rows.items()
+                        if row.get_child_visible()
                     ]
 
                 self.assertEqual(
@@ -2716,7 +2711,7 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                     ],
                 )
                 def tags_for(uid: str) -> list[str]:
-                    row = win._installed_checks[uid].get_ancestor(Adw.ActionRow)
+                    row = win._installed_rows[uid]
                     found: list[str] = []
                     stack = [row]
                     while stack:
@@ -2738,27 +2733,27 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                 self.assertEqual(tags_for("flatpak:user:org.example.Gui"), ["Flatpak"])
                 self.assertEqual(tags_for("snap:mission-center"), ["Snap"])
                 self.assertEqual(
-                    win._installed_checks["local-demo"].get_ancestor(Adw.ActionRow).get_subtitle(),
+                    win._installed_rows["local-demo"].get_subtitle(),
                     "1.0 KB  ·  1.0  ·  Local",
                 )
                 self.assertEqual(
-                    win._installed_checks["celluloid"].get_ancestor(Adw.ActionRow).get_subtitle(),
+                    win._installed_rows["celluloid"].get_subtitle(),
                     "2.0 KB  ·  0.27  ·  Official Repo",
                 )
                 self.assertEqual(
-                    win._installed_checks["appimage:gui-demo"].get_ancestor(Adw.ActionRow).get_subtitle(),
+                    win._installed_rows["appimage:gui-demo"].get_subtitle(),
                     "2.0 KB  ·  1.0.0  ·  Local",
                 )
                 self.assertEqual(
-                    win._installed_checks["flatpak:user:org.example.Gui"].get_ancestor(Adw.ActionRow).get_subtitle(),
+                    win._installed_rows["flatpak:user:org.example.Gui"].get_subtitle(),
                     "4.0 KB  ·  1.2  ·  flathub",
                 )
-                snap_row = win._installed_checks["snap:mission-center"].get_ancestor(Adw.ActionRow)
+                snap_row = win._installed_rows["snap:mission-center"]
                 self.assertEqual(snap_row.get_subtitle(), "3.0 KB  ·  1.2.0  ·  Snap Store")
                 self.assertIn("kicsyromy", snap_row.get_tooltip_text() or "")
                 win._set_installed_filter_mode("system")
                 self.assertEqual(
-                    win._installed_checks["gnome-clocks"].get_ancestor(Adw.ActionRow).get_subtitle(),
+                    win._installed_rows["gnome-clocks"].get_subtitle(),
                     "512 B  ·  49.0",
                 )
                 self.assertEqual(tags_for("snap:snap-store"), [])
@@ -2975,17 +2970,118 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                     self.assertIn("dep-b", imp_c3.get_subtitle())
                     dlg_c3.force_close()
 
-                # Verify HeaderBar navigation ordering: installed_nav_btn precedes updates_nav_overlay and open_btn
-                self.assertIs(win.installed_nav_btn.get_next_sibling(), win.updates_nav_overlay)
-                self.assertIs(win.updates_nav_overlay.get_next_sibling(), win.open_btn)
+                # Verify sidebar layout: top search + package, bottom installed + updates + settings
+                self.assertIs(win.sidebar_rows["search"].get_next_sibling(), win.sidebar_rows["main"])
+                self.assertIs(win.sidebar_rows["installed"].get_next_sibling(), win.sidebar_rows["updates"])
+                self.assertIs(win.sidebar_rows["updates"].get_next_sibling(), win.sidebar_rows["settings"])
 
-                # Verify completed progress card and log remain scoped to the page that ran the operation
+                # Activating settings row switches to standalone settings page and routes shared exec slots
+                win._on_sidebar_row_activated(win.sidebar_list, win.sidebar_rows["settings"])
+                self.assertEqual(win.stack.get_visible_child_name(), "settings")
+                self.assertIs(win.sidebar_list.get_selected_row(), win.sidebar_rows["settings"])
+                self.assertIs(win.progress_box.get_parent(), win.settings_progress_slot)
+                self.assertIs(win.log_group.get_parent(), win.settings_log_slot)
+
+                # Completing an operation on settings hides the redundant completion banner and log drawer
+                win._set_busy(True)
+                win._append_log("flathub done", True)
+                win._set_busy(False)
+                win._finalize_completion_success()
+                self.assertEqual(win.progress_mode, "hidden")
+                self.assertFalse(win.progress_box.get_visible())
+                self.assertFalse(win.log_group.get_visible())
+
+                # Update notification switch stays sensitive and coalesces rapid toggles
+                notify_calls: list[bool] = []
+                with mock.patch.object(win, "_start_update_notify_timer", side_effect=lambda d: notify_calls.append(d)):
+                    win.update_notify_enabled = True
+                    win._update_notify_guard = True
+                    win.update_notify_switch.set_active(True)
+                    win._update_notify_guard = False
+                    win.update_notify_switch.set_active(False)
+                    self.assertTrue(win.update_notify_switch.get_sensitive())
+                    win.update_notify_switch.set_active(True)
+                    win.update_notify_switch.set_active(False)
+                    self.assertEqual(notify_calls, [False])
+                    win._on_update_notify_timer_done(False, True, "")
+                    self.assertFalse(win._update_notify_busy)
+                    self.assertFalse(win.update_notify_enabled)
+                    win.update_notify_switch.set_active(True)
+                    win.update_notify_switch.set_active(False)
+                    win.update_notify_switch.set_active(True)
+                    self.assertEqual(notify_calls, [False, True])
+                    win._on_update_notify_timer_done(True, True, "")
+                    self.assertFalse(win._update_notify_busy)
+                    self.assertTrue(win.update_notify_enabled)
+
+                # Verify Flathub switch dispatch (enable/disable never uninstalls Flatpak runtime)
+                priv_calls: list[tuple[str, list[str]]] = []
+                user_calls: list[tuple[str, list[str]]] = []
+                with (
+                    mock.patch.object(win, "_start_privileged_action", side_effect=lambda a, t: priv_calls.append((a, list(t)))),
+                    mock.patch.object(win, "_run_user_flatpak_remote_cmd", side_effect=lambda a, c, _p: user_calls.append((a, list(c)))),
+                ):
+                    with mock.patch.object(fmt, "is_flatpak_installed", return_value=False):
+                        win._flathub_guard = True
+                        win.flathub_switch.set_active(False)
+                        win._flathub_guard = False
+                        win.flathub_switch.set_active(True)
+                    with (
+                        mock.patch.object(fmt, "is_flatpak_installed", return_value=True),
+                        mock.patch.object(fmt, "has_flathub_remote", side_effect=lambda scope, include_disabled=False: scope == "system" and include_disabled),
+                    ):
+                        win._flathub_guard = True
+                        win.flathub_switch.set_active(False)
+                        win._flathub_guard = False
+                        win.flathub_switch.set_active(True)
+                    with (
+                        mock.patch.object(fmt, "is_flatpak_installed", return_value=True),
+                        mock.patch.object(fmt, "has_flathub_remote", side_effect=lambda scope, include_disabled=False: scope == "user" and include_disabled),
+                    ):
+                        win._flathub_guard = True
+                        win.flathub_switch.set_active(False)
+                        win._flathub_guard = False
+                        win.flathub_switch.set_active(True)
+                    with (
+                        mock.patch.object(fmt, "is_flatpak_installed", return_value=True),
+                        mock.patch.object(fmt, "has_flathub_remote", side_effect=lambda scope, include_disabled=False: scope == "system"),
+                    ):
+                        win._flathub_guard = True
+                        win.flathub_switch.set_active(True)
+                        win._flathub_guard = False
+                        win.flathub_switch.set_active(False)
+                    with (
+                        mock.patch.object(fmt, "is_flatpak_installed", return_value=True),
+                        mock.patch.object(fmt, "has_flathub_remote", side_effect=lambda scope, include_disabled=False: scope == "user"),
+                    ):
+                        win._flathub_guard = True
+                        win.flathub_switch.set_active(True)
+                        win._flathub_guard = False
+                        win.flathub_switch.set_active(False)
+
+                self.assertEqual(
+                    priv_calls,
+                    [
+                        ("setup-flatpak", ["flatpak"]),
+                        ("flatpak-enable-flathub", ["flathub"]),
+                        ("flatpak-disable-flathub", ["flathub"]),
+                    ],
+                )
+                self.assertEqual(
+                    user_calls,
+                    [
+                        ("flatpak-enable-flathub", ["flatpak", "remote-modify", "--user", "--enable", "flathub"]),
+                        ("flatpak-disable-flathub", ["flatpak", "remote-modify", "--user", "--disable", "flathub"]),
+                    ],
+                )
+
+                # Verify completed log remains scoped to the page that ran the operation while success banner stays hidden
                 win._switch_to_page("main")
                 win._set_busy(True)
                 win._append_log("done", True)
                 win._set_busy(False)
                 win._finalize_completion_success()
-                self.assertTrue(win.progress_box.get_visible())
+                self.assertFalse(win.progress_box.get_visible())
                 self.assertTrue(win.log_group.get_visible())
 
                 win._on_open_installed_clicked(None)
@@ -2993,7 +3089,7 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                 self.assertFalse(win.log_group.get_visible())
 
                 win._on_installed_back_clicked(None)
-                self.assertTrue(win.progress_box.get_visible())
+                self.assertFalse(win.progress_box.get_visible())
                 self.assertTrue(win.log_group.get_visible())
             except BaseException as exc:  # pragma: no cover
                 errors.append(exc)
@@ -3007,7 +3103,7 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                 mock.patch.object(gui, "_default_prompt_skip_path", return_value=tmp / "skip"),
                 mock.patch.object(gui, "_installed_apps_cache_path", return_value=tmp / "cache.json"),
             ):
-                rc = app.run(["debpilot"])
+                rc = app.run(["apppilot"])
         finally:
             gui.set_language()
             tmp_obj.cleanup()
@@ -3018,7 +3114,7 @@ class TestAppImageAndFlatpak(unittest.TestCase):
 
 class TestSoftwareUpdater(unittest.TestCase):
     def test_parsers_and_sorting(self) -> None:
-        import debpilot_updates as upd
+        import apppilot_updates as upd
 
         apt_out = (
             "Listing...\n"
@@ -3076,8 +3172,8 @@ class TestSoftwareUpdater(unittest.TestCase):
         import importlib.machinery
         import importlib.util
 
-        helper_path = REPO_ROOT / "libexec" / "debpilot-root-helper"
-        loader = importlib.machinery.SourceFileLoader("debpilot_root_helper_upd_test", str(helper_path))
+        helper_path = REPO_ROOT / "libexec" / "apppilot-root-helper"
+        loader = importlib.machinery.SourceFileLoader("apppilot_root_helper_upd_test", str(helper_path))
         spec = importlib.util.spec_from_loader(loader.name, loader)
         assert spec is not None
         helper_mod = importlib.util.module_from_spec(spec)
@@ -3101,7 +3197,7 @@ class TestSoftwareUpdater(unittest.TestCase):
                 return f"/usr/bin/{name}"
 
             with (
-                mock.patch.object(sys, "argv", ["debpilot-root-helper", *argv]),
+                mock.patch.object(sys, "argv", ["apppilot-root-helper", *argv]),
                 mock.patch.object(helper_mod, "run_cmd", side_effect=fake_run_cmd),
                 mock.patch.object(helper_mod, "run_pipe_cmd", side_effect=fake_run_pipe_cmd),
                 mock.patch.object(helper_mod, "emit", side_effect=events.append),
@@ -3147,12 +3243,12 @@ class TestSoftwareUpdater(unittest.TestCase):
 
         gi.require_version("Gtk", "4.0")
         gi.require_version("Adw", "1")
-        from gi.repository import Adw, GLib
-        import debpilot_updates as upd
+        from gi.repository import Adw, GLib, Gtk
+        import apppilot_updates as upd
 
         tmp_obj = tempfile.TemporaryDirectory()
         tmp = Path(tmp_obj.name)
-        app = Adw.Application(application_id=f"dev.debpilot.UpdTest{os.getpid()}")
+        app = Adw.Application(application_id=f"dev.apppilot.UpdTest{os.getpid()}")
         errors: list[BaseException] = []
 
         def on_activate(_app) -> None:
@@ -3161,8 +3257,7 @@ class TestSoftwareUpdater(unittest.TestCase):
                 win._reload_updates = lambda **kw: None  # type: ignore[method-assign]
                 win._on_open_updates_clicked(None)
                 self.assertEqual(win.stack.get_visible_child_name(), "updates")
-                self.assertFalse(win.updates_nav_overlay.get_visible())
-                self.assertTrue(win.installed_nav_btn.get_visible())
+                self.assertIs(win.sidebar_list.get_selected_row(), win.sidebar_rows["updates"])
 
                 items = [
                     upd.UpdateItem(
@@ -3196,8 +3291,8 @@ class TestSoftwareUpdater(unittest.TestCase):
                 ]
                 win._updates_load_seq += 1
                 win._on_updates_loaded(win._updates_load_seq, items, {"apt_refresh": "auth_required"})
-                self.assertTrue(win.updates_nav_dot.get_visible())
-                self.assertIn("3", win.updates_nav_btn.get_tooltip_text() or "")
+                self.assertTrue(win.updates_badge_label.get_visible())
+                self.assertEqual(win.updates_badge_label.get_text(), "3")
                 self.assertTrue(win.updates_auth_refresh_btn.get_visible())
                 self.assertEqual(len(win._updates_checks), 3)
                 self.assertIn("3", win.updates_apply_btn.get_label() or "")
@@ -3235,7 +3330,7 @@ class TestSoftwareUpdater(unittest.TestCase):
                 # Empty list hides badge and reveals up-to-date card
                 win._updates_load_seq += 1
                 win._on_updates_loaded(win._updates_load_seq, [], {})
-                self.assertFalse(win.updates_nav_dot.get_visible())
+                self.assertFalse(win.updates_badge_label.get_visible())
                 self.assertTrue(win.updates_empty_card.get_visible())
                 self.assertFalse(win.updates_actions_revealer.get_reveal_child())
 
@@ -3263,7 +3358,303 @@ class TestSoftwareUpdater(unittest.TestCase):
                 mock.patch.object(gui, "_default_prompt_skip_path", return_value=tmp / "skip"),
                 mock.patch.object(gui, "_installed_apps_cache_path", return_value=tmp / "cache.json"),
             ):
-                rc = app.run(["debpilot"])
+                rc = app.run(["apppilot"])
+        finally:
+            gui.set_language()
+            tmp_obj.cleanup()
+        self.assertEqual(rc, 0)
+        if errors:
+            raise errors[0]
+
+
+    def test_update_notify_dedup_and_systemd_units(self) -> None:
+        import apppilot_updates as upd
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            cache_dir = root / "cache"
+            unit_dir = root / "systemd" / "user"
+            items = [
+                upd.UpdateItem(
+                    pkg_kind="deb",
+                    package="curl",
+                    name="curl",
+                    current_version="8.18.0-1",
+                    new_version="8.18.0-2",
+                    is_security=True,
+                ),
+                upd.UpdateItem(
+                    pkg_kind="snap",
+                    package="firefox",
+                    name="firefox",
+                    current_version="161",
+                    new_version="162",
+                ),
+            ]
+            title, body = upd.format_update_notification(items)
+            self.assertIn("2", title)
+            self.assertIn("1 deb", body)
+            self.assertIn("1 Snap", body)
+            self.assertIn("1", body)
+
+            sent: list[tuple[str, str]] = []
+            with (
+                mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(cache_dir)}),
+                mock.patch.object(upd, "discover_available_updates", return_value=(items, {})),
+                mock.patch.object(upd, "send_desktop_notification", side_effect=lambda t, b, **kw: sent.append((t, b)) or True),
+            ):
+                self.assertEqual(upd.run_update_check_and_notify(), 0)
+                self.assertEqual(len(sent), 1)
+                self.assertEqual(upd.run_update_check_and_notify(), 0)
+                self.assertEqual(len(sent), 1)
+
+            with (
+                mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(cache_dir)}),
+                mock.patch.object(upd, "discover_available_updates", return_value=([], {})),
+                mock.patch.object(upd, "send_desktop_notification", side_effect=lambda t, b, **kw: sent.append((t, b)) or True),
+            ):
+                self.assertEqual(upd.run_update_check_and_notify(), 0)
+                self.assertEqual(upd.load_notified_fingerprint(), "")
+
+            fake_appimage = root / "My Apps" / "AppPilot.AppImage"
+            fake_appimage.parent.mkdir(parents=True, exist_ok=True)
+            fake_appimage.write_bytes(b"app")
+            unit_dir.mkdir(parents=True, exist_ok=True)
+            (unit_dir / f"{upd.LEGACY_SYSTEMD_UNIT_NAME}.service").write_text("[Unit]\n", encoding="utf-8")
+            (unit_dir / f"{upd.LEGACY_SYSTEMD_UNIT_NAME}.timer").write_text("[Unit]\n", encoding="utf-8")
+            with mock.patch.dict(os.environ, {"APPIMAGE": str(fake_appimage)}):
+                ok, err = upd.set_update_timer_enabled(True, "/usr/bin/apppilot", unit_dir=unit_dir)
+                self.assertTrue(ok, err)
+            self.assertFalse((unit_dir / f"{upd.LEGACY_SYSTEMD_UNIT_NAME}.service").exists())
+            self.assertFalse((unit_dir / f"{upd.LEGACY_SYSTEMD_UNIT_NAME}.timer").exists())
+            service_txt = (unit_dir / f"{upd.SYSTEMD_UNIT_NAME}.service").read_text(encoding="utf-8")
+            timer_txt = (unit_dir / f"{upd.SYSTEMD_UNIT_NAME}.timer").read_text(encoding="utf-8")
+            self.assertIn(f'ExecStart="{fake_appimage}" --check-updates-notify', service_txt)
+            self.assertIn("OnUnitActiveSec=12h", timer_txt)
+            self.assertTrue(upd.is_update_timer_enabled(unit_dir=unit_dir))
+
+            ok, err = upd.set_update_timer_enabled(False, "/usr/bin/apppilot", unit_dir=unit_dir)
+            self.assertTrue(ok, err)
+            self.assertFalse((unit_dir / f"{upd.SYSTEMD_UNIT_NAME}.service").exists())
+            self.assertFalse((unit_dir / f"{upd.SYSTEMD_UNIT_NAME}.timer").exists())
+
+
+class TestRepoSearch(unittest.TestCase):
+    def test_search_parsers_and_priority(self) -> None:
+        import apppilot_search as srch
+
+        as_out = (
+            "Identifier: org.videolan.vlc [desktop-application]\n"
+            "Name: VLC\n"
+            "Summary: VLC media player\n"
+            "Package: vlc\n"
+            "Icon: vlc_vlc.png\n"
+            "---\n"
+            "Identifier: vlc-plugin [codec]\n"
+            "Name: VLC Codec\n"
+            "Summary: Extra codec\n"
+            "Package: vlc-codec-extra\n"
+            "---\n"
+        )
+        as_items = srch.parse_appstream_search(as_out)
+        self.assertEqual(len(as_items), 2)
+        self.assertTrue(as_items[0].is_desktop_app)
+        self.assertEqual(as_items[0].icon_hint, "vlc")
+        self.assertFalse(as_items[1].is_desktop_app)
+
+        apt_out = (
+            "libvlc-dev - development files for libvlc\n"
+            "vlc-doc - documentation for VLC\n"
+            "vlc-bin - binaries from VLC\n"
+        )
+        cli_items = srch.parse_apt_cache_search(apt_out, "vlc", exclude_pkgs={"vlc"})
+        self.assertEqual([it.package for it in cli_items], ["vlc-bin"])
+
+        snap_out = (
+            "Name    Version   Publisher   Notes    Summary\n"
+            "code    1.99      vscode**    classic  Code editing\n"
+            "vlc     3.0.24    videolan**  -        Media player\n"
+        )
+        snap_items = srch.parse_snap_find(snap_out)
+        self.assertEqual(len(snap_items), 2)
+        self.assertTrue(snap_items[0].snap_classic)
+        self.assertFalse(snap_items[1].snap_classic)
+        self.assertEqual(srch.parse_snap_find("No matching snaps for zzz.\n"), [])
+
+        fp_out = "org.videolan.VLC\tVLC\tMedia player\t3.0.21\tstable\tflathub,beta\n"
+        fp_items = srch.parse_flatpak_search(fp_out)
+        self.assertEqual(len(fp_items), 1)
+        self.assertEqual(fp_items[0].origin, "flathub")
+        self.assertEqual(srch.parse_flatpak_search("No matches found\n"), [])
+
+        ordered = srch.sort_search_results([cli_items[0], as_items[1], snap_items[1], fp_items[0], as_items[0]], "vlc")
+        self.assertEqual(ordered[0].package, "vlc")
+        self.assertTrue(ordered[0].is_desktop_app)
+        self.assertEqual(ordered[-1].package, "vlc-bin")
+
+    def test_search_dep11_and_snapd_icons(self) -> None:
+        import io
+        import tarfile
+        import apppilot_search as srch
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tar_path = Path(tmpdir) / "demo_dep11_icons-64x64.tar.gz"
+            with tarfile.open(tar_path, "w:gz") as tf:
+                ti = tarfile.TarInfo(name="demo_demo.png")
+                ti.size = len(SAMPLE_PNG)
+                tf.addfile(ti, io.BytesIO(SAMPLE_PNG))
+
+            items = [
+                srch.SearchResult(
+                    pkg_kind="deb",
+                    package="demo",
+                    name="Demo",
+                    icon_file="demo_demo.png",
+                    is_desktop_app=True,
+                )
+            ]
+            srch.populate_dep11_icons(items, tarballs=[str(tar_path)])
+            self.assertEqual(items[0].icon_bytes, SAMPLE_PNG)
+
+            snap_res = srch.parse_snapd_find_json(
+                {
+                    "result": [
+                        {
+                            "name": "vlc",
+                            "version": "3.0.24",
+                            "confinement": "strict",
+                            "icon": "https://dashboard.snapcraft.io/site_media/appmedia/vlc.png",
+                            "summary": "Player",
+                            "publisher": {"display-name": "VideoLAN"},
+                        }
+                    ]
+                }
+            )
+            self.assertEqual(len(snap_res), 1)
+            self.assertEqual(snap_res[0].origin, "VideoLAN")
+            self.assertTrue(snap_res[0].icon_url.endswith("vlc.png"))
+            self.assertFalse(snap_res[0].snap_classic)
+
+    def test_root_helper_install_actions(self) -> None:
+        import importlib.machinery
+        import importlib.util
+
+        helper_path = REPO_ROOT / "libexec" / "apppilot-root-helper"
+        loader = importlib.machinery.SourceFileLoader("apppilot_root_helper_srch_test", str(helper_path))
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        assert spec is not None
+        helper_mod = importlib.util.module_from_spec(spec)
+        loader.exec_module(helper_mod)
+
+        def run_helper(argv: list[str]):
+            calls: list[list[str]] = []
+            with (
+                mock.patch.object(sys, "argv", ["apppilot-root-helper", *argv]),
+                mock.patch.object(helper_mod, "run_cmd", side_effect=lambda c, *a, **kw: (calls.append(list(c)) or (0, ""))),
+                mock.patch.object(helper_mod, "run_pipe_cmd", side_effect=lambda c, *a, **kw: (calls.append(list(c)) or (0, ""))),
+                mock.patch.object(helper_mod, "emit", side_effect=lambda *a, **kw: None),
+                mock.patch.object(helper_mod.shutil, "which", return_value="/usr/bin/snap"),
+            ):
+                rc = helper_mod.main()
+            return rc, calls
+
+        rc, calls = run_helper(["apt-install", "bad pkg!"])
+        self.assertEqual(rc, 2)
+        self.assertEqual(calls, [])
+
+        rc, calls = run_helper(["apt-install", "vlc"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(calls, [["apt-get", "install", "-y", "vlc"]])
+
+        rc, calls = run_helper(["snap-install", "BAD!"])
+        self.assertEqual(rc, 2)
+        self.assertEqual(calls, [])
+
+        rc, calls = run_helper(["snap-install", "vlc"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(calls, [["snap", "install", "vlc"]])
+
+        rc, calls = run_helper(["snap-install-classic", "code"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(calls, [["snap", "install", "code", "--classic"]])
+
+    @unittest.skipUnless(
+        bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")),
+        "GUI display not available in headless environment",
+    )
+    def test_gui_search_page_and_install_dispatch(self) -> None:
+        import gi
+
+        gi.require_version("Gtk", "4.0")
+        gi.require_version("Adw", "1")
+        from gi.repository import Adw, GLib, Gtk
+        import apppilot_search as srch
+
+        tmp_obj = tempfile.TemporaryDirectory()
+        tmp = Path(tmp_obj.name)
+        app = Adw.Application(application_id=f"dev.apppilot.SrchTest{os.getpid()}")
+        errors: list[BaseException] = []
+
+        def on_activate(_app) -> None:
+            try:
+                win = gui.DebInstallerWindow(app)
+                win._on_open_search_clicked(None)
+                self.assertEqual(win.stack.get_visible_child_name(), "search")
+                self.assertIs(win.sidebar_pkg_list.get_selected_row(), win.sidebar_rows["search"])
+                self.assertEqual(win.search_clamp.get_valign(), Gtk.Align.CENTER)
+                self.assertFalse(win.search_empty_card.get_visible())
+
+                win.installed_apps = [
+                    gui.InstalledDesktopApp(
+                        package="vlc",
+                        app_name="VLC",
+                        desktop_names=["VLC"],
+                        icon_value="vlc",
+                        version="3.0",
+                        arch="amd64",
+                        summary="Player",
+                        installed_size_bytes=1024,
+                        installed_size="1 KB",
+                        origin_kind="system",
+                        origin_detail="",
+                        is_manual=True,
+                        pkg_kind="deb",
+                    )
+                ]
+                results = [
+                    srch.SearchResult(pkg_kind="deb", package="vlc", name="VLC", summary="Media player", is_desktop_app=True),
+                    srch.SearchResult(pkg_kind="snap", package="code", name="code", summary="Editor", snap_classic=True, is_desktop_app=True),
+                ]
+                win._search_seq += 1
+                win._on_search_results_loaded(win._search_seq, "vlc", results, {})
+                self.assertEqual(win.search_clamp.get_valign(), Gtk.Align.FILL)
+                self.assertTrue(win.search_results_list.get_visible())
+                self.assertFalse(win.search_empty_card.get_visible())
+
+                called: list[tuple[str, list[str]]] = []
+                with mock.patch.object(win, "_start_privileged_action", side_effect=lambda a, t: called.append((a, list(t)))):
+                    win._on_search_install_clicked(results[1])
+                self.assertEqual(called, [("snap-install-classic", ["code"])])
+
+                # Language switch keeps search page and results
+                win._rebuild_ui_preserving_state()
+                while GLib.MainContext.default().pending():
+                    GLib.MainContext.default().iteration(False)
+                self.assertEqual(win.stack.get_visible_child_name(), "search")
+                self.assertTrue(win.search_results_list.get_visible())
+            except BaseException as exc:  # pragma: no cover
+                errors.append(exc)
+            finally:
+                app.quit()
+
+        app.connect("activate", on_activate)
+        try:
+            with (
+                mock.patch.object(gui, "_settings_path", return_value=tmp / "settings.json"),
+                mock.patch.object(gui, "_default_prompt_skip_path", return_value=tmp / "skip"),
+                mock.patch.object(gui, "_installed_apps_cache_path", return_value=tmp / "cache.json"),
+            ):
+                rc = app.run(["apppilot"])
         finally:
             gui.set_language()
             tmp_obj.cleanup()

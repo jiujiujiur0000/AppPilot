@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Build a portable Type 2 AppImage for DebPilot (reuses system Python 3 + GTK 4 / Libadwaita).
+# Build a portable Type 2 AppImage for AppPilot (reuses system Python 3 + GTK 4 / Libadwaita).
 # Usage: scripts/build-appimage.sh [OUT_DIR] [--version VER] [--runtime PATH] [--arch x86_64]
 
 REPO_DIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
@@ -37,10 +37,10 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ -z "$VERSION" ]]; then
-    VERSION="$(sed -n 's/^APP_VERSION = "\([^"]*\)"/\1/p' "$REPO_DIR/bin/debpilot" | head -n 1)"
+    VERSION="$(sed -n 's/^APP_VERSION = "\([^"]*\)"/\1/p' "$REPO_DIR/bin/apppilot" | head -n 1)"
 fi
 if [[ -z "$VERSION" ]]; then
-    echo "Error: Unable to determine APP_VERSION from bin/debpilot" >&2
+    echo "Error: Unable to determine APP_VERSION from bin/apppilot" >&2
     exit 1
 fi
 
@@ -49,7 +49,7 @@ if ! command -v mksquashfs >/dev/null 2>&1; then
     exit 1
 fi
 
-WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/debpilot-build-appimage-XXXXXX")"
+WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/apppilot-build-appimage-XXXXXX")"
 trap 'rm -rf "$WORK_DIR"' EXIT INT TERM
 
 if [[ -z "$RUNTIME_PATH" ]]; then
@@ -77,65 +77,65 @@ if magic != b"\x7fELF":
     raise SystemExit(f"Error: Runtime is not a valid ELF file: {sys.argv[1]}")
 PY
 
-APPDIR="$WORK_DIR/DebPilot.AppDir"
+APPDIR="$WORK_DIR/AppPilot.AppDir"
 mkdir -p "$APPDIR"
 
 make -C "$REPO_DIR" install PREFIX=/usr DESTDIR="$APPDIR"
-install -m 0644 "$REPO_DIR/LICENSE" "$APPDIR/usr/share/debpilot/LICENSE"
+install -m 0644 "$REPO_DIR/LICENSE" "$APPDIR/usr/share/apppilot/LICENSE"
 
 # Root-level desktop entry and icon for AppImage integration
 sed \
-    -e 's|^Exec=.*|Exec=debpilot %F|' \
-    "$REPO_DIR/data/dev.debpilot.DebPilot.desktop" > "$APPDIR/dev.debpilot.DebPilot.desktop"
-printf 'X-AppImage-Version=%s\n' "$VERSION" >> "$APPDIR/dev.debpilot.DebPilot.desktop"
+    -e 's|^Exec=.*|Exec=apppilot %F|' \
+    "$REPO_DIR/data/dev.apppilot.AppPilot.desktop" > "$APPDIR/dev.apppilot.AppPilot.desktop"
+printf 'X-AppImage-Version=%s\n' "$VERSION" >> "$APPDIR/dev.apppilot.AppPilot.desktop"
 if command -v desktop-file-validate >/dev/null 2>&1; then
-    desktop-file-validate "$APPDIR/dev.debpilot.DebPilot.desktop"
+    desktop-file-validate "$APPDIR/dev.apppilot.AppPilot.desktop"
 fi
 
-cp -f "$REPO_DIR/data/debpilot.svg" "$APPDIR/debpilot.svg"
-ln -sfn "debpilot.svg" "$APPDIR/.DirIcon"
+cp -f "$REPO_DIR/data/apppilot.svg" "$APPDIR/apppilot.svg"
+ln -sfn "apppilot.svg" "$APPDIR/.DirIcon"
 
 cat > "$APPDIR/AppRun" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 
 APPDIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
-export DEBPILOT_APPDIR="$APPDIR"
-export DEBPILOT_LIB_DIR="$APPDIR/usr/share/debpilot"
-export DEBPILOT_LOCALE_DIR="$APPDIR/usr/share/locale"
+export APPPILOT_APPDIR="$APPDIR"
+export APPPILOT_LIB_DIR="$APPDIR/usr/share/apppilot"
+export APPPILOT_LOCALE_DIR="$APPDIR/usr/share/locale"
 export PATH="$APPDIR/usr/bin:${PATH:-/usr/bin:/bin}"
 export XDG_DATA_DIRS="$APPDIR/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
 
 # Stage root helper and locales outside the user-owned FUSE mount so pkexec/root can execute it.
-STAGE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/debpilot-appimage-XXXXXX")"
+STAGE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/apppilot-appimage-XXXXXX")"
 cleanup() {
     rm -rf "$STAGE_DIR"
 }
 trap cleanup EXIT INT TERM
 
-if [[ -f "$APPDIR/usr/libexec/debpilot/debpilot-root-helper" ]]; then
-    cp -f "$APPDIR/usr/libexec/debpilot/debpilot-root-helper" "$STAGE_DIR/debpilot-root-helper"
-    chmod 0755 "$STAGE_DIR/debpilot-root-helper"
+if [[ -f "$APPDIR/usr/libexec/apppilot/apppilot-root-helper" ]]; then
+    cp -f "$APPDIR/usr/libexec/apppilot/apppilot-root-helper" "$STAGE_DIR/apppilot-root-helper"
+    chmod 0755 "$STAGE_DIR/apppilot-root-helper"
     if [[ -d "$APPDIR/usr/share/locale" ]]; then
         cp -R "$APPDIR/usr/share/locale" "$STAGE_DIR/locale"
     fi
-    export DEBPILOT_ROOT_HELPER="$STAGE_DIR/debpilot-root-helper"
+    export APPPILOT_ROOT_HELPER="$STAGE_DIR/apppilot-root-helper"
 fi
 
 if [[ "${1:-}" == "--cli" ]]; then
     shift
-    "$APPDIR/usr/bin/debpilot-cli" "$@"
+    "$APPDIR/usr/bin/apppilot-cli" "$@"
 else
-    "$APPDIR/usr/bin/debpilot" "$@"
+    "$APPDIR/usr/bin/apppilot" "$@"
 fi
 EOF
 chmod 0755 "$APPDIR/AppRun"
 
-SQFS="$WORK_DIR/debpilot.squashfs"
+SQFS="$WORK_DIR/apppilot.squashfs"
 mksquashfs "$APPDIR" "$SQFS" -root-owned -noappend -comp gzip -quiet
 
 mkdir -p "$OUT_DIR"
-OUT_FILE="$OUT_DIR/DebPilot-${VERSION}-${ARCH}.AppImage"
+OUT_FILE="$OUT_DIR/AppPilot-${VERSION}-${ARCH}.AppImage"
 cat "$RUNTIME_PATH" "$SQFS" > "$OUT_FILE"
 chmod 0755 "$OUT_FILE"
 

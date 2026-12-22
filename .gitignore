@@ -3,9 +3,9 @@ __pycache__/
 build/
 dist/
 debian/.debhelper/
-debian/debpilot/
-debian/debpilot.debhelper.log
-debian/debpilot.substvars
+debian/apppilot/
+debian/apppilot.debhelper.log
+debian/apppilot.substvars
 debian/files
 *.deb
 *.buildinfo

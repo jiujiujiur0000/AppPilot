@@ -1,4 +1,0 @@
-# Read-only fuser lookup on dpkg lock paths purely for lock-holder PID diagnostics
-debpilot: uses-dpkg-database-directly [usr/libexec/debpilot/debpilot-root-helper]
-# Standalone upstream/third-party package not intended for Debian main archive ITP
-debpilot: initial-upload-closes-no-bugs [usr/share/doc/debpilot/changelog.Debian.gz:1]

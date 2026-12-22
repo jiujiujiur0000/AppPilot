@@ -1,3 +1,19 @@
+apppilot (0.7.0-1) unstable; urgency=medium
+
+  * Rename project and package from DebPilot (debpilot) to AppPilot (apppilot)
+    with Replaces/Breaks/Provides transition rules, legacy settings.json read
+    fallback, legacy AppImage X-DebPilot-* compatibility, and legacy systemd
+    timer cleanup.
+  * Add unified APT/Snap/Flatpak app search home page with local DEP-11 and
+    cached Snap icons.
+  * Add Software Updates page and default-on zero-resident-memory systemd user
+    timer update notifications (--check-updates-notify).
+  * Adopt App Center sidebar layout with standalone Settings page, Flathub
+    enable/disable switch, Nautilus right-click install script, and streamlined
+    completion/toast feedback.
+
+ -- ren_pingjing <1458858779@qq.com>  Tue, 22 Dec 2026 15:20:00 +0800
+
 debpilot (0.6.2-1) unstable; urgency=medium
 
   * Switch license to MIT + NO CLAUDE License (MITNC-1.0,

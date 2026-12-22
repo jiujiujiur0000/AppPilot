@@ -149,7 +149,7 @@ def user_applications_dir() -> Path:
 
 
 def user_appimage_icons_dir() -> Path:
-    return _xdg_data_home() / "icons" / "debpilot-appimage"
+    return _xdg_data_home() / "icons" / "apppilot-appimage"
 
 
 def detect_target_kind(path: str) -> str:
@@ -565,6 +565,14 @@ def _compare_versions(ver_a: str, ver_b: str) -> str:
     return "same"
 
 
+def _get_managed_meta(parsed: dict[str, str], suffix: str) -> str:
+    return (parsed.get(f"X-AppPilot-{suffix}", "") or parsed.get(f"X-DebPilot-{suffix}", "")).strip()
+
+
+def _is_managed_appimage_entry(parsed: dict[str, str]) -> bool:
+    return _get_managed_meta(parsed, "Managed").lower() == "appimage"
+
+
 def _scan_installed_appimage_entries(apps_dir: Path | None = None) -> dict[str, dict[str, str]]:
     target_dir = apps_dir if apps_dir is not None else user_applications_dir()
     found: dict[str, dict[str, str]] = {}
@@ -585,19 +593,19 @@ def _scan_installed_appimage_entries(apps_dir: Path | None = None) -> dict[str, 
         except OSError:
             continue
         parsed = _parse_desktop_basic(content)
-        if parsed.get("X-DebPilot-Managed", "").lower() != "appimage":
+        if not _is_managed_appimage_entry(parsed):
             continue
-        aid = parsed.get("X-DebPilot-AppImage-Id", "").strip()
+        aid = _get_managed_meta(parsed, "AppImage-Id")
         if not aid:
             continue
-        app_path = parsed.get("X-DebPilot-AppImage-Path", "").strip()
+        app_path = _get_managed_meta(parsed, "AppImage-Path")
         found[aid] = {
             "desktop_path": str(full),
             "app_path": app_path,
-            "version": parsed.get("X-DebPilot-AppImage-Version", "").strip(),
-            "extract_and_run": parsed.get("X-DebPilot-ExtractAndRun", "").lower(),
-            "no_sandbox": parsed.get("X-DebPilot-NoSandbox", "").lower(),
-            "icon_path": parsed.get("X-DebPilot-Icon-Path", "").strip(),
+            "version": _get_managed_meta(parsed, "AppImage-Version"),
+            "extract_and_run": _get_managed_meta(parsed, "ExtractAndRun").lower(),
+            "no_sandbox": _get_managed_meta(parsed, "NoSandbox").lower(),
+            "icon_path": _get_managed_meta(parsed, "Icon-Path"),
         }
     return found
 
@@ -774,14 +782,14 @@ def _build_appimage_desktop_content(
     no_sandbox: bool,
 ) -> str:
     extra_keys = {
-        "X-DebPilot-Managed": "appimage",
-        "X-DebPilot-AppImage-Id": info.app_id,
-        "X-DebPilot-AppImage-Path": dest_path,
-        "X-DebPilot-AppImage-Version": "" if info.version == _("Unknown") else info.version,
-        "X-DebPilot-AppImage-Source": info.path,
-        "X-DebPilot-Icon-Path": icon_value if os.path.isabs(icon_value) else "",
-        "X-DebPilot-ExtractAndRun": "true" if extract_and_run else "false",
-        "X-DebPilot-NoSandbox": "true" if no_sandbox else "false",
+        "X-AppPilot-Managed": "appimage",
+        "X-AppPilot-AppImage-Id": info.app_id,
+        "X-AppPilot-AppImage-Path": dest_path,
+        "X-AppPilot-AppImage-Version": "" if info.version == _("Unknown") else info.version,
+        "X-AppPilot-AppImage-Source": info.path,
+        "X-AppPilot-Icon-Path": icon_value if os.path.isabs(icon_value) else "",
+        "X-AppPilot-ExtractAndRun": "true" if extract_and_run else "false",
+        "X-AppPilot-NoSandbox": "true" if no_sandbox else "false",
     }
 
     if not info.raw_desktop.strip():
@@ -1001,7 +1009,7 @@ def install_appimage(
         if progress_cb:
             progress_cb(0.75, _("AppImage is already in {dir}").format(dir=apps_root))
 
-    # Clean previous DebPilot-managed AppImage copy if upgraded to a different path or folder
+    # Clean previous AppPilot/DebPilot-managed AppImage copy if upgraded to a different path or folder
     if info.installed_path:
         old_real = os.path.realpath(info.installed_path)
         if (
@@ -1044,7 +1052,8 @@ def install_appimage(
 
     if progress_cb:
         progress_cb(0.90, _("Creating desktop shortcut…"))
-    desktop_path = desktop_dir / f"debpilot-appimage-{info.app_id}.desktop"
+    desktop_path = desktop_dir / f"apppilot-appimage-{info.app_id}.desktop"
+    legacy_desktop = desktop_dir / f"debpilot-appimage-{info.app_id}.desktop"
     desktop_content = _build_appimage_desktop_content(
         info,
         str(dest_path),
@@ -1057,6 +1066,11 @@ def install_appimage(
         tmp_desktop.write_text(desktop_content, encoding="utf-8")
         os.chmod(tmp_desktop, 0o644)
         os.replace(tmp_desktop, desktop_path)
+        if legacy_desktop != desktop_path:
+            try:
+                legacy_desktop.unlink(missing_ok=True)
+            except OSError:
+                pass
     except Exception:
         try:
             tmp_desktop.unlink(missing_ok=True)
@@ -1111,7 +1125,7 @@ def discover_installed_appimages(
     parse_desktop_fn: Callable[[str], dict[str, str]] | None = None,
     desktop_dir: Path | None = None,
 ) -> list[dict]:
-    """Discover DebPilot-managed and user-integrated AppImage desktop entries."""
+    """Discover AppPilot-managed and user-integrated AppImage desktop entries."""
     target_dir = desktop_dir if desktop_dir is not None else user_applications_dir()
     if not target_dir.is_dir():
         return []
@@ -1132,8 +1146,8 @@ def discover_installed_appimages(
         except OSError:
             continue
         entry = parse_desktop_fn(text) if parse_desktop_fn is not None else _parse_desktop_basic(text)
-        managed = entry.get("X-DebPilot-Managed", "").lower() == "appimage"
-        appimage_path = entry.get("X-DebPilot-AppImage-Path", "").strip() if managed else ""
+        managed = _is_managed_appimage_entry(entry)
+        appimage_path = _get_managed_meta(entry, "AppImage-Path") if managed else ""
         if not appimage_path:
             appimage_path = _extract_appimage_path_from_exec(entry.get("Exec", ""))
         if not appimage_path or not os.path.isfile(appimage_path):
@@ -1142,13 +1156,13 @@ def discover_installed_appimages(
             entry.get("NoDisplay", "").lower() == "true" or entry.get("Hidden", "").lower() == "true"
         ):
             continue
-        app_id = entry.get("X-DebPilot-AppImage-Id", "").strip() or _slugify_app_id(full.stem)
+        app_id = _get_managed_meta(entry, "AppImage-Id") or _slugify_app_id(full.stem)
         if app_id in seen_ids:
             continue
         seen_ids.add(app_id)
         app_name = entry.get("Name", "").strip() or _derive_name_and_version(appimage_path)[0]
         version = (
-            entry.get("X-DebPilot-AppImage-Version", "").strip()
+            _get_managed_meta(entry, "AppImage-Version")
             or _derive_name_and_version(appimage_path)[1]
             or _("Unknown")
         )
@@ -1156,8 +1170,8 @@ def discover_installed_appimages(
             size_bytes = os.path.getsize(appimage_path)
         except OSError:
             size_bytes = None
-        icon_val = entry.get("X-DebPilot-Icon-Path", "").strip() or entry.get("Icon", "").strip()
-        managed_icon = entry.get("X-DebPilot-Icon-Path", "").strip() if managed else ""
+        icon_val = _get_managed_meta(entry, "Icon-Path") or entry.get("Icon", "").strip()
+        managed_icon = _get_managed_meta(entry, "Icon-Path") if managed else ""
         results.append(
             {
                 "package": app_id,
@@ -1193,6 +1207,7 @@ _GENERIC_DATA_DIR_NAMES = frozenset(
         "cache",
         "config",
         "data",
+        "apppilot-appimage",
         "debpilot-appimage",
         "demo",
         "desktop",
@@ -1381,15 +1396,19 @@ def is_flatpak_installed() -> bool:
     return shutil.which("flatpak") is not None
 
 
-def has_flathub_remote(scope: str = "user") -> bool:
+def has_flathub_remote(scope: str = "user", *, include_disabled: bool = False) -> bool:
     if not is_flatpak_installed():
         return False
     flag = "--system" if scope == "system" else "--user"
+    cmd = ["flatpak", "remotes", flag]
+    if include_disabled:
+        cmd.append("--show-disabled")
+    cmd.append("--columns=name")
     env = os.environ.copy()
     env["LC_ALL"] = "C.UTF-8"
     try:
         res = subprocess.run(
-            ["flatpak", "remotes", flag, "--columns=name"],
+            cmd,
             capture_output=True,
             text=True,
             timeout=10,

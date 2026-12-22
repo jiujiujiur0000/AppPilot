@@ -25,6 +25,57 @@ import sys
 import threading
 import time
 
+
+def _run_headless_update_check_cli() -> int:
+    """Fast, GTK-free CLI mode invoked by systemd --user timer."""
+    self_dir = Path(__file__).resolve().parent
+    env_lib = os.environ.get("APPPILOT_LIB_DIR", "").strip()
+    if env_lib and os.path.isdir(env_lib):
+        lib_dir = env_lib
+    elif str(self_dir).startswith("/usr/"):
+        lib_dir = "/usr/share/apppilot"
+    else:
+        share_dir = (self_dir.parent / "share" / "apppilot").resolve()
+        lib_dir = str(share_dir if share_dir.is_dir() else (self_dir.parent / "lib").resolve())
+    if lib_dir not in sys.path:
+        sys.path.insert(0, lib_dir)
+
+    env_loc = os.environ.get("APPPILOT_LOCALE_DIR", "").strip()
+    if env_loc and os.path.isdir(env_loc):
+        loc_dir = env_loc
+    elif str(self_dir).startswith("/usr/"):
+        loc_dir = "/usr/share/locale"
+    else:
+        share_loc = (self_dir.parent / "share" / "locale").resolve()
+        build_loc = (self_dir.parent / "build" / "locale").resolve()
+        loc_dir = str(share_loc if share_loc.is_dir() else (build_loc if build_loc.is_dir() else "/usr/share/locale"))
+
+    lang: str | None = None
+    cfg_home = os.environ.get("XDG_CONFIG_HOME", "").strip()
+    cfg_base = Path(cfg_home) if cfg_home else Path.home() / ".config"
+    settings_file = cfg_base / "apppilot" / "settings.json"
+    if not settings_file.is_file():
+        legacy_settings = cfg_base / "debpilot" / "settings.json"
+        if legacy_settings.is_file():
+            settings_file = legacy_settings
+    try:
+        saved = json.loads(settings_file.read_text(encoding="utf-8"))
+        raw_lang = saved.get("language")
+        if isinstance(raw_lang, str) and raw_lang and raw_lang != "system":
+            lang = raw_lang
+    except (OSError, json.JSONDecodeError):
+        pass
+
+    trans = gettext.translation("apppilot", localedir=loc_dir, languages=[lang] if lang else None, fallback=True)
+    import apppilot_updates as _upd
+
+    _upd.set_translator(trans.gettext)
+    return _upd.run_update_check_and_notify(refresh_apt=True, force_refresh=False, desktop_id="dev.apppilot.AppPilot")
+
+
+if __name__ == "__main__" and "--check-updates-notify" in sys.argv[1:]:
+    sys.exit(_run_headless_update_check_cli())
+
 import gi
 
 gi.require_version("Gtk", "4.0")
@@ -50,20 +101,20 @@ except (ImportError, ValueError):
     GioUnix = None
 
 
-APP_VERSION = "0.6.2"
-APP_ID = "dev.debpilot.DebPilot"
+APP_VERSION = "0.7.0"
+APP_ID = "dev.apppilot.AppPilot"
 DESKTOP_ID = f"{APP_ID}.desktop"
 DEB_MIME_TYPES = ("application/vnd.debian.binary-package", "application/x-deb")
 _SELF_DIR = Path(__file__).resolve().parent
 
 
 def _resolve_helper_path(system_path: str, repo_rel: str) -> str:
-    env_path = os.environ.get("DEBPILOT_ROOT_HELPER", "").strip()
+    env_path = os.environ.get("APPPILOT_ROOT_HELPER", "").strip()
     if env_path and os.path.isfile(env_path):
         return env_path
     if str(_SELF_DIR).startswith("/usr/"):
         return system_path
-    installed_sibling = (_SELF_DIR.parent / "libexec" / "debpilot" / "debpilot-root-helper").resolve()
+    installed_sibling = (_SELF_DIR.parent / "libexec" / "apppilot" / "apppilot-root-helper").resolve()
     if installed_sibling.is_file():
         return str(installed_sibling)
     candidate = (_SELF_DIR.parent / repo_rel).resolve()
@@ -73,30 +124,31 @@ def _resolve_helper_path(system_path: str, repo_rel: str) -> str:
 
 
 def _resolve_lib_dir() -> str:
-    env_dir = os.environ.get("DEBPILOT_LIB_DIR", "").strip()
+    env_dir = os.environ.get("APPPILOT_LIB_DIR", "").strip()
     if env_dir and os.path.isdir(env_dir):
         return env_dir
     if str(_SELF_DIR).startswith("/usr/"):
-        return "/usr/share/debpilot"
-    share_dir = (_SELF_DIR.parent / "share" / "debpilot").resolve()
+        return "/usr/share/apppilot"
+    share_dir = (_SELF_DIR.parent / "share" / "apppilot").resolve()
     if share_dir.is_dir():
         return str(share_dir)
     candidate = (_SELF_DIR.parent / "lib").resolve()
     if candidate.is_dir():
         return str(candidate)
-    return "/usr/share/debpilot"
+    return "/usr/share/apppilot"
 
 
 _LIB_DIR = _resolve_lib_dir()
 if _LIB_DIR not in sys.path:
     sys.path.insert(0, _LIB_DIR)
 
-import debpilot_formats as fmt  # noqa: E402
-import debpilot_updates as upd  # noqa: E402
+import apppilot_formats as fmt  # noqa: E402
+import apppilot_updates as upd  # noqa: E402
+import apppilot_search as srch  # noqa: E402
 
 
 def _resolve_locale_dir() -> str:
-    env_dir = os.environ.get("DEBPILOT_LOCALE_DIR", "").strip()
+    env_dir = os.environ.get("APPPILOT_LOCALE_DIR", "").strip()
     if env_dir and os.path.isdir(env_dir):
         return env_dir
     if str(_SELF_DIR).startswith("/usr/"):
@@ -116,16 +168,17 @@ LOCALE_DIR = _resolve_locale_dir()
 def set_language(lang: str | None = None) -> None:
     global _
     languages = [lang] if lang and lang != "system" else None
-    trans = gettext.translation("debpilot", localedir=LOCALE_DIR, languages=languages, fallback=True)
+    trans = gettext.translation("apppilot", localedir=LOCALE_DIR, languages=languages, fallback=True)
     _ = trans.gettext
     fmt.set_translator(_)
     upd.set_translator(_)
+    srch.set_translator(_)
 
 
 set_language()
 
 
-ROOT_HELPER = _resolve_helper_path("/usr/libexec/debpilot/debpilot-root-helper", "libexec/debpilot-root-helper")
+ROOT_HELPER = _resolve_helper_path("/usr/libexec/apppilot/apppilot-root-helper", "libexec/apppilot-root-helper")
 CONFFILE_PROMPT_RE = re.compile(r"\(Y/I/N/O/D/Z\)|\[default=[YN]\]", re.IGNORECASE)
 TTY_PROMPT_RE = re.compile(r"(?:\[[yYnN]/[yYnN]\]|\[[yYnN]\]|\?\s*$|[：:]\s*$|password)", re.IGNORECASE)
 SUPPORTED_ICON_EXTS = (".svg", ".svgz", ".png", ".ico", ".xpm", ".webp", ".jpg", ".jpeg")
@@ -163,7 +216,7 @@ def _get_desktop_app_info(desktop_id: str):
 
 
 def _config_dir() -> Path:
-    return Path(GLib.get_user_config_dir()) / "debpilot"
+    return Path(GLib.get_user_config_dir()) / "apppilot"
 
 
 def _default_prompt_skip_path() -> Path:
@@ -175,7 +228,7 @@ def _settings_path() -> Path:
 
 
 def _cache_dir() -> Path:
-    return Path(GLib.get_user_cache_dir()) / "debpilot"
+    return Path(GLib.get_user_cache_dir()) / "apppilot"
 
 
 def _installed_apps_cache_path() -> Path:
@@ -184,16 +237,22 @@ def _installed_apps_cache_path() -> Path:
 
 def load_settings() -> dict:
     path = _settings_path()
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except (OSError, json.JSONDecodeError):
-        return {}
+    candidates = [path]
+    if path.parent.name == "apppilot":
+        candidates.append(path.parent.parent / "debpilot" / "settings.json")
+    for cand in candidates:
+        try:
+            data = json.loads(cand.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+        except (OSError, json.JSONDecodeError):
+            continue
+    return {}
 
 
 COLOR_SCHEMES = ("system", "light", "dark")
-DEFAULT_WINDOW_WIDTH = 820
-DEFAULT_WINDOW_HEIGHT = 780
+DEFAULT_WINDOW_WIDTH = 1080
+DEFAULT_WINDOW_HEIGHT = 700
 MIN_WINDOW_WIDTH = 460
 MIN_WINDOW_HEIGHT = 500
 CONTENT_MAX_WIDTH = 760
@@ -379,11 +438,79 @@ button.menu-flat-item:active {
     border-radius: 14px;
     background: alpha(currentColor, 0.06);
 }
-.updates-nav-dot {
-    min-width: 8px;
-    min-height: 8px;
+.search-icon-placeholder {
+    border-radius: 8px;
+    background: alpha(currentColor, 0.06);
+}
+.search-hero-bg {
+    background-image: radial-gradient(ellipse 68% 58% at 50% 46%, alpha(@accent_bg_color, 0.14) 0%, alpha(@accent_bg_color, 0.06) 42%, transparent 74%);
+}
+.hero-search-pill {
+    min-height: 56px;
     border-radius: 9999px;
+    background: @card_bg_color;
+    border: 1px solid alpha(currentColor, 0.04);
+    box-shadow: 0 4px 20px alpha(black, 0.07), 0 1px 3px alpha(black, 0.04);
+    transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+.hero-search-pill:focus-within {
+    border-color: alpha(currentColor, 0.06);
+    box-shadow: 0 6px 26px alpha(black, 0.10), 0 1px 4px alpha(black, 0.05);
+}
+.hero-search-pill entry {
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    outline: none;
+    padding: 0;
+    font-size: 1.06em;
+    min-height: 54px;
+}
+.hero-search-pill entry:focus-within {
+    outline: none;
+    box-shadow: none;
+}
+button.hero-search-clear {
+    min-width: 30px;
+    min-height: 30px;
+    padding: 0;
+    border-radius: 9999px;
+    background: transparent;
+    color: alpha(currentColor, 0.45);
+}
+button.hero-search-clear:hover {
+    background: alpha(currentColor, 0.07);
+    color: currentColor;
+}
+button.hero-search-go {
+    min-width: 38px;
+    min-height: 38px;
+    padding: 0;
+    border-radius: 9999px;
+    background: transparent;
+    color: alpha(currentColor, 0.35);
+    box-shadow: none;
+    transition: background-color 160ms ease, color 160ms ease;
+}
+button.hero-search-go.ready {
     background: @accent_bg_color;
+    color: @accent_fg_color;
+}
+button.hero-search-go.ready:hover {
+    background: shade(@accent_bg_color, 0.92);
+}
+.sidebar-count-badge {
+    min-width: 20px;
+    min-height: 20px;
+    padding: 0 6px;
+    border-radius: 9999px;
+    font-size: 0.78em;
+    font-weight: 700;
+    background: @accent_bg_color;
+    color: @accent_fg_color;
+}
+.sidebar-row {
+    border-radius: 8px;
 }
 .installed-empty-card {
     padding: 20px 16px;
@@ -2438,7 +2565,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         initial_path: str | None = None,
         initial_paths: list[str] | None = None,
     ) -> None:
-        super().__init__(application=app, title="DebPilot")
+        super().__init__(application=app, title="AppPilot")
         settings = load_settings()
         win_w, win_h = resolve_window_size(settings)
         self.set_default_size(win_w, win_h)
@@ -2473,7 +2600,6 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.conffile_prompt_open = False
         self._load_seq = 0
         self.installed_apps: list[InstalledDesktopApp] = []
-        self.installed_selected: set[str] = set()
         self.installed_loaded = False
         self.installed_loading = False
         self.installed_filter_mode = "user"  # user | system
@@ -2494,6 +2620,15 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._updates_load_seq = 0
         self._updates_show_sync = False
         self._updates_checks: dict[str, Gtk.CheckButton] = {}
+        self.search_results: list[srch.SearchResult] = []
+        self.search_query = ""
+        self.search_loaded = False
+        self.search_loading = False
+        self.search_notes: dict[str, str] = {}
+        self._search_seq = 0
+        self._sidebar_syncing = False
+        self._sidebar_narrow = False
+        self._breakpoint_installed = False
         self._icon_theme_obj: Gtk.IconTheme | None = None
         self._icon_theme_has_cache: dict[str, bool] = {}
         self._hero_icon_preview: ExtractedIcon | None = None
@@ -2502,6 +2637,11 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._pending_remove_pkgs: list[str] = []
         self.appimage_install_dir = resolve_appimage_install_dir(settings)
         self.auto_update_before_install = bool(settings.get("auto_update_before_install", False))
+        self.update_notify_enabled = bool(settings.get("update_notify_enabled", True))
+        self._update_notify_guard = False
+        self._update_notify_busy = False
+        self._update_notify_pending: bool | None = None
+        self._flathub_guard = False
         self.color_scheme = apply_color_scheme(settings.get("color_scheme", "system"))
         self.app_language = normalize_language(settings.get("language", "system"))
         if self.app_language != "system":
@@ -2530,20 +2670,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         if startup_paths:
             self.load_targets(startup_paths)
         else:
-            self._switch_to_page("installed")
-            self._reload_installed_apps(delay_ms=250)
-
-    @staticmethod
-    def _make_popover_row_text(title: str, subtitle: str = "") -> tuple[Gtk.Box, Gtk.Label]:
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, hexpand=True, valign=Gtk.Align.CENTER)
-        title_lbl = Gtk.Label(label=title, xalign=0)
-        title_lbl.add_css_class("heading")
-        sub_lbl = Gtk.Label(label=subtitle, xalign=0)
-        sub_lbl.add_css_class("dim-label")
-        sub_lbl.add_css_class("caption")
-        box.append(title_lbl)
-        box.append(sub_lbl)
-        return box, sub_lbl
+            self._switch_to_page("search")
 
     @staticmethod
     def _color_scheme_labels() -> dict[str, str]:
@@ -2553,30 +2680,22 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             "dark": _("Dark"),
         }
 
-    def _build_menu_popover(self) -> Gtk.Popover:
-        popover = Gtk.Popover()
-        container = Gtk.Box(
-            orientation=Gtk.Orientation.VERTICAL,
-            spacing=4,
-            margin_top=8,
-            margin_bottom=8,
-            margin_start=8,
-            margin_end=8,
-            width_request=308,
+    def _build_settings_page(self) -> Gtk.ScrolledWindow:
+        scroll = Gtk.ScrolledWindow(vexpand=True)
+        clamp = Adw.Clamp(
+            maximum_size=CONTENT_MAX_WIDTH,
+            margin_top=18,
+            margin_bottom=24,
+            margin_start=18,
+            margin_end=18,
         )
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
 
-        # Row 1: Appearance / color scheme selector (Follow system / Light / Dark)
-        theme_row = Gtk.Box(
-            orientation=Gtk.Orientation.HORIZONTAL,
-            spacing=12,
-            margin_top=6,
-            margin_bottom=6,
-            margin_start=12,
-            margin_end=12,
-        )
-        theme_text, self.menu_theme_subtitle = self._make_popover_row_text(_("Appearance"))
+        # Group 1: Appearance & Language
+        grp_appear = Adw.PreferencesGroup(title=esc(_("Appearance & Language")))
+
+        theme_row = Adw.ActionRow(title=esc(_("Appearance")))
         swatches_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, valign=Gtk.Align.CENTER)
-
         self.theme_buttons: dict[str, Gtk.ToggleButton] = {}
         self.theme_check_dots: dict[str, Gtk.Widget] = {}
         scheme_labels = self._color_scheme_labels()
@@ -2589,86 +2708,57 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 first_btn = btn
             else:
                 btn.set_group(first_btn)
-
             dot = Gtk.Box(valign=Gtk.Align.CENTER, halign=Gtk.Align.CENTER)
             dot.add_css_class("theme-check-dot")
             icon = Gtk.Image.new_from_icon_name("object-select-symbolic")
             icon.set_pixel_size(11)
             dot.append(icon)
             btn.set_child(dot)
-
             btn.set_active(scheme == self.color_scheme)
             dot.set_visible(scheme == self.color_scheme)
             btn.connect("toggled", self._on_theme_button_toggled, scheme)
             self.theme_buttons[scheme] = btn
             self.theme_check_dots[scheme] = dot
             swatches_box.append(btn)
+        theme_row.add_suffix(swatches_box)
+        grp_appear.add(theme_row)
 
-        self.menu_theme_subtitle.set_text(scheme_labels.get(self.color_scheme, scheme_labels["system"]))
-        theme_row.append(theme_text)
-        theme_row.append(swatches_box)
-        container.append(theme_row)
-
-        container.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL, margin_top=4, margin_bottom=4, margin_start=6, margin_end=6))
-
-        # Row 2: Language selector (Follow system + 10 languages)
-        lang_row = Gtk.Box(
-            orientation=Gtk.Orientation.HORIZONTAL,
-            spacing=12,
-            margin_top=6,
-            margin_bottom=6,
-            margin_start=12,
-            margin_end=12,
-        )
-        lang_title = Gtk.Label(label=_("Language"), xalign=0, hexpand=True, valign=Gtk.Align.CENTER)
-        lang_title.add_css_class("heading")
+        lang_row = Adw.ActionRow(title=esc(_("Language")))
         lang_labels = [_("Follow system") if label is None else label for _code, label in APP_LANGUAGES]
         lang_model = Gtk.StringList.new(lang_labels)
         self.language_dropdown = Gtk.DropDown(model=lang_model, valign=Gtk.Align.CENTER)
         self.language_dropdown.set_selected(SUPPORTED_LANG_CODES.index(self.app_language))
         self.language_dropdown.set_sensitive(not self.busy)
         self.language_dropdown.connect("notify::selected", self._on_language_dropdown_changed)
-        lang_row.append(lang_title)
-        lang_row.append(self.language_dropdown)
-        container.append(lang_row)
+        lang_row.add_suffix(self.language_dropdown)
+        grp_appear.add(lang_row)
+        content.append(grp_appear)
 
-        container.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL, margin_top=4, margin_bottom=4, margin_start=6, margin_end=6))
+        # Group 2: Updates & Installation
+        grp_sys = Adw.PreferencesGroup(title=esc(_("Updates & Installation")))
 
-        # Row 3: Refresh APT sources toggle with real Gtk.Switch
-        refresh_row = Gtk.Box(
-            orientation=Gtk.Orientation.HORIZONTAL,
-            spacing=16,
-            margin_top=6,
-            margin_bottom=6,
-            margin_start=12,
-            margin_end=12,
-        )
-        refresh_text, _refresh_sub = self._make_popover_row_text(
-            _("Refresh APT sources"), _("Update package index before installing")
-        )
-
+        refresh_row = Adw.ActionRow(title=esc(_("Refresh APT sources")))
         self.auto_update_switch = Gtk.Switch(
             active=self.auto_update_before_install,
             valign=Gtk.Align.CENTER,
         )
         self.auto_update_switch.connect("notify::active", self._on_auto_update_switch_toggled)
-        refresh_row.append(refresh_text)
-        refresh_row.append(self.auto_update_switch)
-        container.append(refresh_row)
+        refresh_row.add_suffix(self.auto_update_switch)
+        refresh_row.set_activatable_widget(self.auto_update_switch)
+        grp_sys.add(refresh_row)
 
-        container.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL, margin_top=4, margin_bottom=4, margin_start=6, margin_end=6))
-
-        # Row 3: Default .deb handler status + action button
-        default_row = Gtk.Box(
-            orientation=Gtk.Orientation.HORIZONTAL,
-            spacing=12,
-            margin_top=6,
-            margin_bottom=6,
-            margin_start=12,
-            margin_end=12,
+        notify_row = Adw.ActionRow(title=esc(_("Update Notifications")))
+        self.update_notify_switch = Gtk.Switch(
+            active=self.update_notify_enabled,
+            valign=Gtk.Align.CENTER,
         )
-        default_text, self.menu_default_subtitle = self._make_popover_row_text(_("Default .deb handler"))
+        self.update_notify_switch.connect("notify::active", self._on_update_notify_switch_toggled)
+        notify_row.add_suffix(self.update_notify_switch)
+        notify_row.set_activatable_widget(self.update_notify_switch)
+        grp_sys.add(notify_row)
 
+        default_row = Adw.ActionRow(title=esc(_("Default .deb handler")))
+        default_suffix = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, valign=Gtk.Align.CENTER)
         self.menu_default_badge = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5, valign=Gtk.Align.CENTER)
         self.menu_default_badge.add_css_class("status-pill-muted")
         badge_icon = Gtk.Image.new_from_icon_name("emblem-ok-symbolic")
@@ -2677,96 +2767,266 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.menu_default_badge_label.add_css_class("caption")
         self.menu_default_badge.append(badge_icon)
         self.menu_default_badge.append(self.menu_default_badge_label)
-
         self.menu_set_default_btn = Gtk.Button(label=_("Set Default"), valign=Gtk.Align.CENTER)
         self.menu_set_default_btn.add_css_class("suggested-action")
         self.menu_set_default_btn.add_css_class("pill")
         self.menu_set_default_btn.connect("clicked", self._on_menu_set_default_clicked)
-
         self.menu_unavail_label = Gtk.Label(label=_("Not registered"), valign=Gtk.Align.CENTER)
         self.menu_unavail_label.add_css_class("dim-label")
         self.menu_unavail_label.add_css_class("caption")
+        default_suffix.append(self.menu_default_badge)
+        default_suffix.append(self.menu_set_default_btn)
+        default_suffix.append(self.menu_unavail_label)
+        default_row.add_suffix(default_suffix)
+        grp_sys.add(default_row)
 
-        default_row.append(default_text)
-        default_row.append(self.menu_default_badge)
-        default_row.append(self.menu_set_default_btn)
-        default_row.append(self.menu_unavail_label)
-        container.append(default_row)
+        flathub_row = Adw.ActionRow(title=esc("Flathub (Flatpak)"))
+        self.flathub_switch = Gtk.Switch(valign=Gtk.Align.CENTER)
+        self.flathub_switch.connect("notify::active", self._on_flathub_switch_toggled)
+        flathub_row.add_suffix(self.flathub_switch)
+        flathub_row.set_activatable_widget(self.flathub_switch)
+        grp_sys.add(flathub_row)
+        self._refresh_flathub_status()
+        content.append(grp_sys)
 
-        container.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL, margin_top=4, margin_bottom=4, margin_start=6, margin_end=6))
+        self.settings_progress_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        content.append(self.settings_progress_slot)
 
-        # Row 3: About DebPilot full-width flat button
-        about_btn = Gtk.Button()
-        about_btn.add_css_class("flat")
-        about_btn.add_css_class("menu-flat-item")
-        about_inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, margin_top=2, margin_bottom=2)
-        about_inner.append(Gtk.Label(label=_("About DebPilot"), xalign=0, hexpand=True))
-        about_icon = Gtk.Image.new_from_icon_name("help-about-symbolic")
-        about_icon.add_css_class("dim-label")
-        about_inner.append(about_icon)
-        about_btn.set_child(about_inner)
-        about_btn.connect("clicked", self._on_menu_about_clicked)
-        container.append(about_btn)
+        # Group 3: About
+        grp_about = Adw.PreferencesGroup(title=esc(_("About")))
+        about_row = Adw.ActionRow(title=esc(_("About AppPilot")), activatable=True)
+        about_row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
+        about_row.connect("activated", lambda _r: self._on_about_activated(None, None))
+        grp_about.add(about_row)
+        content.append(grp_about)
 
-        popover.set_child(container)
-        return popover
+        self.settings_log_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        content.append(self.settings_log_slot)
+
+        clamp.set_child(content)
+        scroll.set_child(clamp)
+        return scroll
+
+    def _build_sidebar(self, open_icon: str, updates_icon: str) -> Adw.ToolbarView:
+        sidebar_view = Adw.ToolbarView()
+        sidebar_header = Adw.HeaderBar(
+            show_start_title_buttons=True,
+            show_end_title_buttons=False,
+            title_widget=Gtk.Label(label="AppPilot", css_classes=["heading"]),
+        )
+        sidebar_view.add_top_bar(sidebar_header)
+
+        nav_box = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            spacing=4,
+            margin_top=6,
+            margin_bottom=10,
+            margin_start=8,
+            margin_end=8,
+            vexpand=True,
+        )
+        self.sidebar_rows: dict[str, Gtk.ListBoxRow] = {}
+
+        def _make_nav_row(
+            row_id: str,
+            icon_name: str,
+            label_text: str,
+            *,
+            selectable: bool = True,
+            trailing: Gtk.Widget | None = None,
+        ) -> Gtk.ListBoxRow:
+            row = Gtk.ListBoxRow(selectable=selectable, activatable=True)
+            row._apppilot_nav_id = row_id  # type: ignore[attr-defined]
+            hbox = Gtk.Box(
+                orientation=Gtk.Orientation.HORIZONTAL,
+                spacing=10,
+                margin_top=8,
+                margin_bottom=8,
+                margin_start=8,
+                margin_end=8,
+            )
+            hbox.append(Gtk.Image.new_from_icon_name(icon_name))
+            lbl = Gtk.Label(
+                label=label_text,
+                xalign=0,
+                hexpand=True,
+                ellipsize=Pango.EllipsizeMode.END,
+            )
+            hbox.append(lbl)
+            if trailing is not None:
+                hbox.append(trailing)
+            row.set_child(hbox)
+            self.sidebar_rows[row_id] = row
+            return row
+
+        # Top section: Search and active package row (when a package is loaded)
+        self.sidebar_pkg_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
+        self.sidebar_pkg_list.add_css_class("navigation-sidebar")
+        self.sidebar_pkg_list.append(_make_nav_row("search", "system-search-symbolic", _("Search")))
+        pkg_row = _make_nav_row("main", open_icon, _("Package"))
+        pkg_row.set_visible(self._has_active_package())
+        self.sidebar_pkg_list.append(pkg_row)
+        self.sidebar_pkg_list.connect("row-activated", self._on_sidebar_row_activated)
+        nav_box.append(self.sidebar_pkg_list)
+
+        # Flexible spacer pushes Installed, Updates, and Settings to the bottom (App Center style)
+        nav_box.append(Gtk.Box(vexpand=True))
+
+        nav_box.append(
+            Gtk.Separator(
+                orientation=Gtk.Orientation.HORIZONTAL,
+                margin_top=4,
+                margin_bottom=4,
+                margin_start=6,
+                margin_end=6,
+            )
+        )
+
+        # Bottom section: Installed, Updates (with count badge), and Settings popover button
+        self.sidebar_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
+        self.sidebar_list.add_css_class("navigation-sidebar")
+        self.updates_badge_label = Gtk.Label(label="", valign=Gtk.Align.CENTER)
+        self.updates_badge_label.add_css_class("sidebar-count-badge")
+        self.updates_badge_label.set_visible(False)
+
+        self.sidebar_list.append(_make_nav_row("installed", "view-app-grid-symbolic", _("Installed")))
+        self.sidebar_list.append(
+            _make_nav_row("updates", updates_icon, _("Updates"), trailing=self.updates_badge_label)
+        )
+        self.sidebar_list.append(_make_nav_row("settings", "emblem-system-symbolic", _("Settings")))
+
+        self.sidebar_list.connect("row-activated", self._on_sidebar_row_activated)
+        nav_box.append(self.sidebar_list)
+
+        sidebar_view.set_content(nav_box)
+        return sidebar_view
+
+    def _has_active_package(self) -> bool:
+        return (
+            self.deb_info is not None
+            or self.appimage_info is not None
+            or self.flatpak_info is not None
+            or self._is_batch()
+        )
+
+    def _sync_sidebar_selection(self, page_name: str) -> None:
+        if not hasattr(self, "sidebar_rows"):
+            return
+        pkg_row = self.sidebar_rows.get("main")
+        has_pkg = self._has_active_package() or page_name == "main"
+        if pkg_row is not None:
+            pkg_row.set_visible(has_pkg)
+        self._sidebar_syncing = True
+        try:
+            if page_name in ("main", "search"):
+                self.sidebar_list.unselect_all()
+                top_row = self.sidebar_rows.get(page_name)
+                if top_row is not None:
+                    self.sidebar_pkg_list.select_row(top_row)
+            elif page_name in ("installed", "updates", "settings"):
+                self.sidebar_pkg_list.unselect_all()
+                target_row = self.sidebar_rows.get(page_name)
+                if target_row is not None:
+                    self.sidebar_list.select_row(target_row)
+            else:
+                self.sidebar_pkg_list.unselect_all()
+                self.sidebar_list.unselect_all()
+        finally:
+            self._sidebar_syncing = False
+
+    def _on_sidebar_row_activated(self, _listbox: Gtk.ListBox, row: Gtk.ListBoxRow) -> None:
+        if self._sidebar_syncing or self.busy:
+            return
+        nav_id = getattr(row, "_apppilot_nav_id", "")
+        if self.split_view.get_collapsed():
+            self.split_view.set_show_sidebar(False)
+        if nav_id == "installed":
+            self._on_open_installed_clicked(None)
+        elif nav_id == "updates":
+            self._on_open_updates_clicked(None)
+        elif nav_id == "search":
+            self._on_open_search_clicked(None)
+        elif nav_id == "settings":
+            self._refresh_flathub_status()
+            self._switch_to_page("settings")
+        elif nav_id == "main":
+            if self._has_active_package():
+                self._switch_to_page("main")
+
+    def _ensure_responsive_breakpoint(self) -> None:
+        if self._breakpoint_installed or not hasattr(Adw, "Breakpoint"):
+            return
+        try:
+            cond = Adw.BreakpointCondition.parse("max-width: 680sp")
+            bp = Adw.Breakpoint.new(cond)
+        except Exception:
+            return
+
+        def _on_apply(_bp) -> None:
+            self._sidebar_narrow = True
+            if hasattr(self, "split_view"):
+                self.split_view.set_collapsed(True)
+            if hasattr(self, "sidebar_toggle_btn"):
+                self.sidebar_toggle_btn.set_visible(True)
+
+        def _on_unapply(_bp) -> None:
+            self._sidebar_narrow = False
+            if hasattr(self, "split_view"):
+                self.split_view.set_collapsed(False)
+                self.split_view.set_show_sidebar(True)
+            if hasattr(self, "sidebar_toggle_btn"):
+                self.sidebar_toggle_btn.set_visible(False)
+
+        bp.connect("apply", _on_apply)
+        bp.connect("unapply", _on_unapply)
+        self.add_breakpoint(bp)
+        self._breakpoint_installed = True
 
     def _build_ui(self) -> None:
         self.toast_overlay = Adw.ToastOverlay()
-        toolbar_view = Adw.ToolbarView()
-
-        header = Adw.HeaderBar()
-        self.back_btn = Gtk.Button(icon_name="go-previous-symbolic", tooltip_text=_("Back"))
-        self.back_btn.connect("clicked", self._on_installed_back_clicked)
-        self.back_btn.set_visible(False)
-        header.pack_start(self.back_btn)
-
-        self.installed_nav_btn = Gtk.Button(
-            icon_name="view-app-grid-symbolic",
-            tooltip_text=_("Installed Desktop Apps"),
-        )
-        self.installed_nav_btn.connect("clicked", self._on_open_installed_clicked)
-        header.pack_start(self.installed_nav_btn)
-
-        updates_icon = (
-            "software-update-available-symbolic"
-            if self._has_theme_icon("software-update-available-symbolic")
-            else "system-software-update-symbolic"
-        )
-        self.updates_nav_btn = Gtk.Button(
-            icon_name=updates_icon,
-            tooltip_text=_("Software Updates"),
-        )
-        self.updates_nav_btn.connect("clicked", self._on_open_updates_clicked)
-        self.updates_nav_dot = Gtk.Box(halign=Gtk.Align.END, valign=Gtk.Align.START, margin_top=5, margin_end=5)
-        self.updates_nav_dot.add_css_class("updates-nav-dot")
-        self.updates_nav_dot.set_can_target(False)
-        self.updates_nav_dot.set_visible(False)
-        self.updates_nav_overlay = Gtk.Overlay()
-        self.updates_nav_overlay.set_child(self.updates_nav_btn)
-        self.updates_nav_overlay.add_overlay(self.updates_nav_dot)
-        header.pack_start(self.updates_nav_overlay)
-
         open_icon = (
             "x-office-document-symbolic"
             if self._has_theme_icon("x-office-document-symbolic")
             else "document-open-symbolic"
         )
-        self.open_btn = Gtk.Button(icon_name=open_icon, tooltip_text=_("Open package files (.deb, .AppImage, Flatpak)…"))
-        self.open_btn.connect("clicked", self._on_open_clicked)
-        header.pack_start(self.open_btn)
-
-        self.open_dir_btn = Gtk.Button(icon_name="folder-open-symbolic", tooltip_text=_("Open folder containing .deb packages…"))
-        self.open_dir_btn.connect("clicked", self._on_open_folder_clicked)
-        header.pack_start(self.open_dir_btn)
-
-        self.menu_popover = self._build_menu_popover()
-        self.menu_btn = Gtk.MenuButton(
-            icon_name="open-menu-symbolic",
-            popover=self.menu_popover,
-            tooltip_text=_("Menu"),
+        updates_icon = (
+            "software-update-available-symbolic"
+            if self._has_theme_icon("software-update-available-symbolic")
+            else "system-software-update-symbolic"
         )
-        header.pack_end(self.menu_btn)
+
+        self.split_view = Adw.OverlaySplitView(
+            min_sidebar_width=185,
+            max_sidebar_width=210,
+            sidebar_width_fraction=0.18,
+            collapsed=self._sidebar_narrow,
+            show_sidebar=not self._sidebar_narrow,
+        )
+        self.split_view.set_sidebar(self._build_sidebar(open_icon, updates_icon))
+
+        toolbar_view = Adw.ToolbarView()
+        header = Adw.HeaderBar(
+            show_start_title_buttons=False,
+            show_end_title_buttons=True,
+            title_widget=Gtk.Box(),
+        )
+        toggle_icon = (
+            "sidebar-show-symbolic"
+            if self._has_theme_icon("sidebar-show-symbolic")
+            else "open-menu-symbolic"
+        )
+        self.sidebar_toggle_btn = Gtk.ToggleButton(
+            icon_name=toggle_icon,
+            tooltip_text=_("Toggle Sidebar"),
+        )
+        self.sidebar_toggle_btn.set_visible(self._sidebar_narrow)
+        self.split_view.bind_property(
+            "show-sidebar",
+            self.sidebar_toggle_btn,
+            "active",
+            GObject.BindingFlags.BIDIRECTIONAL | GObject.BindingFlags.SYNC_CREATE,
+        )
+        header.pack_start(self.sidebar_toggle_btn)
 
         toolbar_view.add_top_bar(header)
 
@@ -2787,7 +3047,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         )
         default_bar.append(Gtk.Image.new_from_icon_name("dialog-information-symbolic"))
         default_lbl = Gtk.Label(
-            label=_("DebPilot is not currently the default handler for .deb files"),
+            label=_("AppPilot is not currently the default handler for .deb files"),
             xalign=0,
             hexpand=True,
             ellipsize=Pango.EllipsizeMode.END,
@@ -2819,10 +3079,10 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
 
         # 1. Empty / Welcome page
-        empty_icon = "debpilot" if self._has_theme_icon("debpilot") else "package-x-generic"
+        empty_icon = "apppilot" if self._has_theme_icon("apppilot") else "package-x-generic"
         empty_page = Adw.StatusPage(
             icon_name=empty_icon,
-            title="DebPilot",
+            title="AppPilot",
             description=esc(_("Choose or drop .deb, .AppImage, .flatpakref, .flatpak files, or a package folder here to install.")),
         )
         empty_page.set_child(self._build_open_actions_box(primary=True))
@@ -3131,36 +3391,10 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         scroll.set_child(clamp)
         self.stack.add_named(scroll, "main")
 
-        # 4. Installed desktop apps manager view
+        # 4. Installed desktop apps manager view (title lives in sidebar)
         inst_scroll = Gtk.ScrolledWindow(vexpand=True)
-        inst_clamp = Adw.Clamp(maximum_size=CONTENT_MAX_WIDTH, margin_top=18, margin_bottom=24, margin_start=18, margin_end=18)
+        inst_clamp = Adw.Clamp(maximum_size=CONTENT_MAX_WIDTH, margin_top=14, margin_bottom=24, margin_start=18, margin_end=18)
         inst_content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
-
-        inst_hdr_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12, valign=Gtk.Align.CENTER)
-        inst_title = Gtk.Label(label=_("Installed Desktop Apps"), xalign=0, hexpand=True)
-        inst_title.add_css_class("title-2")
-        inst_hdr_row.append(inst_title)
-
-        self.installed_sync_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, valign=Gtk.Align.CENTER)
-        self.installed_sync_spinner = Gtk.Spinner()
-        self.installed_sync_label = Gtk.Label(label=_("Refreshing…"))
-        self.installed_sync_label.add_css_class("dim-label")
-        self.installed_sync_label.add_css_class("caption")
-        self.installed_sync_box.append(self.installed_sync_spinner)
-        self.installed_sync_box.append(self.installed_sync_label)
-        self.installed_sync_box.set_visible(False)
-        inst_hdr_row.append(self.installed_sync_box)
-
-        self.installed_refresh_btn = Gtk.Button(
-            icon_name="view-refresh-symbolic",
-            tooltip_text=_("Refresh installed apps"),
-            valign=Gtk.Align.CENTER,
-        )
-        self.installed_refresh_btn.add_css_class("flat")
-        self.installed_refresh_btn.add_css_class("circular")
-        self.installed_refresh_btn.connect("clicked", self._on_installed_refresh_clicked)
-        inst_hdr_row.append(self.installed_refresh_btn)
-        inst_content.append(inst_hdr_row)
 
         filter_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         self.installed_search_entry = Gtk.SearchEntry(
@@ -3170,6 +3404,16 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.installed_search_entry.set_text(self.installed_search_text)
         self.installed_search_entry.connect("search-changed", self._on_installed_search_changed)
         filter_row.append(self.installed_search_entry)
+
+        self.installed_sync_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, valign=Gtk.Align.CENTER)
+        self.installed_sync_spinner = Gtk.Spinner()
+        self.installed_sync_label = Gtk.Label(label=_("Refreshing…"))
+        self.installed_sync_label.add_css_class("dim-label")
+        self.installed_sync_label.add_css_class("caption")
+        self.installed_sync_box.append(self.installed_sync_spinner)
+        self.installed_sync_box.append(self.installed_sync_label)
+        self.installed_sync_box.set_visible(False)
+        filter_row.append(self.installed_sync_box)
 
         self.installed_filter_local_toggle = None
         self.installed_filter_all_toggle = None
@@ -3205,20 +3449,6 @@ class DebInstallerWindow(Adw.ApplicationWindow):
 
         inst_controls = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         inst_controls.append(filter_row)
-
-        self.installed_actions_revealer = Gtk.Revealer(
-            transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN,
-            reveal_child=False,
-        )
-        inst_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10, margin_top=12)
-        self.installed_uninstall_btn = Gtk.Button(label=_("Uninstall Selected"), hexpand=True)
-        self.installed_uninstall_btn.add_css_class("pill")
-        self.installed_uninstall_btn.add_css_class("destructive-action")
-        self.installed_uninstall_btn.set_sensitive(False)
-        self.installed_uninstall_btn.connect("clicked", self._on_installed_uninstall_clicked)
-        inst_actions.append(self.installed_uninstall_btn)
-        self.installed_actions_revealer.set_child(inst_actions)
-        inst_controls.append(self.installed_actions_revealer)
         inst_content.append(inst_controls)
 
         self.installed_progress_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -3258,7 +3488,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.installed_list.add_css_class("boxed-list")
         self.installed_list.set_filter_func(self._installed_row_matches)
         self.installed_list.set_sort_func(self._installed_row_sort)
-        self._installed_checks: dict[str, Gtk.CheckButton] = {}
+        self._installed_rows: dict[str, Adw.ActionRow] = {}
         inst_content.append(self.installed_list)
 
         self.installed_log_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -3391,9 +3621,152 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         upd_scroll.set_child(upd_clamp)
         self.stack.add_named(upd_scroll, "updates")
 
+        # 6. Repository app search view (Spotlight-style centered hero pill + logo when idle)
+        self.search_scroll = Gtk.ScrolledWindow(vexpand=True)
+        self.search_scroll.add_css_class("search-hero-bg")
+        self.search_clamp = Adw.Clamp(
+            maximum_size=CONTENT_MAX_WIDTH,
+            margin_top=14,
+            margin_bottom=110,
+            margin_start=18,
+            margin_end=18,
+            valign=Gtk.Align.CENTER,
+        )
+        srch_content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
+
+        self.search_hero_logo = Gtk.Image(pixel_size=72, halign=Gtk.Align.CENTER)
+        self.search_hero_logo.add_css_class("icon-dropshadow")
+        self._load_search_hero_logo()
+        srch_content.append(self.search_hero_logo)
+
+        self.search_bar_clamp = Adw.Clamp(maximum_size=600)
+        srch_bar = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL,
+            spacing=8,
+            valign=Gtk.Align.CENTER,
+            margin_top=14,
+            margin_bottom=14,
+            margin_start=20,
+            margin_end=20,
+        )
+        srch_bar.add_css_class("hero-search-pill")
+
+        srch_lead = Gtk.Image.new_from_icon_name("system-search-symbolic")
+        srch_lead.set_pixel_size(16)
+        srch_lead.set_margin_start(20)
+        srch_lead.add_css_class("dim-label")
+        srch_bar.append(srch_lead)
+
+        self.repo_search_entry = Gtk.Entry(
+            placeholder_text=_("Search apps…"),
+            hexpand=True,
+            valign=Gtk.Align.CENTER,
+        )
+        self.repo_search_entry.set_text(self.search_query)
+        self.repo_search_entry.connect("activate", self._on_repo_search_submitted)
+        self.repo_search_entry.connect("changed", self._on_repo_search_text_changed)
+        srch_bar.append(self.repo_search_entry)
+
+        self.repo_search_clear_btn = Gtk.Button(
+            icon_name="window-close-symbolic",
+            tooltip_text=_("Clear"),
+            valign=Gtk.Align.CENTER,
+        )
+        self.repo_search_clear_btn.add_css_class("flat")
+        self.repo_search_clear_btn.add_css_class("hero-search-clear")
+        self.repo_search_clear_btn.set_visible(bool(self.search_query))
+        self.repo_search_clear_btn.connect("clicked", lambda _b: self.repo_search_entry.set_text(""))
+        srch_bar.append(self.repo_search_clear_btn)
+
+        self.repo_search_btn = Gtk.Button(
+            icon_name="go-next-symbolic",
+            tooltip_text=_("Search"),
+            valign=Gtk.Align.CENTER,
+            margin_end=9,
+        )
+        self.repo_search_btn.add_css_class("hero-search-go")
+        has_q = bool(self.search_query.strip())
+        if has_q:
+            self.repo_search_btn.add_css_class("ready")
+        self.repo_search_btn.set_sensitive(has_q)
+        self.repo_search_btn.connect("clicked", self._on_repo_search_submitted)
+        srch_bar.append(self.repo_search_btn)
+
+        self.search_bar_clamp.set_child(srch_bar)
+        srch_content.append(self.search_bar_clamp)
+
+        self.search_notice_card = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL,
+            spacing=10,
+            margin_top=2,
+            margin_bottom=2,
+        )
+        self.search_notice_card.add_css_class("card")
+        self.search_notice_card.add_css_class("installed-empty-card")
+        self.search_notice_label = Gtk.Label(label="", xalign=0, hexpand=True, wrap=True)
+        self.search_notice_label.add_css_class("caption")
+        self.search_notice_label.add_css_class("dim-label")
+        self.search_notice_card.append(self.search_notice_label)
+        self.search_notice_card.set_visible(False)
+        srch_content.append(self.search_notice_card)
+
+        self.search_progress_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        srch_content.append(self.search_progress_slot)
+
+        self.search_loading_box = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL,
+            spacing=10,
+            halign=Gtk.Align.CENTER,
+        )
+        self.search_loading_box.add_css_class("card")
+        self.search_loading_box.add_css_class("installed-empty-card")
+        self.search_spinner = Gtk.Spinner()
+        self.search_loading_box.append(self.search_spinner)
+        self.search_loading_box.append(Gtk.Label(label=_("Searching…")))
+        self.search_loading_box.set_visible(False)
+        srch_content.append(self.search_loading_box)
+
+        self.search_empty_card = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            spacing=8,
+            halign=Gtk.Align.FILL,
+        )
+        self.search_empty_card.add_css_class("card")
+        self.search_empty_card.add_css_class("installed-empty-card")
+        srch_empty_icon = Gtk.Image.new_from_icon_name("system-search-symbolic")
+        srch_empty_icon.set_pixel_size(32)
+        srch_empty_icon.add_css_class("dim-label")
+        self.search_empty_card.append(srch_empty_icon)
+        self.search_empty_label = Gtk.Label(
+            label=_("Search for apps to install from APT, Flatpak, or Snap"),
+            wrap=True,
+            justify=Gtk.Justification.CENTER,
+        )
+        self.search_empty_label.add_css_class("dim-label")
+        self.search_empty_card.append(self.search_empty_label)
+        self.search_empty_card.set_visible(False)
+        srch_content.append(self.search_empty_card)
+
+        self.search_results_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        self.search_results_list.add_css_class("boxed-list")
+        self.search_results_list.set_visible(False)
+        srch_content.append(self.search_results_list)
+
+        self.search_log_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        srch_content.append(self.search_log_slot)
+
+        self.search_clamp.set_child(srch_content)
+        self.search_scroll.set_child(self.search_clamp)
+        self.stack.add_named(self.search_scroll, "search")
+
+        # 7. Settings page
+        self.stack.add_named(self._build_settings_page(), "settings")
+
         toolbar_view.set_content(self.stack)
-        self.toast_overlay.set_child(toolbar_view)
+        self.split_view.set_content(toolbar_view)
+        self.toast_overlay.set_child(self.split_view)
         self.set_content(self.toast_overlay)
+        self._ensure_responsive_breakpoint()
 
     def _has_theme_icon(self, name: str) -> bool:
         if not name:
@@ -3449,6 +3822,10 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             p_slot, l_slot = self.installed_progress_slot, self.installed_log_slot
         elif target_page == "updates":
             p_slot, l_slot = self.updates_progress_slot, self.updates_log_slot
+        elif target_page == "search":
+            p_slot, l_slot = self.search_progress_slot, self.search_log_slot
+        elif target_page == "settings":
+            p_slot, l_slot = self.settings_progress_slot, self.settings_log_slot
         else:
             p_slot, l_slot = self.main_progress_slot, self.main_log_slot
         for widget, dst in ((self.progress_box, p_slot), (self.log_group, l_slot)):
@@ -3462,23 +3839,14 @@ class DebInstallerWindow(Adw.ApplicationWindow):
     def _switch_to_page(self, page_name: str) -> None:
         in_installed = page_name == "installed"
         in_updates = page_name == "updates"
-        return_page = self._updates_return_page if in_updates else self._installed_return_page
-        has_return = (
-            return_page in ("main", "error")
-            and (
-                self.deb_info is not None
-                or self.appimage_info is not None
-                or self.flatpak_info is not None
-                or self._is_batch()
-                or return_page == "error"
-            )
+        in_search = page_name == "search"
+        in_settings = page_name == "settings"
+        slot_page = (
+            "installed"
+            if in_installed
+            else ("updates" if in_updates else ("search" if in_search else ("settings" if in_settings else "main")))
         )
-        self.open_btn.set_visible(True)
-        self.open_dir_btn.set_visible(True)
-        self.installed_nav_btn.set_visible(not in_installed)
-        self.updates_nav_overlay.set_visible(not in_updates)
-        self.back_btn.set_visible((in_installed or in_updates) and has_return)
-        slot_page = "installed" if in_installed else ("updates" if in_updates else "main")
+        self._sync_sidebar_selection(page_name)
         self._attach_shared_exec_widgets(slot_page)
         self.stack.set_visible_child_name(page_name)
 
@@ -3504,7 +3872,11 @@ class DebInstallerWindow(Adw.ApplicationWindow):
 
     def _focus_installed_search(self, _widget: object = None, _args: object = None) -> bool:
         self._initial_focus_cleared = True
-        if self.stack.get_visible_child_name() == "installed" and self.installed_search_entry.get_sensitive():
+        cur = self.stack.get_visible_child_name()
+        if cur == "search" and self.repo_search_entry.get_sensitive():
+            self.repo_search_entry.grab_focus()
+            return True
+        if cur == "installed" and self.installed_search_entry.get_sensitive():
             self.installed_search_entry.grab_focus()
             return True
         return False
@@ -3527,9 +3899,6 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self.installed_sync_spinner.start()
         else:
             self.installed_sync_spinner.stop()
-        self.installed_refresh_btn.set_sensitive(
-            (not self.busy) and (not (self.installed_loading and (not self.installed_loaded or self._installed_show_sync)))
-        )
 
     def _cancel_installed_timers(self) -> None:
         if self._installed_scan_delay_id:
@@ -3588,8 +3957,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.installed_loaded = True
         self._installed_loaded_lang = lang_key
         self.installed_apps = apps
-        valid_uids = {_app_uid(a) for a in apps}
-        self.installed_selected.intersection_update(valid_uids)
+        if self.search_loaded and hasattr(self, "search_results_list"):
+            self._render_search_results()
 
         # If no user-installed apps exist yet, switch automatically to System Apps
         if (
@@ -3635,11 +4004,9 @@ class DebInstallerWindow(Adw.ApplicationWindow):
 
     def _sync_updates_nav_badge(self) -> None:
         count = len(self.updates_items)
-        self.updates_nav_dot.set_visible(count > 0)
-        if count > 0:
-            self.updates_nav_btn.set_tooltip_text(_("Software Updates ({count})").format(count=count))
-        else:
-            self.updates_nav_btn.set_tooltip_text(_("Software Updates"))
+        if hasattr(self, "updates_badge_label"):
+            self.updates_badge_label.set_text(str(count))
+            self.updates_badge_label.set_visible(count > 0)
 
     def _sync_updates_loading_ui(self) -> None:
         first_loading = self.updates_loading and not self.updates_loaded
@@ -3679,6 +4046,332 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 if matched.summary:
                     item.summary = matched.summary
         return items
+
+    def _on_open_search_clicked(self, _btn: Gtk.Button | None) -> None:
+        if self.busy:
+            return
+        self._switch_to_page("search")
+        self._render_search_results()
+        self.repo_search_entry.grab_focus()
+
+    def _load_search_hero_logo(self) -> None:
+        local_svg = _SELF_DIR.parent / "data" / "apppilot.svg"
+        share_svg = _SELF_DIR.parent / "share" / "icons" / "hicolor" / "scalable" / "apps" / "apppilot.svg"
+        svg_path = local_svg if local_svg.is_file() else (share_svg if share_svg.is_file() else None)
+        if svg_path is not None:
+            try:
+                gdk_pixbuf = _get_gdk_pixbuf()
+                pixbuf = gdk_pixbuf.Pixbuf.new_from_file_at_scale(str(svg_path), 144, 144, True)
+                tex = _pixbuf_to_texture(pixbuf)
+                if tex is not None:
+                    self.search_hero_logo.set_from_paintable(tex)
+                    return
+            except (GLib.Error, OSError):
+                pass
+        if self._has_theme_icon("apppilot"):
+            self.search_hero_logo.set_from_icon_name("apppilot")
+        else:
+            self.search_hero_logo.set_from_icon_name("system-software-install")
+
+    def _sync_search_layout(self) -> None:
+        active = self.search_loading or self.search_loaded
+        self.search_hero_logo.set_visible(not active)
+        if active:
+            self.search_scroll.remove_css_class("search-hero-bg")
+            self.search_clamp.set_valign(Gtk.Align.FILL)
+            self.search_clamp.set_margin_bottom(24)
+            self.search_bar_clamp.set_maximum_size(CONTENT_MAX_WIDTH)
+        else:
+            self.search_scroll.add_css_class("search-hero-bg")
+            self.search_clamp.set_valign(Gtk.Align.CENTER)
+            self.search_clamp.set_margin_bottom(110)
+            self.search_bar_clamp.set_maximum_size(600)
+
+    def _sync_search_submit_btn(self) -> None:
+        ready = (not self.busy) and (not self.search_loading) and bool(self.search_query.strip())
+        self.repo_search_btn.set_sensitive(ready)
+        if ready:
+            self.repo_search_btn.add_css_class("ready")
+        else:
+            self.repo_search_btn.remove_css_class("ready")
+        self.repo_search_clear_btn.set_visible(bool(self.search_query) and not self.busy)
+
+    def _on_repo_search_text_changed(self, entry: Gtk.Entry) -> None:
+        self.search_query = entry.get_text()
+        if not self.search_query.strip() and not self.busy and (self.search_loaded or self.search_loading):
+            self._search_seq += 1
+            self.search_loading = False
+            self.search_loaded = False
+            self.search_results = []
+            self.search_notes = {}
+            self._render_search_results()
+            return
+        self._sync_search_submit_btn()
+
+    def _on_repo_search_submitted(self, _widget) -> None:
+        if self.busy or self.search_loading:
+            return
+        query = self.repo_search_entry.get_text().strip()
+        if not query:
+            return
+        self.search_query = query
+        self._search_seq += 1
+        seq = self._search_seq
+        self.search_loading = True
+        self._sync_search_loading_ui()
+
+        def worker() -> None:
+            items, notes = srch.search_store_apps(query)
+            GLib.idle_add(self._on_search_results_loaded, seq, query, items, notes)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _sync_search_loading_ui(self) -> None:
+        self._sync_search_layout()
+        self.search_loading_box.set_visible(self.search_loading)
+        if self.search_loading:
+            self.search_spinner.start()
+            self.search_empty_card.set_visible(False)
+            self.search_results_list.set_visible(False)
+        else:
+            self.search_spinner.stop()
+        self._sync_search_submit_btn()
+
+    def _on_search_results_loaded(
+        self, seq: int, query: str, items: list[srch.SearchResult], notes: dict[str, str]
+    ) -> bool:
+        if seq != self._search_seq:
+            return False
+        self.search_query = query
+        self.search_results = list(items)
+        self.search_notes = dict(notes or {})
+        self.search_loaded = True
+        self.search_loading = False
+        self._sync_search_loading_ui()
+        self._render_search_results()
+        return False
+
+    def _installed_lookup_maps(self) -> tuple[dict[tuple[str, str], InstalledDesktopApp], set[tuple[str, str]]]:
+        apps = self.installed_apps
+        if not apps:
+            apps = load_installed_apps_cache(lang=self._installed_scan_lang()) or []
+        by_key = {(a.pkg_kind, a.package): a for a in apps}
+        return by_key, set(by_key.keys())
+
+    def _render_search_results(self) -> None:
+        self._sync_search_loading_ui()
+        errs = []
+        for key, label in (("apt", "APT"), ("flatpak", "Flatpak"), ("snap", "Snap")):
+            err = self.search_notes.get(key, "")
+            if err:
+                errs.append(f"{label}: {err}")
+        if errs:
+            self.search_notice_label.set_text("\n".join(errs))
+            self.search_notice_card.set_visible(True)
+        else:
+            self.search_notice_card.set_visible(False)
+
+        while (child := self.search_results_list.get_first_child()) is not None:
+            self.search_results_list.remove(child)
+
+        if self.search_loading:
+            return
+        if not self.search_loaded:
+            self.search_empty_card.set_visible(False)
+            self.search_results_list.set_visible(False)
+            return
+        if not self.search_results:
+            self.search_empty_label.set_text(_("No matching apps found"))
+            self.search_empty_card.set_visible(True)
+            self.search_results_list.set_visible(False)
+            return
+
+        self.search_empty_card.set_visible(False)
+        self.search_results_list.set_visible(True)
+
+        by_key, installed_keys = self._installed_lookup_maps()
+        pending_snap_icons: list[tuple[srch.SearchResult, Gtk.Image]] = []
+        kind_badges = {
+            "deb": ("deb", "tag-neutral"),
+            "flatpak": (_("Flatpak"), "tag-flatpak"),
+            "snap": (_("Snap"), "tag-snap"),
+        }
+        for item in self.search_results:
+            row = Adw.ActionRow(title=esc(item.name))
+            row.set_title_lines(1)
+            row.set_subtitle_lines(1)
+            sub = item.summary or item.package
+            row.set_subtitle(esc(sub))
+            tip_parts = [f"{item.name} ({item.package})"]
+            if item.version:
+                tip_parts.append(item.version)
+            if item.origin:
+                tip_parts.append(item.origin)
+            if item.summary:
+                tip_parts.append(item.summary)
+            row.set_tooltip_text("\n".join(tip_parts))
+
+            matched_inst = by_key.get((item.pkg_kind, item.package))
+            needs_remote_snap_icon = (
+                item.pkg_kind == "snap"
+                and bool(item.icon_url)
+                and not item.icon_path
+                and not (matched_inst and matched_inst.icon_value)
+            )
+            if needs_remote_snap_icon:
+                icon_w = Gtk.Image(pixel_size=36, valign=Gtk.Align.CENTER)
+                icon_w.set_size_request(36, 36)
+                icon_w.add_css_class("installed-row-icon")
+                icon_w.add_css_class("search-icon-placeholder")
+                pending_snap_icons.append((item, icon_w))
+            else:
+                icon_w = self._make_search_result_icon(item, matched_inst)
+            row.add_prefix(icon_w)
+
+            b_text, b_cls = kind_badges.get(item.pkg_kind, (item.pkg_kind, "tag-neutral"))
+            tag = Gtk.Label(label=b_text, valign=Gtk.Align.CENTER)
+            tag.add_css_class("status-tag")
+            tag.add_css_class(b_cls)
+            tag.set_single_line_mode(True)
+            row.add_suffix(tag)
+
+            if (item.pkg_kind, item.package) in installed_keys:
+                inst_lbl = Gtk.Label(label=_("Installed"), valign=Gtk.Align.CENTER)
+                inst_lbl.add_css_class("status-pill-muted")
+                inst_lbl.add_css_class("caption")
+                row.add_suffix(inst_lbl)
+            else:
+                btn = Gtk.Button(label=_("Install"), valign=Gtk.Align.CENTER)
+                btn.add_css_class("pill")
+                btn.add_css_class("suggested-action")
+                btn.set_sensitive(not self.busy)
+                btn.connect("clicked", lambda _b, it=item: self._on_search_install_clicked(it))
+                row.add_suffix(btn)
+
+            self.search_results_list.append(row)
+
+        if pending_snap_icons:
+            self._fetch_search_snap_icons_async(self._search_seq, pending_snap_icons)
+
+    def _make_scaled_file_icon_widget(self, path: str) -> Gtk.Image | None:
+        try:
+            gdk_pixbuf = _get_gdk_pixbuf()
+            pixbuf = gdk_pixbuf.Pixbuf.new_from_file_at_scale(path, 72, 72, True)
+            tex = _pixbuf_to_texture(pixbuf)
+            if tex is not None:
+                img = Gtk.Image(pixel_size=36, valign=Gtk.Align.CENTER)
+                img.set_from_paintable(tex)
+                img.add_css_class("installed-row-icon")
+                return img
+        except (GLib.Error, OSError):
+            pass
+        return None
+
+    def _make_search_result_icon(
+        self, item: srch.SearchResult, matched_inst: InstalledDesktopApp | None
+    ) -> Gtk.Image:
+        if matched_inst and matched_inst.icon_value:
+            return self._resolve_app_icon_widget(matched_inst.icon_value)
+        if item.icon_bytes:
+            ext = os.path.splitext(item.icon_file)[1].lower() or ".png"
+            tex = _bytes_to_texture(item.icon_bytes, ext)
+            if tex is not None:
+                img = Gtk.Image(pixel_size=36, valign=Gtk.Align.CENTER)
+                img.set_from_paintable(tex)
+                img.add_css_class("installed-row-icon")
+                return img
+        if item.icon_path and os.path.isfile(item.icon_path):
+            scaled = self._make_scaled_file_icon_widget(item.icon_path)
+            if scaled is not None:
+                return scaled
+        if item.icon_hint and self._has_theme_icon(item.icon_hint):
+            img = Gtk.Image(pixel_size=36, valign=Gtk.Align.CENTER)
+            img.set_from_icon_name(item.icon_hint)
+            img.add_css_class("installed-row-icon")
+            return img
+        fallback = "application-x-executable" if item.is_desktop_app else "package-x-generic"
+        img = Gtk.Image(pixel_size=36, valign=Gtk.Align.CENTER)
+        img.set_from_icon_name(fallback if self._has_theme_icon(fallback) else "package-x-generic")
+        img.add_css_class("installed-row-icon")
+        return img
+
+    def _fetch_search_snap_icons_async(
+        self, seq: int, pending: list[tuple[srch.SearchResult, Gtk.Image]]
+    ) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+
+        def apply_icon(item: srch.SearchResult, img: Gtk.Image, path: str) -> bool:
+            if seq != self._search_seq:
+                return False
+            img.remove_css_class("search-icon-placeholder")
+            if path:
+                item.icon_path = path
+                try:
+                    gdk_pixbuf = _get_gdk_pixbuf()
+                    pixbuf = gdk_pixbuf.Pixbuf.new_from_file_at_scale(path, 72, 72, True)
+                    tex = _pixbuf_to_texture(pixbuf)
+                    if tex is not None:
+                        img.set_from_paintable(tex)
+                        return False
+                except (GLib.Error, OSError):
+                    pass
+            fallback = "application-x-executable" if item.is_desktop_app else "package-x-generic"
+            img.set_from_icon_name(fallback if self._has_theme_icon(fallback) else "package-x-generic")
+            return False
+
+        def worker() -> None:
+            def _one(pair: tuple[srch.SearchResult, Gtk.Image]) -> None:
+                item, img = pair
+                local_path = srch.download_snap_icon(item.icon_url)
+                GLib.idle_add(apply_icon, item, img, local_path)
+
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                list(pool.map(_one, pending))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_search_install_clicked(self, item: srch.SearchResult) -> None:
+        if self.busy:
+            return
+        if item.pkg_kind == "deb":
+            self._start_privileged_action("apt-install", [item.package])
+        elif item.pkg_kind == "snap":
+            action = "snap-install-classic" if item.snap_classic else "snap-install"
+            self._start_privileged_action(action, [item.package])
+        elif item.pkg_kind == "flatpak":
+            self._run_flatpak_remote_install(item)
+
+    def _run_flatpak_remote_install(self, item: srch.SearchResult) -> None:
+        remote = item.origin or "flathub"
+        if not re.fullmatch(r"[A-Za-z0-9._-]+", remote) or remote.startswith("-"):
+            remote = "flathub"
+
+        def worker(emit_log, emit_progress) -> int:
+            env = os.environ.copy()
+            env["LC_ALL"] = "C.UTF-8"
+            cmd = ["flatpak", "install", "--user", "-y", "--noninteractive", remote, item.package]
+            emit_log("$ " + " ".join(cmd), True)
+            emit_progress(0.1, _("Installing Flatpak application…"))
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+                env=env,
+            )
+            assert proc.stdout is not None
+            for raw in proc.stdout:
+                line = raw.rstrip("\r\n")
+                if not line:
+                    continue
+                emit_log(line, True)
+                frac, clean = fmt.parse_flatpak_progress(line)
+                if frac is not None:
+                    emit_progress(frac, clean)
+            return proc.wait()
+
+        self._start_unprivileged_task("flatpak-remote-install", _("Installing Flatpak application…"), worker)
 
     def _on_open_updates_clicked(self, _btn: Gtk.Button | None) -> None:
         if self.busy:
@@ -3745,6 +4438,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._sync_updates_nav_badge()
         self._sync_updates_loading_ui()
         self._render_updates_list()
+        upd.save_notified_fingerprint(upd.compute_updates_fingerprint(enriched))
         return False
 
     def _update_updates_action_bar(self) -> None:
@@ -4054,12 +4748,12 @@ class DebInstallerWindow(Adw.ApplicationWindow):
 
     @staticmethod
     def _installed_row_sort(row1: Gtk.ListBoxRow, row2: Gtk.ListBoxRow) -> int:
-        i1 = getattr(row1, "_debpilot_order_idx", 0)
-        i2 = getattr(row2, "_debpilot_order_idx", 0)
+        i1 = getattr(row1, "_apppilot_order_idx", 0)
+        i2 = getattr(row2, "_apppilot_order_idx", 0)
         return -1 if i1 < i2 else (1 if i1 > i2 else 0)
 
     def _installed_row_matches(self, row: Gtk.ListBoxRow) -> bool:
-        app: InstalledDesktopApp | None = getattr(row, "_debpilot_app", None)
+        app: InstalledDesktopApp | None = getattr(row, "_apppilot_app", None)
         if app is None:
             return True
         is_user = _is_user_installed_app(app)
@@ -4068,7 +4762,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         if self.installed_filter_mode == "system" and is_user:
             return False
         query = self.installed_search_text.strip().lower()
-        if query and query not in getattr(row, "_debpilot_search_haystack", ""):
+        if query and query not in getattr(row, "_apppilot_search_haystack", ""):
             return False
         return True
 
@@ -4126,7 +4820,6 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         visible = self._filtered_installed_apps()
         self.installed_empty_card.set_visible(self.installed_loaded and (len(visible) == 0))
         self.installed_list.set_visible(len(visible) > 0)
-        self._update_installed_action_bar(visible)
 
     def _on_installed_search_changed(self, entry: Gtk.SearchEntry) -> None:
         self.installed_search_text = entry.get_text()
@@ -4217,9 +4910,9 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             title=esc(title_text),
             subtitle=esc("  ·  ".join(sub_parts)),
         )
-        row._debpilot_order_idx = order_idx  # type: ignore[attr-defined]
-        row._debpilot_app = app  # type: ignore[attr-defined]
-        row._debpilot_search_haystack = " ".join(  # type: ignore[attr-defined]
+        row._apppilot_order_idx = order_idx  # type: ignore[attr-defined]
+        row._apppilot_app = app  # type: ignore[attr-defined]
+        row._apppilot_search_haystack = " ".join(  # type: ignore[attr-defined]
             [app.app_name, app.package, app.pkg_kind, app.summary, app.origin_detail, *app.desktop_names]
         ).lower()
         tip_lines = [f"{app.app_name} ({app.package} {app.version})"]
@@ -4235,14 +4928,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             tip_lines.append(app.summary)
         row.set_tooltip_text("\n".join(tip_lines))
 
-        prefix_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12, valign=Gtk.Align.CENTER)
-        check = Gtk.CheckButton(active=(uid in self.installed_selected), valign=Gtk.Align.CENTER)
-        check.connect("toggled", self._on_installed_check_toggled, uid)
-        self._installed_checks[uid] = check
-        prefix_box.append(check)
-        prefix_box.append(self._resolve_app_icon_widget(app.icon_value))
-        row.add_prefix(prefix_box)
-        row.set_activatable_widget(check)
+        self._installed_rows[uid] = row
+        row.add_prefix(self._resolve_app_icon_widget(app.icon_value))
 
         badge_text, css_cls = self._origin_badge(app)
         if badge_text:
@@ -4271,8 +4958,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._deferred_installed_apps = []
         while (child := self.installed_list.get_first_child()) is not None:
             self.installed_list.remove(child)
-        self._installed_checks = {}
-        self._updating_installed_checks = False
+        self._installed_rows = {}
 
         user_cnt = sum(1 for a in self.installed_apps if _is_user_installed_app(a))
         sys_cnt = len(self.installed_apps) - user_cnt
@@ -4299,31 +4985,6 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._refresh_installed_filter_view()
         if deferred:
             self._schedule_deferred_installed_rows()
-
-    def _update_installed_action_bar(self, visible: list[InstalledDesktopApp] | None = None) -> None:
-        selected_apps = [a for a in self.installed_apps if _app_uid(a) in self.installed_selected]
-        sel_cnt = len(selected_apps)
-        self.installed_uninstall_btn.set_label(
-            _("Uninstall Selected ({count})").format(count=sel_cnt) if sel_cnt > 0 else _("Uninstall Selected")
-        )
-        self.installed_uninstall_btn.set_sensitive((not self.busy) and sel_cnt > 0)
-        self.installed_actions_revealer.set_reveal_child(sel_cnt > 0)
-
-    def _on_installed_check_toggled(self, btn: Gtk.CheckButton, uid: str) -> None:
-        if getattr(self, "_updating_installed_checks", False):
-            return
-        if btn.get_active():
-            self.installed_selected.add(uid)
-        else:
-            self.installed_selected.discard(uid)
-        self._update_installed_action_bar()
-
-    def _on_installed_uninstall_clicked(self, _btn: Gtk.Button) -> None:
-        if self.busy:
-            return
-        selected_apps = [a for a in self.installed_apps if _app_uid(a) in self.installed_selected]
-        if selected_apps:
-            self._open_installed_remove_dialog(selected_apps)
 
     def _open_installed_remove_dialog(self, apps: list[InstalledDesktopApp]) -> None:
         if self.busy or not apps:
@@ -4663,8 +5324,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         elif self._has_theme_icon("package-x-generic"):
             self.hero_icon.set_from_icon_name("package-x-generic")
         else:
-            local_svg = _SELF_DIR.parent / "data" / "debpilot.svg"
-            share_svg = _SELF_DIR.parent / "share" / "icons" / "hicolor" / "scalable" / "apps" / "debpilot.svg"
+            local_svg = _SELF_DIR.parent / "data" / "apppilot.svg"
+            share_svg = _SELF_DIR.parent / "share" / "icons" / "hicolor" / "scalable" / "apps" / "apppilot.svg"
             if local_svg.is_file():
                 self.hero_icon.set_from_file(str(local_svg))
             elif share_svg.is_file():
@@ -5020,8 +5681,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         elif self._has_theme_icon("package-x-generic"):
             self.hero_icon.set_from_icon_name("package-x-generic")
         else:
-            local_svg = _SELF_DIR.parent / "data" / "debpilot.svg"
-            share_svg = _SELF_DIR.parent / "share" / "icons" / "hicolor" / "scalable" / "apps" / "debpilot.svg"
+            local_svg = _SELF_DIR.parent / "data" / "apppilot.svg"
+            share_svg = _SELF_DIR.parent / "share" / "icons" / "hicolor" / "scalable" / "apps" / "apppilot.svg"
             if local_svg.is_file():
                 self.hero_icon.set_from_file(str(local_svg))
             elif share_svg.is_file():
@@ -5445,11 +6106,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         settings = load_settings()
         settings["language"] = code
         save_settings(settings)
-        if self.menu_popover.get_visible():
-            self.menu_popover.popdown()
-            GLib.idle_add(self._rebuild_ui_preserving_state)
-        else:
-            self._rebuild_ui_preserving_state()
+        GLib.idle_add(self._rebuild_ui_preserving_state)
 
     def _rebuild_ui_preserving_state(self) -> bool:
         visible_page = self.stack.get_visible_child_name() or "empty"
@@ -5474,7 +6131,6 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         saved_batch_sim = self.batch_sim_result
         saved_seq = self._load_seq
         saved_inst_apps = list(self.installed_apps)
-        saved_inst_sel = set(self.installed_selected)
         saved_inst_loaded = self.installed_loaded
         saved_inst_lang = self._installed_loaded_lang
         saved_inst_show_sync = self._installed_show_sync
@@ -5486,6 +6142,10 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         saved_upd_notes = dict(self.updates_notes)
         saved_upd_return = self._updates_return_page
         saved_upd_sync = self._updates_show_sync
+        saved_srch_results = list(self.search_results)
+        saved_srch_query = self.search_query
+        saved_srch_loaded = self.search_loaded
+        saved_srch_notes = dict(self.search_notes)
 
         if self._installed_defer_idle_id:
             GLib.source_remove(self._installed_defer_idle_id)
@@ -5496,7 +6156,6 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._refresh_default_handler_prompt()
 
         self.installed_apps = saved_inst_apps
-        self.installed_selected = saved_inst_sel
         self.installed_loaded = saved_inst_loaded
         self._installed_loaded_lang = saved_inst_lang
         self._installed_show_sync = saved_inst_show_sync
@@ -5508,6 +6167,10 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.updates_notes = saved_upd_notes
         self._updates_return_page = saved_upd_return
         self._updates_show_sync = saved_upd_sync
+        self.search_results = saved_srch_results
+        self.search_query = saved_srch_query
+        self.search_loaded = saved_srch_loaded
+        self.search_notes = saved_srch_notes
         self._sync_updates_nav_badge()
 
         if visible_page == "installed":
@@ -5600,6 +6263,12 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         elif visible_page == "updates":
             self._switch_to_page("updates")
             self._render_updates_list()
+        elif visible_page == "search":
+            self._switch_to_page("search")
+            self._render_search_results()
+        elif visible_page == "settings":
+            self._refresh_flathub_status()
+            self._switch_to_page("settings")
         elif visible_page == "error":
             self.error_page.set_description(error_desc)
             self._switch_to_page("error")
@@ -5618,16 +6287,16 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.log_expander.set_expanded(log_expanded)
         if progress_mode == "finishing":
             self._cancel_finish_animation()
-            progress_mode = "success"
-            progress_text = _("Completed")
-            progress_frac = 1.0
+            progress_mode = "hidden"
+            progress_text = ""
+            progress_frac = None
         elif progress_mode == "success":
             progress_text = _("Completed")
         elif progress_mode == "error" and saved_rc is not None:
             progress_text = _("Failed (exit code: {code})").format(code=saved_rc)
         self._set_progress_state(progress_mode, progress_text, progress_frac)
         cur_slot = self.stack.get_visible_child_name()
-        self._sync_shared_exec_visibility(cur_slot if cur_slot in ("installed", "updates") else "main")
+        self._sync_shared_exec_visibility(cur_slot if cur_slot in ("installed", "updates", "search", "settings") else "main")
         return False
 
     def _on_theme_button_toggled(self, btn: Gtk.ToggleButton, scheme: str) -> None:
@@ -5639,16 +6308,57 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         action.set_state(GLib.Variant.new_string(normalized))
         self.color_scheme = normalized
         if hasattr(self, "theme_buttons"):
-            labels = self._color_scheme_labels()
             for key, btn in self.theme_buttons.items():
                 is_active = key == normalized
                 if btn.get_active() != is_active:
                     btn.set_active(is_active)
                 self.theme_check_dots[key].set_visible(is_active)
-            self.menu_theme_subtitle.set_text(labels.get(normalized, labels["system"]))
         settings = load_settings()
         settings["color_scheme"] = normalized
         save_settings(settings)
+
+    def _start_update_notify_timer(self, desired: bool) -> None:
+        bin_path = str((_SELF_DIR / "apppilot").resolve())
+
+        def worker() -> None:
+            ok, err = upd.set_update_timer_enabled(desired, bin_path)
+            GLib.idle_add(self._on_update_notify_timer_done, desired, ok, err)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_update_notify_switch_toggled(self, switch: Gtk.Switch, _pspec) -> None:
+        if self._update_notify_guard:
+            return
+        desired = bool(switch.get_active())
+        if self._update_notify_busy:
+            self._update_notify_pending = desired
+            return
+        if desired == self.update_notify_enabled:
+            return
+        self._update_notify_busy = True
+        self._update_notify_pending = None
+        self._start_update_notify_timer(desired)
+
+    def _on_update_notify_timer_done(self, desired: bool, ok: bool, err: str) -> bool:
+        pending = self._update_notify_pending
+        self._update_notify_pending = None
+        if ok:
+            self.update_notify_enabled = desired
+            settings = load_settings()
+            settings["update_notify_enabled"] = desired
+            save_settings(settings)
+        if pending is not None and pending != self.update_notify_enabled:
+            self._start_update_notify_timer(pending)
+            return False
+        self._update_notify_busy = False
+        if not ok and pending is None:
+            self._update_notify_guard = True
+            self.update_notify_switch.set_active(self.update_notify_enabled)
+            self._update_notify_guard = False
+            self.toast_overlay.add_toast(
+                Adw.Toast(title=_("Failed to update background timer: {err}").format(err=err or _("Unknown error")))
+            )
+        return False
 
     def _on_auto_update_switch_toggled(self, switch: Gtk.Switch, _pspec) -> None:
         active = bool(switch.get_active())
@@ -5666,19 +6376,80 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         save_settings(settings)
 
     def _on_menu_set_default_clicked(self, _btn: Gtk.Button) -> None:
-        self.menu_popover.popdown()
         self._on_set_default_clicked(None)
 
+    def _refresh_flathub_status(self) -> None:
+        if not hasattr(self, "flathub_switch"):
+            return
+        ready = fmt.is_flatpak_installed() and (
+            fmt.has_flathub_remote("system") or fmt.has_flathub_remote("user")
+        )
+        self._flathub_guard = True
+        self.flathub_switch.set_active(ready)
+        self._flathub_guard = False
+        self.flathub_switch.set_sensitive(not self.busy)
+
+    def _run_user_flatpak_remote_cmd(self, action: str, cmd: list[str], phase_text: str) -> None:
+        def worker(emit_log, emit_progress) -> int:
+            env = os.environ.copy()
+            env["LC_ALL"] = "C.UTF-8"
+            emit_log("$ " + " ".join(cmd), True)
+            emit_progress(0.3, phase_text)
+            res = subprocess.run(cmd, capture_output=True, text=True, env=env)
+            if res.stdout:
+                emit_log(res.stdout.rstrip(), True)
+            if res.stderr:
+                emit_log(res.stderr.rstrip(), True)
+            return res.returncode
+
+        self._start_unprivileged_task(action, phase_text, worker)
+
+    def _on_flathub_switch_toggled(self, switch: Gtk.Switch, _pspec) -> None:
+        if self._flathub_guard or self.busy:
+            return
+        desired = bool(switch.get_active())
+        if desired:
+            if not fmt.is_flatpak_installed():
+                self._start_privileged_action("setup-flatpak", ["flatpak"])
+                return
+            if fmt.has_flathub_remote("system", include_disabled=True):
+                self._start_privileged_action("flatpak-enable-flathub", ["flathub"])
+                return
+            if fmt.has_flathub_remote("user", include_disabled=True):
+                self._run_user_flatpak_remote_cmd(
+                    "flatpak-enable-flathub",
+                    ["flatpak", "remote-modify", "--user", "--enable", "flathub"],
+                    _("Enabling Flathub repository…"),
+                )
+                return
+            self._run_user_flatpak_remote_cmd(
+                "flatpak-add-flathub",
+                ["flatpak", "remote-add", "--if-not-exists", "--user", "flathub", fmt.FLATHUB_REPO_URL],
+                _("Adding Flathub repository…"),
+            )
+            return
+
+        if fmt.has_flathub_remote("system"):
+            self._start_privileged_action("flatpak-disable-flathub", ["flathub"])
+            return
+        if fmt.has_flathub_remote("user"):
+            self._run_user_flatpak_remote_cmd(
+                "flatpak-disable-flathub",
+                ["flatpak", "remote-modify", "--user", "--disable", "flathub"],
+                _("Disabling Flathub repository…"),
+            )
+            return
+        self._refresh_flathub_status()
+
     def _on_menu_about_clicked(self, _btn: Gtk.Button) -> None:
-        self.menu_popover.popdown()
         self._on_about_activated(None, None)
 
     @staticmethod
     def _load_license_text() -> str:
         candidates = (
             _SELF_DIR.parent / "LICENSE",
-            _SELF_DIR.parent / "share" / "debpilot" / "LICENSE",
-            Path("/usr/share/doc/debpilot/copyright"),
+            _SELF_DIR.parent / "share" / "apppilot" / "LICENSE",
+            Path("/usr/share/doc/apppilot/copyright"),
         )
         for cand in candidates:
             try:
@@ -5692,19 +6463,19 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             "MIT + NO CLAUDE License (MITNC-1.0)\n"
             "SPDX-License-Identifier: LicenseRef-MITNC-1.0\n\n"
             "Copyright (c) 2026 ren_pingjing\n\n"
-            "Full license text: https://github.com/jiujiujiur0000/DebPilot/blob/main/LICENSE"
+            "Full license text: https://github.com/jiujiujiur0000/AppPilot/blob/main/LICENSE"
         )
 
     def _build_about_dialog(self) -> Adw.AboutDialog:
-        about_icon = "debpilot" if self._has_theme_icon("debpilot") else "application-vnd.debian.binary-package"
+        about_icon = "apppilot" if self._has_theme_icon("apppilot") else "application-vnd.debian.binary-package"
         return Adw.AboutDialog(
-            application_name="DebPilot",
+            application_name="AppPilot",
             application_icon=about_icon,
             version=APP_VERSION,
             developer_name="ren_pingjing",
             copyright="© 2026 ren_pingjing",
-            website="https://github.com/jiujiujiur0000/DebPilot",
-            issue_url="https://github.com/jiujiujiur0000/DebPilot/issues",
+            website="https://github.com/jiujiujiur0000/AppPilot",
+            issue_url="https://github.com/jiujiujiur0000/AppPilot/issues",
             license_type=Gtk.License.CUSTOM,
             license=esc(self._load_license_text()),
             comments=esc(_("Modern GTK4/Libadwaita GUI installer for local .deb, AppImage, and Flatpak packages.")),
@@ -5717,17 +6488,14 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         registered, is_default = check_default_deb_handler()
         self.set_default_action.set_enabled(registered and not is_default)
         if registered and is_default:
-            self.menu_default_subtitle.set_text(_("DebPilot opens .deb files"))
             self.menu_default_badge.set_visible(True)
             self.menu_set_default_btn.set_visible(False)
             self.menu_unavail_label.set_visible(False)
         elif registered:
-            self.menu_default_subtitle.set_text(_("Not currently the default app"))
             self.menu_default_badge.set_visible(False)
             self.menu_set_default_btn.set_visible(True)
             self.menu_unavail_label.set_visible(False)
         else:
-            self.menu_default_subtitle.set_text(_("Desktop entry not installed"))
             self.menu_default_badge.set_visible(False)
             self.menu_set_default_btn.set_visible(False)
             self.menu_unavail_label.set_visible(True)
@@ -5737,7 +6505,6 @@ class DebInstallerWindow(Adw.ApplicationWindow):
     def _on_set_default_clicked(self, _btn: Gtk.Button | None) -> None:
         if set_as_default_deb_handler():
             self._refresh_default_handler_prompt()
-            self.toast_overlay.add_toast(Adw.Toast(title=_("DebPilot set as default handler for .deb files")))
         else:
             self.toast_overlay.add_toast(Adw.Toast(title=_("Failed to set default handler; please set it via file manager")))
 
@@ -5972,7 +6739,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
 
         purge_row.connect("notify::active", on_purge_toggled)
         active_pkgs = list(target_pkgs)
-        dialog._debpilot_remove_state = {  # type: ignore[attr-defined]
+        dialog._apppilot_remove_state = {  # type: ignore[attr-defined]
             "base_pkgs": list(target_pkgs),
             "active_pkgs": active_pkgs,
             "companion_row": companion_row,
@@ -6030,7 +6797,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         check_companions = bool(
             companion_apps and any(a.origin_kind in ("local", "third_party") for a in companion_apps)
         )
-        state = getattr(dialog, "_debpilot_remove_state", None)
+        state = getattr(dialog, "_apppilot_remove_state", None)
         all_desktop_pkgs = {a.package for a in self.installed_apps}
         cur_sig = _dpkg_status_fingerprint()
 
@@ -6337,11 +7104,10 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.appimage_opts_group.set_sensitive(not busy)
         self.batch_list.set_sensitive(not busy)
         self.batch_select_all_btn.set_sensitive(not busy)
-        self.open_btn.set_sensitive(not busy)
-        self.open_dir_btn.set_sensitive(not busy)
-        self.installed_nav_btn.set_sensitive(not busy)
-        self.updates_nav_btn.set_sensitive(not busy)
-        self.back_btn.set_sensitive(not busy)
+        self.sidebar_list.set_sensitive(not busy)
+        self.sidebar_pkg_list.set_sensitive(not busy)
+        if hasattr(self, "flathub_switch"):
+            self.flathub_switch.set_sensitive(not busy)
         self._sync_installed_loading_ui()
         self._sync_updates_loading_ui()
         self.updates_list.set_sensitive(not busy)
@@ -6350,13 +7116,15 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.installed_list.set_sensitive(not busy)
         self.installed_search_entry.set_sensitive(not busy)
         self.installed_filter_widget.set_sensitive(not busy)
-        if self.installed_loaded:
-            self._update_installed_action_bar()
+        self.repo_search_entry.set_sensitive(not busy)
+        self._sync_search_submit_btn()
+        self.search_results_list.set_sensitive(not busy)
         self.language_dropdown.set_sensitive(not busy)
+        self.update_notify_switch.set_sensitive(not busy)
         self.pty_bar.set_visible(busy and interactive_pty)
         if busy:
             cur_page = self.stack.get_visible_child_name()
-            self._exec_owner_page = cur_page if cur_page in ("installed", "updates") else "main"
+            self._exec_owner_page = cur_page if cur_page in ("installed", "updates", "search", "settings") else "main"
             self.banner.set_revealed(False)
             self.banner_action_kind = ""
             self.conffile_prompt_open = False
@@ -6828,9 +7596,10 @@ class DebInstallerWindow(Adw.ApplicationWindow):
 
     def _finalize_completion_success(self) -> None:
         self._cancel_finish_animation()
-        self._set_progress_state("success", _("Completed"), 1.0)
+        self._set_progress_state("hidden")
+        if self._exec_owner_page == "settings":
+            self.log_group.set_visible(False)
         self.log_expander.set_subtitle(esc(_("Finished (click to view log)")))
-        self.toast_overlay.add_toast(Adw.Toast(title=_("Operation completed successfully")))
         self._refresh_default_handler_prompt()
 
     def _start_completion_sweep(self) -> None:
@@ -6886,7 +7655,6 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             if self.log_buffer.get_char_count() == 0:
                 self.log_group.set_visible(False)
             self.log_expander.set_subtitle(esc(_("Authorization cancelled")))
-            self.toast_overlay.add_toast(Adw.Toast(title=_("Administrator authorization cancelled")))
         elif rc != 0:
             self._set_progress_state("error", _("Failed (exit code: {code})").format(code=rc), self.progress_fraction)
             self.log_expander.set_subtitle(esc(_("Error occurred; click to view details")))
@@ -6903,13 +7671,33 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                     _("Update & Retry"),
                     "update-retry",
                 )
-            self.toast_overlay.add_toast(Adw.Toast(title=_("Operation failed (exit code: {code})").format(code=rc)))
 
         if rc == 0 and self.last_action in ("setup-flatpak", "update-setup-flatpak"):
             self._flatpak_setup_done_needs_relogin = True
             self.toast_overlay.add_toast(
                 Adw.Toast(title=_("Flatpak installed. Log out and back in once for menu shortcuts."))
             )
+        if rc == 0 and self.last_action == "flatpak-disable-flathub" and fmt.has_flathub_remote("user"):
+            try:
+                env_fp = os.environ.copy()
+                env_fp["LC_ALL"] = "C.UTF-8"
+                subprocess.run(
+                    ["flatpak", "remote-modify", "--user", "--disable", "flathub"],
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                    env=env_fp,
+                )
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        if self.last_action in (
+            "setup-flatpak",
+            "update-setup-flatpak",
+            "flatpak-add-flathub",
+            "flatpak-enable-flathub",
+            "flatpak-disable-flathub",
+        ):
+            self._refresh_flathub_status()
 
         if rc not in (126, 127):
             if self.installed_loaded or self.stack.get_visible_child_name() == "installed":
@@ -6927,6 +7715,13 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 or self.stack.get_visible_child_name() == "updates"
             ):
                 self._reload_updates(refresh_apt=False)
+            if self.search_loaded and self.last_action in (
+                "apt-install",
+                "snap-install",
+                "snap-install-classic",
+                "flatpak-remote-install",
+            ):
+                self._render_search_results()
             if self.appimage_info is not None and not had_queue:
                 try:
                     lang = self._installed_scan_lang()
@@ -7011,7 +7806,7 @@ class DebInstallerApp(Adw.Application):
     def __init__(self) -> None:
         super().__init__(
             application_id=APP_ID,
-            flags=Gio.ApplicationFlags.HANDLES_OPEN,
+            flags=Gio.ApplicationFlags.HANDLES_OPEN | Gio.ApplicationFlags.HANDLES_COMMAND_LINE,
         )
 
     def do_startup(self) -> None:
@@ -7022,10 +7817,35 @@ class DebInstallerApp(Adw.Application):
         saved_lang = normalize_language(settings.get("language", "system"))
         if saved_lang != "system":
             set_language(saved_lang)
+        if bool(settings.get("update_notify_enabled", True)):
+            self._ensure_update_timer_async()
+
+    def _ensure_update_timer_async(self) -> None:
+        bin_path = str((_SELF_DIR / "apppilot").resolve())
+
+        def worker() -> None:
+            if not upd.is_update_timer_enabled():
+                upd.set_update_timer_enabled(True, bin_path)
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def do_activate(self) -> None:
         win = self.props.active_window or DebInstallerWindow(self)
         win.present()
+
+    def do_command_line(self, command_line: Gio.ApplicationCommandLine) -> int:
+        args = list(command_line.get_arguments()[1:])
+        open_updates = "--updates" in args
+        paths = [a for a in args if a and not a.startswith("-")]
+        win = self.props.active_window
+        if win is None:
+            win = DebInstallerWindow(self, initial_paths=paths or None)
+        elif paths and not win.busy:
+            win.load_targets(paths)
+        if open_updates and not win.busy:
+            win._on_open_updates_clicked(None)
+        win.present()
+        return 0
 
     def do_open(self, files: list[Gio.File], _n_files: int, _hint: str) -> None:
         paths = [p for f in files if (p := f.get_path())]

@@ -1,13 +1,13 @@
-Source: debpilot
+Source: apppilot
 Section: admin
 Priority: optional
 Maintainer: ren_pingjing <1458858779@qq.com>
 Build-Depends: debhelper-compat (= 13), gettext
 Standards-Version: 4.7.0
 Rules-Requires-Root: no
-Homepage: https://github.com/jiujiujiur0000/DebPilot
+Homepage: https://github.com/jiujiujiur0000/AppPilot
 
-Package: debpilot
+Package: apppilot
 Architecture: all
 Depends: ${misc:Depends},
          apt,
@@ -18,19 +18,20 @@ Depends: ${misc:Depends},
          psmisc,
          python3,
          python3-gi
+Replaces: debpilot (<< 0.7.0~)
+Breaks: debpilot (<< 0.7.0~)
+Provides: debpilot
 Recommends: squashfs-tools
 Suggests: flatpak, libfuse2t64 | libfuse2
-Description: Modern GTK4/Libadwaita GUI installer for .deb, AppImage, and Flatpak packages
- DebPilot is a lightweight, fast graphical installer for local Debian (.deb),
- AppImage, and Flatpak (.flatpakref / .flatpak) packages built with GTK 4 and
- Libadwaita, powered directly by native apt/dpkg and optional Flatpak.
+Description: Lightweight GTK4/Libadwaita app installer, search, and updater
+ AppPilot is a lightweight, fast graphical app manager for Debian/Ubuntu
+ desktops built with GTK 4 and Libadwaita, powered by native apt/dpkg and
+ optional Flatpak and Snap support.
  .
- Features include instant metadata and dependency simulation preview,
- automatic extraction of embedded application icons, AppImage copy-and-integrate
- desktop shortcuts with FUSE 2 detection, optional Flatpak runtime/Flathub setup,
- real-time APT::Status-Fd progress tracking, native debconf passthrough dialogs
- (EULA, select, multiselect, boolean, string, password), dpkg conffile
- conflict prompts, an interactive PTY input bar, downgrade/removal/purge
- confirmation, one-click dpkg repair and lock diagnostics, and unified
- management/uninstallation for installed .deb, AppImage, Flatpak, and Snap
- desktop applications.
+ Features include unified app search and installation across APT, Snap, and
+ Flatpak, local .deb/AppImage/Flatpak installation with metadata and icon
+ preview, software update management with optional zero-resident-memory
+ background update notifications, native debconf passthrough dialogs and dpkg
+ conffile conflict prompts, an interactive PTY input bar, one-click dpkg
+ repair and lock diagnostics, and unified management/uninstallation for
+ installed .deb, AppImage, Flatpak, and Snap desktop applications.

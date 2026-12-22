@@ -1,13 +1,16 @@
-"""Discovery and unprivileged refresh helpers for DebPilot software updates."""
+"""Discovery and unprivileged refresh helpers for AppPilot software updates."""
 
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+import json
 import os
+from pathlib import Path
 import re
 import shutil
 import subprocess
+import time
 from typing import Callable
 
 
@@ -522,3 +525,268 @@ def discover_available_updates(
         notes["snap"] = snap_err
 
     return sort_update_items(apt_items + fp_items + snap_items), notes
+
+
+SYSTEMD_UNIT_NAME = "apppilot-update-check"
+LEGACY_SYSTEMD_UNIT_NAME = "debpilot-update-check"
+NOTIFY_STATE_SCHEMA = 1
+
+
+def update_notify_state_path() -> Path:
+    cache_home = os.environ.get("XDG_CACHE_HOME", "").strip()
+    base = Path(cache_home) if cache_home else Path.home() / ".cache"
+    return base / "apppilot" / "update_notify_state.json"
+
+
+def compute_updates_fingerprint(items: list[UpdateItem]) -> str:
+    if not items:
+        return ""
+    tokens = sorted(f"{update_item_uid(it)}={it.new_version}" for it in items)
+    return "\n".join(tokens)
+
+
+def load_notified_fingerprint() -> str:
+    path = update_notify_state_path()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return ""
+    if not isinstance(data, dict) or data.get("schema") != NOTIFY_STATE_SCHEMA:
+        return ""
+    fp = data.get("fingerprint")
+    return fp if isinstance(fp, str) else ""
+
+
+def save_notified_fingerprint(fingerprint: str) -> None:
+    path = update_notify_state_path()
+    payload = {
+        "schema": NOTIFY_STATE_SCHEMA,
+        "fingerprint": fingerprint,
+        "updated_at": round(time.time(), 3),
+    }
+    tmp_path = path.with_suffix(f".tmp.{os.getpid()}")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp_path, path)
+    except OSError:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def format_update_notification(items: list[UpdateItem]) -> tuple[str, str]:
+    count = len(items)
+    if count == 1:
+        title = _("1 software update available")
+    else:
+        title = _("{count} software updates available").format(count=count)
+    deb_cnt = sum(1 for it in items if it.pkg_kind == "deb")
+    fp_cnt = sum(1 for it in items if it.pkg_kind == "flatpak")
+    snap_cnt = sum(1 for it in items if it.pkg_kind == "snap")
+    sec_cnt = sum(1 for it in items if it.is_security)
+    parts: list[str] = []
+    if deb_cnt:
+        parts.append(f"{deb_cnt} deb")
+    if fp_cnt:
+        parts.append(f"{fp_cnt} Flatpak")
+    if snap_cnt:
+        parts.append(f"{snap_cnt} Snap")
+    lines = [" · ".join(parts)] if parts else []
+    if sec_cnt:
+        lines.append(_("Includes {count} security updates").format(count=sec_cnt))
+    else:
+        sample = ", ".join(it.name for it in items[:3])
+        if sample:
+            lines.append(sample + ("…" if count > 3 else ""))
+    return title, "\n".join(lines)
+
+
+def send_desktop_notification(
+    title: str,
+    body: str,
+    *,
+    desktop_id: str = "dev.apppilot.AppPilot",
+) -> bool:
+    if not shutil.which("notify-send"):
+        return False
+    cmd = [
+        "notify-send",
+        "-a",
+        "AppPilot",
+        "-i",
+        "apppilot",
+        "-h",
+        f"string:desktop-entry:{desktop_id}",
+        title,
+        body,
+    ]
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+        return res.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def run_update_check_and_notify(
+    *,
+    refresh_apt: bool = True,
+    force_refresh: bool = False,
+    desktop_id: str = "dev.apppilot.AppPilot",
+) -> int:
+    items, _notes = discover_available_updates(refresh_apt=refresh_apt, force_refresh=force_refresh)
+    if not items:
+        save_notified_fingerprint("")
+        return 0
+    fp = compute_updates_fingerprint(items)
+    if fp and fp == load_notified_fingerprint():
+        return 0
+    title, body = format_update_notification(items)
+    if send_desktop_notification(title, body, desktop_id=desktop_id):
+        save_notified_fingerprint(fp)
+    return 0
+
+
+def systemd_user_unit_dir() -> Path:
+    cfg_home = os.environ.get("XDG_CONFIG_HOME", "").strip()
+    base = Path(cfg_home) if cfg_home else Path.home() / ".config"
+    return base / "systemd" / "user"
+
+
+def _systemd_quote(arg: str) -> str:
+    if not arg or any(ch.isspace() or ch in '"\\\'%' for ch in arg):
+        escaped = arg.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%")
+        return f'"{escaped}"'
+    return arg
+
+
+def resolve_notify_exec_command(bin_path: str) -> str:
+    appimage = os.environ.get("APPIMAGE", "").strip()
+    target = appimage if (appimage and os.path.isfile(appimage)) else bin_path
+    return f"{_systemd_quote(target)} --check-updates-notify"
+
+
+def render_systemd_units(exec_cmd: str) -> tuple[str, str]:
+    service = (
+        "[Unit]\n"
+        "Description=AppPilot background update check\n"
+        "\n"
+        "[Service]\n"
+        "Type=oneshot\n"
+        f"ExecStart={exec_cmd}\n"
+    )
+    timer = (
+        "[Unit]\n"
+        "Description=Check for software updates twice daily (AppPilot)\n"
+        "\n"
+        "[Timer]\n"
+        "OnBootSec=10min\n"
+        "OnUnitActiveSec=12h\n"
+        "RandomizedDelaySec=15m\n"
+        "Persistent=true\n"
+        "\n"
+        "[Install]\n"
+        "WantedBy=timers.target\n"
+    )
+    return service, timer
+
+
+def is_update_timer_enabled(unit_dir: Path | None = None) -> bool:
+    target_dir = unit_dir or systemd_user_unit_dir()
+    timer_path = target_dir / f"{SYSTEMD_UNIT_NAME}.timer"
+    if not timer_path.is_file():
+        return False
+    if unit_dir is None and shutil.which("systemctl"):
+        try:
+            res = subprocess.run(
+                ["systemctl", "--user", "is-enabled", f"{SYSTEMD_UNIT_NAME}.timer"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            return res.returncode == 0 and res.stdout.strip() == "enabled"
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return True
+
+
+def set_update_timer_enabled(
+    enabled: bool,
+    bin_path: str,
+    *,
+    unit_dir: Path | None = None,
+) -> tuple[bool, str]:
+    target_dir = unit_dir or systemd_user_unit_dir()
+    service_path = target_dir / f"{SYSTEMD_UNIT_NAME}.service"
+    timer_path = target_dir / f"{SYSTEMD_UNIT_NAME}.timer"
+    legacy_service = target_dir / f"{LEGACY_SYSTEMD_UNIT_NAME}.service"
+    legacy_timer = target_dir / f"{LEGACY_SYSTEMD_UNIT_NAME}.timer"
+    use_systemctl = unit_dir is None
+
+    if use_systemctl and not shutil.which("systemctl"):
+        return False, _("systemctl is not available on this system")
+
+    def _cleanup_legacy_units() -> None:
+        if use_systemctl and legacy_timer.exists():
+            try:
+                subprocess.run(
+                    ["systemctl", "--user", "disable", "--now", f"{LEGACY_SYSTEMD_UNIT_NAME}.timer"],
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                )
+            except (OSError, subprocess.SubprocessError):
+                pass
+        for lp in (legacy_service, legacy_timer):
+            try:
+                lp.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    if enabled:
+        exec_cmd = resolve_notify_exec_command(bin_path)
+        service_txt, timer_txt = render_systemd_units(exec_cmd)
+        try:
+            target_dir.mkdir(parents=True, exist_ok=True)
+            service_path.write_text(service_txt, encoding="utf-8")
+            timer_path.write_text(timer_txt, encoding="utf-8")
+        except OSError as exc:
+            return False, str(exc)
+        _cleanup_legacy_units()
+        if use_systemctl:
+            for cmd in (
+                ["systemctl", "--user", "daemon-reload"],
+                ["systemctl", "--user", "enable", "--now", f"{SYSTEMD_UNIT_NAME}.timer"],
+            ):
+                try:
+                    res = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+                except (OSError, subprocess.SubprocessError) as exc:
+                    return False, str(exc)
+                if res.returncode != 0:
+                    return False, (res.stderr.strip() or res.stdout.strip() or f"exit {res.returncode}")
+        return True, ""
+
+    _cleanup_legacy_units()
+
+    if use_systemctl:
+        try:
+            subprocess.run(
+                ["systemctl", "--user", "disable", "--now", f"{SYSTEMD_UNIT_NAME}.timer"],
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+        except (OSError, subprocess.SubprocessError):
+            pass
+    for path in (service_path, timer_path):
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as exc:
+            return False, str(exc)
+    if use_systemctl:
+        try:
+            subprocess.run(["systemctl", "--user", "daemon-reload"], capture_output=True, text=True, timeout=15)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return True, ""

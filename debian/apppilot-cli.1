@@ -1,13 +1,13 @@
-.TH DEBPILOT-CLI 1 "December 2026" "DebPilot 0.6.2" "User Commands"
+.TH APPPILOT-CLI 1 "December 2026" "AppPilot 0.7.0" "User Commands"
 .SH NAME
-debpilot-cli \- interactive terminal installer wrapper around native apt install
+apppilot-cli \- interactive terminal installer wrapper around native apt install
 .SH SYNOPSIS
-.B debpilot-cli
+.B apppilot-cli
 [\fB\-s\fR|\fB\-\-simulate\fR]
 [\fB\-\-no\-pause\fR]
 \fIFILE.deb\fR|\fIDIR\fR ...
 .SH DESCRIPTION
-.B debpilot-cli
+.B apppilot-cli
 displays basic metadata from a local .deb package and installs it interactively
 using \fBsudo apt install\fR, offering a one-key \fBsudo apt update\fR retry
 if installation fails.
@@ -19,5 +19,5 @@ Run \fBapt install \-\-simulate\fR without root privileges.
 .B \-\-no\-pause
 Exit immediately after completion without waiting for a keypress.
 .SH SEE ALSO
-.BR debpilot (1),
+.BR apppilot (1),
 .BR apt (8)

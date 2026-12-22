@@ -4,7 +4,8 @@ set -e
 . /usr/share/debconf/confmodule
 
 MIMEAPPS_FILE="/etc/xdg/mimeapps.list"
-DESKTOP_ID="dev.debpilot.DebPilot.desktop"
+DESKTOP_ID="dev.apppilot.AppPilot.desktop"
+LEGACY_DESKTOP_ID="dev.debpilot.DebPilot.desktop"
 
 set_etc_mimeapps() {
     mkdir -p /etc/xdg
@@ -72,9 +73,11 @@ EOF
 unset_etc_mimeapps() {
     [ -f "$MIMEAPPS_FILE" ] || return 0
     tmp=$(mktemp)
-    awk -v desktop="$DESKTOP_ID" '
+    awk -v desktop="$DESKTOP_ID" -v legacy="$LEGACY_DESKTOP_ID" '
     $0 == "application/vnd.debian.binary-package=" desktop { next }
     $0 == "application/x-deb=" desktop { next }
+    $0 == "application/vnd.debian.binary-package=" legacy { next }
+    $0 == "application/x-deb=" legacy { next }
     { print }' "$MIMEAPPS_FILE" > "$tmp"
     if awk '
         /^[[:space:]]*$/ || /^[[:space:]]*#/ || $0 == "[Default Applications]" { next }
@@ -91,7 +94,7 @@ unset_etc_mimeapps() {
 case "$1" in
     configure)
         RET="true"
-        db_get debpilot/set-default-handler || true
+        db_get apppilot/set-default-handler || true
         if [ "$RET" = "true" ]; then
             set_etc_mimeapps
         else

@@ -15,9 +15,9 @@ fi
 mkdir -p "$OUT_DIR/pool/main" "$OUT_DIR/dists/stable/main/binary-all"
 
 shopt -s nullglob
-debs=("$DEB_SRC"/debpilot_*.deb)
+debs=("$DEB_SRC"/apppilot_*.deb)
 if [[ ${#debs[@]} -eq 0 ]]; then
-    echo "错误: 在 $DEB_SRC 中未找到 debpilot_*.deb 文件，请先执行 make deb" >&2
+    echo "错误: 在 $DEB_SRC 中未找到 apppilot_*.deb 文件，请先执行 make deb" >&2
     exit 1
 fi
 
@@ -32,8 +32,8 @@ done
 
     if command -v apt-ftparchive >/dev/null 2>&1; then
         apt-ftparchive \
-            -o APT::FTPArchive::Release::Origin="DebPilot" \
-            -o APT::FTPArchive::Release::Label="DebPilot APT Repository" \
+            -o APT::FTPArchive::Release::Origin="AppPilot" \
+            -o APT::FTPArchive::Release::Label="AppPilot APT Repository" \
             -o APT::FTPArchive::Release::Suite="stable" \
             -o APT::FTPArchive::Release::Codename="stable" \
             -o APT::FTPArchive::Release::Architectures="all" \
@@ -53,14 +53,14 @@ rel_files = [
 
 now = datetime.datetime.now(datetime.timezone.utc).strftime("%a, %d %b %Y %H:%M:%S UTC")
 lines = [
-    "Origin: DebPilot",
-    "Label: DebPilot APT Repository",
+    "Origin: AppPilot",
+    "Label: AppPilot APT Repository",
     "Suite: stable",
     "Codename: stable",
     f"Date: {now}",
     "Architectures: all",
     "Components: main",
-    "Description: DebPilot static APT repository",
+    "Description: AppPilot static APT repository",
 ]
 
 for label, algo in (("MD5Sum", "md5"), ("SHA1", "sha1"), ("SHA256", "sha256")):
@@ -79,8 +79,8 @@ PY
     if [[ -n "$GPG_KEY" ]]; then
         gpg --batch --yes --armor --detach-sign -u "$GPG_KEY" -o dists/stable/Release.gpg dists/stable/Release
         gpg --batch --yes --clearsign -u "$GPG_KEY" -o dists/stable/InRelease dists/stable/Release
-        gpg --batch --yes --export "$GPG_KEY" > debpilot.gpg
-        gpg --batch --yes --armor --export "$GPG_KEY" > debpilot.asc
+        gpg --batch --yes --export "$GPG_KEY" > apppilot.gpg
+        gpg --batch --yes --armor --export "$GPG_KEY" > apppilot.asc
     fi
 
     python3 - <<'PY'
@@ -93,14 +93,14 @@ deb_items = "\n".join(
     f'      <li><a href="{html.escape(p)}">{html.escape(os.path.basename(p))}</a></li>'
     for p in debs
 )
-gpg_link = '<li><a href="debpilot.gpg">debpilot.gpg</a> (<a href="debpilot.asc">ASCII armor</a>)</li>' if os.path.exists("debpilot.gpg") else ""
+gpg_link = '<li><a href="apppilot.gpg">apppilot.gpg</a> (<a href="apppilot.asc">ASCII armor</a>)</li>' if os.path.exists("apppilot.gpg") else ""
 
 page = f"""<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>DebPilot APT Repository</title>
+  <title>AppPilot APT Repository</title>
   <style>
     :root {{ color-scheme: light dark; font-family: system-ui, -apple-system, sans-serif; }}
     body {{ max-width: 760px; margin: 3rem auto; padding: 0 1.25rem; line-height: 1.6; }}
@@ -110,19 +110,19 @@ page = f"""<!doctype html>
   </style>
 </head>
 <body>
-  <h1>DebPilot APT Repository</h1>
-  <p>Static APT repository for <a href="https://github.com/jiujiujiur0000/DebPilot">DebPilot</a>, a GTK 4 / Libadwaita GUI installer for local <code>.deb</code> packages.</p>
+  <h1>AppPilot APT Repository</h1>
+  <p>Static APT repository for <a href="https://github.com/jiujiujiur0000/AppPilot">AppPilot</a>, a GTK 4 / Libadwaita GUI installer for local <code>.deb</code> packages.</p>
   <h2>Install via APT</h2>
   <pre><code>sudo install -d -m 0755 /etc/apt/keyrings
-curl -fsSL https://jiujiujiur0000.github.io/DebPilot/debpilot.gpg | sudo tee /etc/apt/keyrings/debpilot.gpg &gt;/dev/null
+curl -fsSL https://jiujiujiur0000.github.io/AppPilot/apppilot.gpg | sudo tee /etc/apt/keyrings/apppilot.gpg &gt;/dev/null
 echo "Types: deb
-URIs: https://jiujiujiur0000.github.io/DebPilot
+URIs: https://jiujiujiur0000.github.io/AppPilot
 Suites: stable
 Components: main
 Architectures: all
-Signed-By: /etc/apt/keyrings/debpilot.gpg" | sudo tee /etc/apt/sources.list.d/debpilot.sources &gt;/dev/null
+Signed-By: /etc/apt/keyrings/apppilot.gpg" | sudo tee /etc/apt/sources.list.d/apppilot.sources &gt;/dev/null
 
-sudo apt update &amp;&amp; sudo apt install debpilot</code></pre>
+sudo apt update &amp;&amp; sudo apt install apppilot</code></pre>
   <h2>Packages &amp; Metadata</h2>
   <ul>
 {deb_items}

@@ -51,7 +51,7 @@ LOCALE_DIR = _resolve_locale_dir()
 def set_language(lang: str | None = None) -> None:
     global _
     languages = [lang] if lang and lang != "system" else None
-    trans = gettext.translation("debpilot", localedir=LOCALE_DIR, languages=languages, fallback=True)
+    trans = gettext.translation("apppilot", localedir=LOCALE_DIR, languages=languages, fallback=True)
     _ = trans.gettext
 
 
@@ -767,6 +767,39 @@ def main() -> int:
         emit({"type": "exit", "code": rc})
         return rc
 
+    if action in ("flatpak-enable-flathub", "flatpak-disable-flathub"):
+        if not shutil.which("flatpak"):
+            emit({"type": "log", "text": _("Error: Flatpak is not installed"), "newline": True})
+            emit({"type": "exit", "code": 1})
+            return 1
+        if action == "flatpak-disable-flathub":
+            emit({"type": "phase", "stage": "configure", "text": _("Disabling Flathub repository...")})
+            cmd = ["flatpak", "remote-modify", "--system", "--disable", "flathub"]
+        else:
+            emit({"type": "phase", "stage": "configure", "text": _("Enabling Flathub repository...")})
+            has_sys = False
+            try:
+                chk = subprocess.run(
+                    ["flatpak", "remotes", "--system", "--show-disabled", "--columns=name"],
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                    env=env,
+                )
+                has_sys = chk.returncode == 0 and "flathub" in {
+                    ln.strip().lower() for ln in chk.stdout.splitlines() if ln.strip()
+                }
+            except (OSError, subprocess.TimeoutExpired):
+                has_sys = False
+            cmd = (
+                ["flatpak", "remote-modify", "--system", "--enable", "flathub"]
+                if has_sys
+                else ["flatpak", "remote-add", "--if-not-exists", "--system", "flathub", FLATHUB_REPO_URL]
+            )
+        rc, _log_text = run_pipe_cmd(cmd, env)
+        emit({"type": "exit", "code": rc})
+        return rc
+
     if action in ("flatpak-remove", "flatpak-purge"):
         for app_id in targets:
             if not VALID_FLATPAK_ID_RE.match(app_id):
@@ -825,6 +858,41 @@ def main() -> int:
         if action == "snap-purge":
             cmd.append("--purge")
         cmd.extend(targets)
+        rc, _log_text = run_pipe_cmd(cmd, env)
+        emit({"type": "exit", "code": rc})
+        return rc
+
+    if action == "apt-install":
+        for pkg in targets:
+            if not VALID_PKG_RE.match(pkg):
+                emit({"type": "log", "text": _("Error: Invalid package name: {pkg}").format(pkg=pkg), "newline": True})
+                emit({"type": "exit", "code": 2})
+                return 2
+        phase_text = (
+            _("Installing {count} packages...").format(count=len(targets))
+            if len(targets) > 1
+            else _("Installing package {pkg}...").format(pkg=targets[0])
+        )
+        emit({"type": "phase", "stage": "install", "text": phase_text})
+        rc, log_text = run_cmd(["apt-get", "install", "-y", *targets], env, use_status_fd=True)
+        emit_diagnostics(rc, log_text)
+        emit({"type": "exit", "code": rc})
+        return rc
+
+    if action in ("snap-install", "snap-install-classic"):
+        if len(targets) != 1 or not VALID_SNAP_NAME_RE.match(targets[0]):
+            emit({"type": "log", "text": _("Error: Invalid Snap name: {snap}").format(snap=targets[0] if targets else ""), "newline": True})
+            emit({"type": "exit", "code": 2})
+            return 2
+        if not shutil.which("snap"):
+            emit({"type": "log", "text": _("Error: Snap is not installed"), "newline": True})
+            emit({"type": "exit", "code": 1})
+            return 1
+        snap_name = targets[0]
+        emit({"type": "phase", "stage": "install", "text": _("Installing Snap package {snap}...").format(snap=snap_name)})
+        cmd = ["snap", "install", snap_name]
+        if action == "snap-install-classic":
+            cmd.append("--classic")
         rc, _log_text = run_pipe_cmd(cmd, env)
         emit({"type": "exit", "code": rc})
         return rc

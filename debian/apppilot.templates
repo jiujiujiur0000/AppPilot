@@ -1,0 +1,62 @@
+Template: apppilot/set-default-handler
+Type: boolean
+Default: true
+Description: Set AppPilot as the default handler for .deb packages?
+ AppPilot can register itself as the system-wide default application for
+ opening .deb package files via /etc/xdg/mimeapps.list.
+ .
+ Any user who previously chose another application in their file manager
+ will keep their personal setting unless they change it in AppPilot.
+Description-de.UTF-8: AppPilot als Standardanwendung für .deb-Pakete festlegen?
+ AppPilot kann sich über /etc/xdg/mimeapps.list als systemweite
+ Standardanwendung zum Öffnen von .deb-Paketdateien registrieren.
+ .
+ Benutzer, die bereits eine andere Anwendung in ihrem Dateimanager gewählt
+ haben, behalten ihre persönliche Einstellung, bis sie sie in AppPilot ändern.
+Description-es.UTF-8: ¿Establecer AppPilot como aplicación predeterminada para paquetes .deb?
+ AppPilot puede registrarse como la aplicación predeterminada del sistema para
+ abrir archivos de paquetes .deb mediante /etc/xdg/mimeapps.list.
+ .
+ Cualquier usuario que ya haya elegido otra aplicación en su gestor de archivos
+ conservará su configuración personal salvo que la cambie en AppPilot.
+Description-fr.UTF-8: Définir AppPilot comme application par défaut pour les paquets .deb ?
+ AppPilot peut s'enregistrer comme application par défaut à l'échelle du système
+ pour ouvrir les fichiers .deb via /etc/xdg/mimeapps.list.
+ .
+ Tout utilisateur ayant déjà choisi une autre application dans son gestionnaire
+ de fichiers conservera son réglage personnel sauf modification dans AppPilot.
+Description-ja.UTF-8: AppPilot を .deb パッケージの既定アプリに設定しますか？
+ AppPilot は /etc/xdg/mimeapps.list を通じて、.deb パッケージファイルを
+ 開くシステム既定のアプリケーションとして自身を登録できます。
+ .
+ ファイルマネージャーで既に別のアプリを選択しているユーザーは、AppPilot で
+ 変更しない限り個人設定が維持されます。
+Description-ko.UTF-8: AppPilot을 .deb 패키지의 기본 연결 프로그램으로 설정하시겠습니까?
+ AppPilot은 /etc/xdg/mimeapps.list를 통해 .deb 패키지 파일을 여는
+ 시스템 전체 기본 애플리케이션으로 등록할 수 있습니다.
+ .
+ 파일 관리자에서 이미 다른 앱을 선택한 사용자는 AppPilot에서 변경하지 않는 한
+ 개인 설정이 그대로 유지됩니다.
+Description-pt_BR.UTF-8: Definir o AppPilot como aplicativo padrão para pacotes .deb?
+ O AppPilot pode se registrar como aplicativo padrão do sistema para abrir
+ arquivos de pacotes .deb por meio de /etc/xdg/mimeapps.list.
+ .
+ Qualquer usuário que já tenha escolhido outro aplicativo no gerenciador de
+ arquivos manterá sua configuração pessoal, a menos que a altere no AppPilot.
+Description-ru.UTF-8: Назначить AppPilot приложением по умолчанию для пакетов .deb?
+ AppPilot может зарегистрироваться в системе как приложение по умолчанию
+ для открытия файлов .deb через /etc/xdg/mimeapps.list.
+ .
+ Пользователи, ранее выбравшие другое приложение в файловом менеджере,
+ сохранят свои личные настройки, если не изменят их в AppPilot.
+Description-zh_CN.UTF-8: 是否将 AppPilot 设为 .deb 软件包的默认打开方式？
+ AppPilot 可以将自身注册为系统级 .deb 软件包的默认打开程序（写入
+ /etc/xdg/mimeapps.list）。
+ .
+ 如果个别用户之前已在文件管理器中单独指定过其他程序，其个人设置将保持不变。
+Description-zh_TW.UTF-8: 是否將 AppPilot 設為 .deb 套件的預設開啟程式？
+ AppPilot 可透過 /etc/xdg/mimeapps.list 將自身註冊為系統層級
+ 開啟 .deb 套件檔案的預設應用程式。
+ .
+ 若使用者先前已在檔案管理員中指定其他應用程式，除非於 AppPilot 中變更，
+ 否則其個人設定將會保留。

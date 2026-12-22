@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 set -u
 
-_debpilot_locale_dir="/usr/share/locale"
+_apppilot_locale_dir="/usr/share/locale"
 _self_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [[ "$_self_dir" != /usr/* && -d "$_self_dir/../build/locale" ]]; then
-    _debpilot_locale_dir="$(cd "$_self_dir/../build/locale" && pwd)"
+    _apppilot_locale_dir="$(cd "$_self_dir/../build/locale" && pwd)"
 fi
 
 if command -v gettext >/dev/null 2>&1; then
-    _() { TEXTDOMAIN="debpilot" TEXTDOMAINDIR="$_debpilot_locale_dir" gettext "$1"; }
+    _() { TEXTDOMAIN="apppilot" TEXTDOMAINDIR="$_apppilot_locale_dir" gettext "$1"; }
 else
     _() { printf '%s' "$1"; }
 fi
@@ -108,7 +108,7 @@ if [[ ${#deb_paths[@]} -eq 0 ]]; then
 fi
 
 echo "============================================================"
-printf "  %s\n" "$(_ "DebPilot CLI · APT Local DEB Installer")"
+printf "  %s\n" "$(_ "AppPilot CLI · APT Local DEB Installer")"
 echo "============================================================"
 if [[ ${#deb_paths[@]} -eq 1 ]]; then
     deb_path="${deb_paths[0]}"
