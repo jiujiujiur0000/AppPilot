@@ -4,31 +4,82 @@ set -euo pipefail
 # Build a static APT repository from built .deb package(s).
 # Usage: scripts/build-apt-repo.sh [DEB_SOURCE_DIR] [OUT_DIR] [--gpg-key KEY_ID]
 
-DEB_SRC="${1:-..}"
-OUT_DIR="${2:-apt-repo}"
+DEB_SRC=""
+OUT_DIR=""
 GPG_KEY="${GPG_KEY_ID:-}"
 
-if [[ "${3:-}" == "--gpg-key" && -n "${4:-}" ]]; then
-    GPG_KEY="$4"
-fi
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --gpg-key)
+            if [[ $# -lt 2 || -z "${2:-}" ]]; then
+                echo "错误: --gpg-key 需要非空密钥 ID" >&2
+                exit 2
+            fi
+            GPG_KEY="$2"
+            shift 2
+            ;;
+        --gpg-key=*)
+            GPG_KEY="${1#*=}"
+            if [[ -z "$GPG_KEY" ]]; then
+                echo "错误: --gpg-key 需要非空密钥 ID" >&2
+                exit 2
+            fi
+            shift
+            ;;
+        --*)
+            echo "错误: 未知参数: $1" >&2
+            exit 2
+            ;;
+        *)
+            if [[ -z "$DEB_SRC" ]]; then
+                DEB_SRC="$1"
+            elif [[ -z "$OUT_DIR" ]]; then
+                OUT_DIR="$1"
+            else
+                echo "错误: 多余参数: $1" >&2
+                exit 2
+            fi
+            shift
+            ;;
+    esac
+done
+
+DEB_SRC="${DEB_SRC:-..}"
+OUT_DIR="${OUT_DIR:-apt-repo}"
 
 mkdir -p "$OUT_DIR/pool/main" "$OUT_DIR/dists/stable/main/binary-all"
 
 shopt -s nullglob
-debs=("$DEB_SRC"/apppilot_*.deb)
+declare -a debs=()
+for cand in "$DEB_SRC"/apppilot_*_all.deb; do
+    [[ -f "$cand" ]] && debs+=("$cand")
+done
 if [[ ${#debs[@]} -eq 0 ]]; then
-    echo "错误: 在 $DEB_SRC 中未找到 apppilot_*.deb 文件，请先执行 make deb" >&2
+    echo "错误: 在 $DEB_SRC 中未找到 apppilot_*_all.deb 文件，请先执行 make deb" >&2
     exit 1
 fi
 
 for deb in "${debs[@]}"; do
-    cp -f "$deb" "$OUT_DIR/pool/main/"
+    src_real="$(realpath -- "$deb")"
+    dst_real="$(realpath -m -- "$OUT_DIR/pool/main/$(basename -- "$deb")")"
+    if [[ "$src_real" != "$dst_real" ]]; then
+        cp -f "$deb" "$OUT_DIR/pool/main/"
+    fi
 done
 
 (
     cd "$OUT_DIR"
-    dpkg-scanpackages --multiversion pool/main > dists/stable/main/binary-all/Packages
-    gzip -9 -n -c dists/stable/main/binary-all/Packages > dists/stable/main/binary-all/Packages.gz
+    rm -f dists/stable/Release.gpg dists/stable/InRelease apppilot.gpg apppilot.asc
+
+    pkg_tmp="$(mktemp dists/stable/main/binary-all/.Packages.XXXXXX)"
+    pkg_gz_tmp="$(mktemp dists/stable/main/binary-all/.Packages.gz.XXXXXX)"
+    rel_tmp="$(mktemp dists/stable/.Release.XXXXXX)"
+    trap 'rm -f "$pkg_tmp" "$pkg_gz_tmp" "$rel_tmp"' EXIT
+
+    dpkg-scanpackages --multiversion pool/main > "$pkg_tmp"
+    mv -f "$pkg_tmp" dists/stable/main/binary-all/Packages
+    gzip -9 -n -c dists/stable/main/binary-all/Packages > "$pkg_gz_tmp"
+    mv -f "$pkg_gz_tmp" dists/stable/main/binary-all/Packages.gz
 
     if command -v apt-ftparchive >/dev/null 2>&1; then
         apt-ftparchive \
@@ -38,13 +89,16 @@ done
             -o APT::FTPArchive::Release::Codename="stable" \
             -o APT::FTPArchive::Release::Architectures="all" \
             -o APT::FTPArchive::Release::Components="main" \
-            release dists/stable > dists/stable/Release
+            release dists/stable > "$rel_tmp"
+        mv -f "$rel_tmp" dists/stable/Release
     else
-        python3 - <<'PY'
+        python3 - "$rel_tmp" <<'PY'
 import datetime
 import hashlib
 import os
+import sys
 
+out_path = sys.argv[1]
 dist_dir = "dists/stable"
 rel_files = [
     "main/binary-all/Packages",
@@ -63,34 +117,41 @@ lines = [
     "Description: AppPilot static APT repository",
 ]
 
-for label, algo in (("MD5Sum", "md5"), ("SHA1", "sha1"), ("SHA256", "sha256")):
+for label, algo in (("MD5Sum", "md5"), ("SHA1", "sha1"), ("SHA256", "sha256"), ("SHA512", "sha512")):
     lines.append(f"{label}:")
     for rel in rel_files:
         full = os.path.join(dist_dir, rel)
-        data = open(full, "rb").read()
+        with open(full, "rb") as rf:
+            data = rf.read()
         digest = getattr(hashlib, algo)(data).hexdigest()
         lines.append(f" {digest} {len(data):16d} {rel}")
 
-with open(os.path.join(dist_dir, "Release"), "w", encoding="utf-8") as fh:
+with open(out_path, "w", encoding="utf-8") as fh:
     fh.write("\n".join(lines) + "\n")
 PY
+        mv -f "$rel_tmp" dists/stable/Release
     fi
 
     if [[ -n "$GPG_KEY" ]]; then
         gpg --batch --yes --armor --detach-sign -u "$GPG_KEY" -o dists/stable/Release.gpg dists/stable/Release
         gpg --batch --yes --clearsign -u "$GPG_KEY" -o dists/stable/InRelease dists/stable/Release
-        gpg --batch --yes --export "$GPG_KEY" > apppilot.gpg
-        gpg --batch --yes --armor --export "$GPG_KEY" > apppilot.asc
+        gpg_tmp="$(mktemp .apppilot.gpg.XXXXXX)"
+        asc_tmp="$(mktemp .apppilot.asc.XXXXXX)"
+        gpg --batch --yes --export -- "$GPG_KEY" > "$gpg_tmp"
+        mv -f "$gpg_tmp" apppilot.gpg
+        gpg --batch --yes --armor --export -- "$GPG_KEY" > "$asc_tmp"
+        mv -f "$asc_tmp" apppilot.asc
     fi
 
     python3 - <<'PY'
 import glob
 import html
 import os
+import urllib.parse
 
 debs = sorted(glob.glob("pool/main/*.deb"))
 deb_items = "\n".join(
-    f'      <li><a href="{html.escape(p)}">{html.escape(os.path.basename(p))}</a></li>'
+    f'      <li><a href="{html.escape(urllib.parse.quote(p))}">{html.escape(os.path.basename(p))}</a></li>'
     for p in debs
 )
 gpg_link = '<li><a href="apppilot.gpg">apppilot.gpg</a> (<a href="apppilot.asc">ASCII armor</a>)</li>' if os.path.exists("apppilot.gpg") else ""

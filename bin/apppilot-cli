@@ -3,7 +3,11 @@ set -u
 
 _apppilot_locale_dir="/usr/share/locale"
 _self_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [[ "$_self_dir" != /usr/* && -d "$_self_dir/../build/locale" ]]; then
+if [[ -n "${APPPILOT_LOCALE_DIR:-}" && -d "$APPPILOT_LOCALE_DIR" ]]; then
+    _apppilot_locale_dir="$APPPILOT_LOCALE_DIR"
+elif [[ "$_self_dir" != /usr/* && -d "$_self_dir/../share/locale" ]]; then
+    _apppilot_locale_dir="$(cd "$_self_dir/../share/locale" && pwd)"
+elif [[ "$_self_dir" != /usr/* && -d "$_self_dir/../build/locale" ]]; then
     _apppilot_locale_dir="$(cd "$_self_dir/../build/locale" && pwd)"
 fi
 
@@ -15,7 +19,7 @@ fi
 
 pause_exit() {
     local code="${1:-0}"
-    if [[ "${NO_PAUSE:-0}" -eq 1 ]]; then
+    if [[ "${NO_PAUSE:-0}" == "1" ]]; then
         exit "$code"
     fi
     echo ""
@@ -47,48 +51,71 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ $# -lt 1 || -z "${1:-}" ]]; then
-    printf "$(_ "Usage: %s <package.deb|dir> [package2.deb ...]")\n" "$0"
+    printf "%s\n" "$(printf -- "$(_ "Usage: %s <package.deb|dir> [package2.deb ...]")" "$0")"
     _ "Hint: Double-click a .deb file or pass multiple .deb files / a folder."
     echo ""
     pause_exit 1
 fi
 
+sanitize_text() {
+    printf '%s' "$1" | tr -d '\000-\037\177'
+}
+
 unquote_input() {
     local raw="$1"
     if [[ "$raw" == file://* ]]; then
         if command -v python3 >/dev/null 2>&1; then
-            python3 -c 'import sys, urllib.parse; print(urllib.parse.unquote(sys.argv[1][7:]))' "$raw"
+            python3 - "$raw" <<'PY'
+import sys, urllib.parse
+parts = urllib.parse.urlsplit(sys.argv[1])
+if parts.netloc not in ("", "localhost"):
+    sys.exit(2)
+sys.stdout.write(urllib.parse.unquote(parts.path))
+PY
         else
-            printf '%s\n' "${raw#file://}"
+            local stripped="${raw#file://}"
+            stripped="${stripped#localhost}"
+            printf '%s' "$stripped"
         fi
     else
-        printf '%s\n' "$raw"
+        printf '%s' "$raw"
     fi
 }
 
 declare -a deb_paths=()
 declare -A seen_paths=()
 for raw_arg in "$@"; do
-    input="$(unquote_input "$raw_arg")"
+    if ! input="$(unquote_input "$raw_arg")"; then
+        printf "❌ %s\n" "$(sanitize_text "$raw_arg")"
+        pause_exit 1
+    fi
     if ! resolved=$(realpath -- "$input" 2>/dev/null); then
-        printf "❌ $(_ "File not found: %s")\n" "$input"
+        printf "❌ $(_ "File not found: %s")\n" "$(sanitize_text "$input")"
         pause_exit 1
     fi
     if [[ -d "$resolved" ]]; then
         shopt -s nullglob
-        dir_debs=("$resolved"/*.deb)
+        declare -a dir_debs=()
+        for cand in "$resolved"/*.deb; do
+            [[ -f "$cand" ]] && dir_debs+=("$cand")
+        done
         if [[ ${#dir_debs[@]} -eq 0 ]]; then
-            dir_debs=("$resolved"/*/*.deb)
+            for cand in "$resolved"/*/*.deb; do
+                [[ -f "$cand" ]] && dir_debs+=("$cand")
+            done
         fi
         shopt -u nullglob
         if [[ ${#dir_debs[@]} -eq 0 ]]; then
-            printf "❌ $(_ "No .deb packages found in folder: %s")\n" "$resolved"
+            printf "❌ $(_ "No .deb packages found in folder: %s")\n" "$(sanitize_text "$resolved")"
             pause_exit 1
         fi
         for f in "${dir_debs[@]}"; do
-            if [[ -f "$f" && -z "${seen_paths[$f]:-}" ]]; then
-                seen_paths["$f"]=1
-                deb_paths+=("$f")
+            if ! f_real=$(realpath -- "$f" 2>/dev/null); then
+                continue
+            fi
+            if [[ -f "$f_real" && -z "${seen_paths[$f_real]:-}" ]]; then
+                seen_paths["$f_real"]=1
+                deb_paths+=("$f_real")
             fi
         done
     elif [[ -f "$resolved" ]]; then
@@ -97,13 +124,13 @@ for raw_arg in "$@"; do
             deb_paths+=("$resolved")
         fi
     else
-        printf "❌ $(_ "File not found: %s")\n" "$input"
+        printf "❌ $(_ "File not found: %s")\n" "$(sanitize_text "$input")"
         pause_exit 1
     fi
 done
 
 if [[ ${#deb_paths[@]} -eq 0 ]]; then
-    printf "❌ $(_ "No .deb package files found")\n"
+    printf "❌ %s\n" "$(_ "No .deb package files found")"
     pause_exit 1
 fi
 
@@ -118,36 +145,41 @@ if [[ ${#deb_paths[@]} -eq 1 ]]; then
     fi
 
     unknown_str="$(_ "Unknown")"
-    pkg_ver=$(dpkg-deb -f "$deb_path" Version 2>/dev/null || printf '%s' "$unknown_str")
-    pkg_arch=$(dpkg-deb -f "$deb_path" Architecture 2>/dev/null || printf '%s' "$unknown_str")
+    pkg_ver=$(dpkg-deb -f "$deb_path" Version 2>/dev/null || true)
+    [[ -z "$pkg_ver" ]] && pkg_ver="$unknown_str"
+    pkg_arch=$(dpkg-deb -f "$deb_path" Architecture 2>/dev/null || true)
+    [[ -z "$pkg_arch" ]] && pkg_arch="$unknown_str"
     pkg_desc=$(dpkg-deb -f "$deb_path" Description 2>/dev/null | awk 'NF { $1=$1; print; exit }' || echo "")
 
-    installed_info=$(dpkg-query -W -f='${db:Status-Abbrev}\t${Version}' "$pkg_name" 2>/dev/null || true)
+    installed_info=""
+    if [[ "$pkg_name" =~ ^[a-z0-9][a-z0-9+.:-]+$ ]]; then
+        installed_info=$(dpkg-query -W -f='${db:Status-Abbrev}\t${Version}\n' -- "$pkg_name" 2>/dev/null | head -n 1 || true)
+    fi
     if [[ -n "$installed_info" ]]; then
         status_code="${installed_info%%$'\t'*}"
         installed_ver="${installed_info#*$'\t'}"
         if [[ "$status_code" == ii* ]]; then
-            printf -v current_status "$(_ "Installed (%s)")" "$installed_ver"
+            printf -v current_status "$(_ "Installed (%s)")" "$(sanitize_text "$installed_ver")"
         else
-            printf -v current_status "$(_ "State %s (%s)")" "$status_code" "$installed_ver"
+            printf -v current_status "$(_ "State %s (%s)")" "$(sanitize_text "$status_code")" "$(sanitize_text "$installed_ver")"
         fi
     else
         current_status="$(_ "Not installed")"
     fi
 
-    printf "  %s: %s\n" "$(_ "Package")" "$pkg_name"
-    printf "  %s: %s\n" "$(_ "Version")" "$pkg_ver"
-    printf "  %s: %s\n" "$(_ "Architecture")" "$pkg_arch"
+    printf "  %s: %s\n" "$(_ "Package")" "$(sanitize_text "$pkg_name")"
+    printf "  %s: %s\n" "$(_ "Version")" "$(sanitize_text "$pkg_ver")"
+    printf "  %s: %s\n" "$(_ "Architecture")" "$(sanitize_text "$pkg_arch")"
     printf "  %s: %s\n" "$(_ "Status")" "$current_status"
     if [[ -n "$pkg_desc" ]]; then
-        printf "  %s: %s\n" "$(_ "Description")" "$pkg_desc"
+        printf "  %s: %s\n" "$(_ "Description")" "$(sanitize_text "$pkg_desc")"
     fi
-    printf "  %s: %s\n" "$(_ "File")" "$deb_path"
+    printf "  %s: %s\n" "$(_ "File")" "$(sanitize_text "$deb_path")"
 else
     printf "  %s: %d\n" "$(_ "Packages")" "${#deb_paths[@]}"
     shown=0
     for deb_path in "${deb_paths[@]}"; do
-        printf "    • %s\n" "$(basename "$deb_path")"
+        printf "    • %s\n" "$(sanitize_text "$(basename "$deb_path")")"
         shown=$((shown + 1))
         if [[ $shown -ge 10 && ${#deb_paths[@]} -gt 10 ]]; then
             printf "    ... (+%d)\n" $(( ${#deb_paths[@]} - shown ))
@@ -165,7 +197,7 @@ else
     sudo apt install "${deb_paths[@]}"
     rc=$?
 
-    if [[ $rc -ne 0 ]]; then
+    if [[ $rc -ne 0 && "${NO_PAUSE:-0}" != "1" ]]; then
         echo ""
         printf "⚠️  $(_ "Installation did not complete (exit code: %s).")\n" "$rc"
         printf "    %s\n" "$(_ "If you entered n to cancel, press Enter to close;")"

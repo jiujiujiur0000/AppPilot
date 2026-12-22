@@ -6,6 +6,8 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 import glob
 import hashlib
+import http.client
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -199,7 +201,7 @@ def parse_flatpak_search(stdout: str) -> list[SearchResult]:
         name = parts[1].strip() or app_id
         summary = parts[2].strip() if len(parts) > 2 else ""
         version = parts[3].strip() if len(parts) > 3 else ""
-        remotes = parts[5].strip() if len(parts) > 5 else (parts[4].strip() if len(parts) > 4 else "")
+        remotes = parts[5].strip() if len(parts) > 5 else ""
         origin = remotes.split(",")[0].strip() if remotes else ""
         results.append(
             SearchResult(
@@ -239,9 +241,11 @@ def _search_apt(query: str) -> tuple[list[SearchResult], str]:
     if shutil.which("appstreamcli"):
         try:
             res = subprocess.run(
-                ["appstreamcli", "search", query],
+                ["appstreamcli", "search", "--", query],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 env=env,
                 timeout=15,
             )
@@ -257,9 +261,11 @@ def _search_apt(query: str) -> tuple[list[SearchResult], str]:
     if desktop_cnt < 5 and shutil.which("apt-cache"):
         try:
             res = subprocess.run(
-                ["apt-cache", "search", query],
+                ["apt-cache", "search", "--", query],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 env=env,
                 timeout=15,
             )
@@ -272,7 +278,7 @@ def _search_apt(query: str) -> tuple[list[SearchResult], str]:
 
 
 _DEP11_LOCK = threading.Lock()
-_DEP11_FINGERPRINT: tuple[tuple[str, int, int], ...] = ()
+_DEP11_FINGERPRINT: tuple[tuple[str, int, int], ...] | None = None
 _DEP11_INDEX: dict[str, tuple[str, str]] = {}
 MAX_SEARCH_ICON_BYTES = 512 * 1024
 
@@ -302,7 +308,7 @@ def _get_dep11_icon_index(tarballs: list[str] | None = None) -> dict[str, tuple[
             continue
     fp = tuple(fp_list)
     with _DEP11_LOCK:
-        if tarballs is None and fp == _DEP11_FINGERPRINT and _DEP11_INDEX:
+        if tarballs is None and fp == _DEP11_FINGERPRINT:
             return _DEP11_INDEX
         index: dict[str, tuple[str, str]] = {}
         for p, _mtime, _size in fp:
@@ -348,7 +354,9 @@ def populate_dep11_icons(items: list[SearchResult], *, tarballs: list[str] | Non
                     fh = tf.extractfile(member)
                     if fh is None:
                         continue
-                    raw = fh.read()
+                    raw = fh.read(MAX_SEARCH_ICON_BYTES + 1)
+                    if len(raw) > MAX_SEARCH_ICON_BYTES:
+                        continue
                     for it in targets:
                         it.icon_bytes = raw
                     wanted_map.pop(member.name, None)
@@ -359,23 +367,73 @@ def populate_dep11_icons(items: list[SearchResult], *, tarballs: list[str] | Non
 
 
 def resolve_flatpak_appstream_icon(app_id: str, origin: str = "") -> str:
-    if not app_id:
+    if not app_id or "/" in app_id or "\\" in app_id or ".." in app_id:
         return ""
+    if origin and ("/" in origin or "\\" in origin or ".." in origin):
+        return ""
+    esc_app_id = glob.escape(app_id)
     roots = [Path("/var/lib/flatpak/appstream"), Path.home() / ".local/share/flatpak/appstream"]
     remotes = [origin] if origin else []
     for root in roots:
         if not root.is_dir():
             continue
-        cand_remotes = remotes or [p.name for p in root.iterdir() if p.is_dir()]
+        try:
+            cand_remotes = remotes or [p.name for p in root.iterdir() if p.is_dir()]
+        except OSError:
+            continue
         for rem in cand_remotes:
+            if "/" in rem or "\\" in rem or ".." in rem:
+                continue
             rem_dir = root / rem
             if not rem_dir.is_dir():
                 continue
             for size in ("128x128", "64x64"):
-                for match in rem_dir.glob(f"*/active/icons/{size}/{app_id}.png"):
-                    if match.is_file():
-                        return str(match)
+                try:
+                    for match in rem_dir.glob(f"*/active/icons/{size}/{esc_app_id}.png"):
+                        if match.is_file():
+                            return str(match)
+                except OSError:
+                    continue
     return ""
+
+
+def _is_public_https_url(url: str) -> bool:
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme.lower() != "https" or not parsed.hostname:
+        return False
+    host = parsed.hostname.strip().lower()
+    if host in ("localhost", "localhost.localdomain"):
+        return False
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return True
+    return not (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified)
+
+
+def _is_safe_icon_payload(data: bytes, content_type: str = "") -> bool:
+    if not data:
+        return False
+    if data.startswith(b"\x89PNG\r\n\x1a\n") or data.startswith(b"\xff\xd8\xff") or data.startswith(b"GIF8"):
+        return True
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return True
+    if data.startswith(b"\x00\x00\x01\x00"):
+        return True
+    head = data[:512].lstrip().lower()
+    if head.startswith(b"<svg") or (head.startswith(b"<?xml") and b"<svg" in head):
+        return True
+    ct = (content_type or "").split(";", 1)[0].strip().lower()
+    if ct.startswith("image/") and not ct.startswith("image/svg"):
+        return True
+    return False
+
+
+class _HttpsOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not _is_public_https_url(newurl):
+            raise urllib.error.URLError(f"Refusing redirect to non-public HTTPS URL: {newurl}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def snap_icon_cache_path(icon_url: str) -> Path:
@@ -387,24 +445,33 @@ def snap_icon_cache_path(icon_url: str) -> Path:
     return search_icon_cache_dir() / f"snap_{digest}{ext}"
 
 
+def _file_nonempty(path: Path) -> bool:
+    try:
+        return path.is_file() and path.stat().st_size > 0
+    except OSError:
+        return False
+
+
 def download_snap_icon(icon_url: str, *, timeout: float = 8.0) -> str:
-    if not icon_url or not icon_url.startswith(("https://", "http://")):
+    if not icon_url or not _is_public_https_url(icon_url):
         return ""
     dest = snap_icon_cache_path(icon_url)
-    if dest.is_file() and dest.stat().st_size > 0:
+    if _file_nonempty(dest):
         return str(dest)
     tmp_path = dest.with_suffix(dest.suffix + f".tmp.{os.getpid()}.{threading.get_ident()}")
     try:
         dest.parent.mkdir(parents=True, exist_ok=True)
         req = urllib.request.Request(icon_url, headers={"User-Agent": "AppPilot"})
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        opener = urllib.request.build_opener(_HttpsOnlyRedirectHandler())
+        with opener.open(req, timeout=timeout) as resp:
+            ctype = resp.headers.get("Content-Type", "") if getattr(resp, "headers", None) else ""
             data = resp.read(MAX_SEARCH_ICON_BYTES + 1)
-        if not data or len(data) > MAX_SEARCH_ICON_BYTES:
+        if not data or len(data) > MAX_SEARCH_ICON_BYTES or not _is_safe_icon_payload(data, ctype):
             return ""
         tmp_path.write_bytes(data)
         os.replace(tmp_path, dest)
         return str(dest)
-    except (OSError, urllib.error.URLError, ValueError):
+    except (OSError, urllib.error.URLError, http.client.HTTPException, ValueError):
         try:
             tmp_path.unlink(missing_ok=True)
         except OSError:
@@ -433,7 +500,7 @@ def parse_snapd_find_json(payload: dict) -> list[SearchResult]:
         cached_path = ""
         if icon_url:
             cand = snap_icon_cache_path(icon_url)
-            if cand.is_file() and cand.stat().st_size > 0:
+            if _file_nonempty(cand):
                 cached_path = str(cand)
         results.append(
             SearchResult(
@@ -453,29 +520,36 @@ def parse_snapd_find_json(payload: dict) -> list[SearchResult]:
     return results
 
 
+_MAX_SNAPD_RESPONSE_BYTES = 16 * 1024 * 1024
+
+
 def _search_snapd_socket(query: str) -> list[SearchResult] | None:
     sock_path = "/run/snapd.socket"
     if not os.path.exists(sock_path):
         return None
     try:
-        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        sock.settimeout(12.0)
-        sock.connect(sock_path)
-        req = f"GET /v2/find?q={urllib.parse.quote(query)} HTTP/1.0\r\nHost: localhost\r\n\r\n".encode("ascii")
-        sock.sendall(req)
-        chunks: list[bytes] = []
-        while True:
-            chunk = sock.recv(65536)
-            if not chunk:
-                break
-            chunks.append(chunk)
-        sock.close()
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(12.0)
+            sock.connect(sock_path)
+            req = f"GET /v2/find?q={urllib.parse.quote(query)} HTTP/1.0\r\nHost: localhost\r\n\r\n".encode("ascii")
+            sock.sendall(req)
+            chunks: list[bytes] = []
+            total = 0
+            while True:
+                chunk = sock.recv(65536)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > _MAX_SNAPD_RESPONSE_BYTES:
+                    return None
+                chunks.append(chunk)
         raw = b"".join(chunks)
         hdr_b, sep, body_b = raw.partition(b"\r\n\r\n")
         if not sep:
             return None
         status_line = hdr_b.split(b"\r\n", 1)[0].decode("ascii", errors="replace")
-        if " 200 " not in status_line:
+        parts = status_line.split(None, 2)
+        if len(parts) < 2 or parts[1] != "200":
             return None
         data = json.loads(body_b.decode("utf-8", errors="replace"))
         if not isinstance(data, dict) or data.get("type") == "error":
@@ -493,9 +567,11 @@ def _search_snap(query: str) -> tuple[list[SearchResult], str]:
         return [], ""
     try:
         res = subprocess.run(
-            ["snap", "find", "--color=never", query],
+            ["snap", "find", "--color=never", "--", query],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             env=_clean_c_env(),
             timeout=20,
         )
@@ -518,10 +594,13 @@ def _search_flatpak(query: str) -> tuple[list[SearchResult], str]:
                 "flatpak",
                 "search",
                 "--columns=application,name,description,version,branch,remotes",
+                "--",
                 query,
             ],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             env=_clean_c_env(),
             timeout=20,
         )

@@ -6,6 +6,7 @@ from __future__ import annotations
 import configparser
 import ctypes.util
 from dataclasses import dataclass, field
+import glob
 import os
 from pathlib import Path
 import posixpath
@@ -14,6 +15,7 @@ import shlex
 import shutil
 import struct
 import subprocess
+import tempfile
 from typing import Callable
 
 
@@ -392,6 +394,8 @@ def _resolve_sqfs_link(path: str, symlinks: dict[str, str]) -> str:
 
 
 def _unsquashfs_cat(path: str, offset: int, member_rel: str) -> bytes | None:
+    if not member_rel or member_rel.startswith("-"):
+        return None
     env = os.environ.copy()
     env["LC_ALL"] = "C.UTF-8"
     for candidate in (member_rel, f"squashfs-root/{member_rel}"):
@@ -549,7 +553,10 @@ def _compare_versions(ver_a: str, ver_b: str) -> str:
         return "same"
     if shutil.which("dpkg"):
         for op, rel in (("gt", "upgrade"), ("lt", "downgrade"), ("eq", "same")):
-            res = subprocess.run(["dpkg", "--compare-versions", a, op, b], capture_output=True)
+            try:
+                res = subprocess.run(["dpkg", "--compare-versions", a, op, b], capture_output=True, timeout=5)
+            except (OSError, subprocess.TimeoutExpired):
+                break
             if res.returncode == 0:
                 return rel
 
@@ -641,6 +648,8 @@ def inspect_appimage(
                 ["unsquashfs", "-q", "-o", str(offset), "-lls", real],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=15,
                 env=env,
             )
@@ -743,31 +752,52 @@ def inspect_appimage(
     )
 
 
+def _strip_desktop_newlines(value: str) -> str:
+    return (value or "").replace("\r", "").replace("\n", "")
+
+
 def _desktop_quote_arg(arg: str) -> str:
+    arg = _strip_desktop_newlines(arg)
     if not arg:
         return '""'
+    # Per Desktop Entry spec, literal '%' in Exec arguments must be escaped as '%%'.
+    arg = arg.replace("%", "%%")
     if re.search(r"[\s\"'`$\\><~|&;()*?#]", arg):
         escaped = arg.replace("\\", "\\\\").replace('"', '\\"').replace("`", "\\`").replace("$", "\\$")
         return f'"{escaped}"'
     return arg
 
 
-def _rewrite_desktop_exec(orig_exec: str, dest_path: str, extract_and_run: bool, no_sandbox: bool) -> str:
-    field_codes: list[str] = []
+def _rewrite_desktop_exec(
+    orig_exec: str,
+    dest_path: str,
+    extract_and_run: bool,
+    no_sandbox: bool,
+    *,
+    preserve_args: bool = False,
+) -> str:
+    extra_args: list[str] = []
     if orig_exec:
         try:
             tokens = shlex.split(orig_exec)
         except ValueError:
             tokens = orig_exec.split()
-        field_codes = [t for t in tokens[1:] if t in _FIELD_CODES]
+        if preserve_args:
+            for t in tokens[1:]:
+                if t in _FIELD_CODES:
+                    extra_args.append(t)
+                else:
+                    extra_args.append(_desktop_quote_arg(t))
+        else:
+            extra_args = [t for t in tokens[1:] if t in _FIELD_CODES]
     parts: list[str] = []
     if extract_and_run:
         parts.extend(["env", "APPIMAGE_EXTRACT_AND_RUN=1"])
     parts.append(_desktop_quote_arg(dest_path))
     if no_sandbox:
         parts.append("--no-sandbox")
-    if field_codes:
-        parts.extend(field_codes)
+    if extra_args:
+        parts.extend(extra_args)
     elif not orig_exec:
         parts.append("%U")
     return " ".join(parts)
@@ -781,13 +811,16 @@ def _build_appimage_desktop_content(
     extract_and_run: bool,
     no_sandbox: bool,
 ) -> str:
+    clean_dest = _strip_desktop_newlines(dest_path)
+    clean_icon = _strip_desktop_newlines(icon_value)
+    clean_name = _strip_desktop_newlines(info.app_name)
     extra_keys = {
         "X-AppPilot-Managed": "appimage",
-        "X-AppPilot-AppImage-Id": info.app_id,
-        "X-AppPilot-AppImage-Path": dest_path,
-        "X-AppPilot-AppImage-Version": "" if info.version == _("Unknown") else info.version,
-        "X-AppPilot-AppImage-Source": info.path,
-        "X-AppPilot-Icon-Path": icon_value if os.path.isabs(icon_value) else "",
+        "X-AppPilot-AppImage-Id": _strip_desktop_newlines(info.app_id),
+        "X-AppPilot-AppImage-Path": clean_dest,
+        "X-AppPilot-AppImage-Version": "" if info.version == _("Unknown") else _strip_desktop_newlines(info.version),
+        "X-AppPilot-AppImage-Source": _strip_desktop_newlines(info.path),
+        "X-AppPilot-Icon-Path": clean_icon if os.path.isabs(clean_icon) else "",
         "X-AppPilot-ExtractAndRun": "true" if extract_and_run else "false",
         "X-AppPilot-NoSandbox": "true" if no_sandbox else "false",
     }
@@ -797,20 +830,20 @@ def _build_appimage_desktop_content(
             "[Desktop Entry]",
             "Version=1.0",
             "Type=Application",
-            f"Name={info.app_name}",
+            f"Name={clean_name}",
         ]
         if info.summary:
-            lines.append(f"Comment={info.summary}")
+            lines.append(f"Comment={_strip_desktop_newlines(info.summary)}")
         lines.append(
-            f"Exec={_rewrite_desktop_exec('', dest_path, extract_and_run, no_sandbox)}"
+            f"Exec={_rewrite_desktop_exec('', clean_dest, extract_and_run, no_sandbox)}"
         )
-        lines.append(f"Icon={icon_value or 'application-x-executable'}")
+        lines.append(f"Icon={clean_icon or 'application-x-executable'}")
         lines.append(f"Terminal={'true' if info.terminal else 'false'}")
-        lines.append(f"Categories={info.categories or 'Utility;'}")
+        lines.append(f"Categories={_strip_desktop_newlines(info.categories) or 'Utility;'}")
         if info.mime_types:
-            lines.append(f"MimeType={info.mime_types}")
+            lines.append(f"MimeType={_strip_desktop_newlines(info.mime_types)}")
         if info.startup_wm_class:
-            lines.append(f"StartupWMClass={info.startup_wm_class}")
+            lines.append(f"StartupWMClass={_strip_desktop_newlines(info.startup_wm_class)}")
         lines.append("NoDisplay=false")
         lines.append("Hidden=false")
         for k, v in extra_keys.items():
@@ -873,15 +906,16 @@ def _build_appimage_desktop_content(
                     has_name = True
                 out_lines.append(f"{k}={v}")
             if not has_name:
-                out_lines.append(f"Name={info.app_name}")
+                out_lines.append(f"Name={clean_name}")
             cats = orig_cats or info.categories or "Utility;"
+            cats = _strip_desktop_newlines(cats)
             if not cats.endswith(";"):
                 cats += ";"
             out_lines.append("Type=Application")
             out_lines.append(
-                f"Exec={_rewrite_desktop_exec(orig_exec, dest_path, extract_and_run, no_sandbox)}"
+                f"Exec={_rewrite_desktop_exec(orig_exec, clean_dest, extract_and_run, no_sandbox)}"
             )
-            out_lines.append(f"Icon={icon_value or 'application-x-executable'}")
+            out_lines.append(f"Icon={clean_icon or 'application-x-executable'}")
             out_lines.append(f"Categories={cats}")
             out_lines.append("NoDisplay=false")
             out_lines.append("Hidden=false")
@@ -902,7 +936,7 @@ def _build_appimage_desktop_content(
                 out_lines.append(f"{k}={v}")
             if orig_exec:
                 out_lines.append(
-                    f"Exec={_rewrite_desktop_exec(orig_exec, dest_path, extract_and_run, no_sandbox)}"
+                    f"Exec={_rewrite_desktop_exec(orig_exec, clean_dest, extract_and_run, no_sandbox, preserve_args=True)}"
                 )
             out_lines.append("")
 
@@ -914,7 +948,14 @@ def _refresh_desktop_db(apps_dir: Path, log_cb: Callable[[str], None] | None = N
     if not tool:
         return
     try:
-        res = subprocess.run([tool, str(apps_dir)], capture_output=True, text=True, timeout=15)
+        res = subprocess.run(
+            [tool, str(apps_dir)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=15,
+        )
         if log_cb and res.returncode == 0:
             log_cb(_("Updated desktop application database: {path}").format(path=apps_dir))
     except (OSError, subprocess.TimeoutExpired):
@@ -979,11 +1020,12 @@ def install_appimage(
             progress_cb(0.05, _("Copying AppImage to {dir}…").format(dir=apps_root))
         if log_cb:
             log_cb(_("Copying {src} -> {dst}").format(src=src_real, dst=dest_path))
-        tmp_path = apps_root / f"{info.app_id}.AppImage.tmp.{os.getpid()}"
+        fd, tmp_name = tempfile.mkstemp(prefix=f".{info.app_id}.", suffix=".AppImage.tmp", dir=apps_root)
+        tmp_path = Path(tmp_name)
         total = max(1, os.path.getsize(src_real))
         copied = 0
         try:
-            with open(src_real, "rb") as src_fh, open(tmp_path, "wb") as dst_fh:
+            with open(src_real, "rb") as src_fh, os.fdopen(fd, "wb") as dst_fh:
                 while True:
                     chunk = src_fh.read(1024 * 1024)
                     if not chunk:
@@ -1011,19 +1053,30 @@ def install_appimage(
 
     # Clean previous AppPilot-managed AppImage copy if upgraded to a different path or folder
     if info.installed_path:
-        old_real = os.path.realpath(info.installed_path)
-        if (
-            old_real != dst_real
-            and old_real != src_real
-            and old_real.lower().endswith(APPIMAGE_EXTS)
-            and os.path.isfile(old_real)
-        ):
-            try:
-                os.unlink(old_real)
-                if log_cb:
-                    log_cb(_("Removed previous AppImage file: {path}").format(path=old_real))
-            except OSError:
-                pass
+        old_path = info.installed_path
+        if os.path.islink(old_path):
+            old_link_abs = os.path.abspath(old_path)
+            if old_link_abs != os.path.abspath(str(dest_path)) and old_path.lower().endswith(APPIMAGE_EXTS):
+                try:
+                    os.unlink(old_path)
+                    if log_cb:
+                        log_cb(_("Removed previous AppImage file: {path}").format(path=old_path))
+                except OSError:
+                    pass
+        else:
+            old_real = os.path.realpath(old_path)
+            if (
+                old_real != dst_real
+                and old_real != src_real
+                and old_real.lower().endswith(APPIMAGE_EXTS)
+                and os.path.isfile(old_real)
+            ):
+                try:
+                    os.unlink(old_real)
+                    if log_cb:
+                        log_cb(_("Removed previous AppImage file: {path}").format(path=old_real))
+                except OSError:
+                    pass
 
     if progress_cb:
         progress_cb(0.80, _("Installing application icon…"))
@@ -1043,9 +1096,22 @@ def install_appimage(
                 old_ico.unlink()
             except OSError:
                 pass
-    if icon_data and icon_ext:
-        ico_file = icons_dir / f"{info.app_id}{icon_ext.lower()}"
-        ico_file.write_bytes(icon_data)
+    clean_icon_ext = (icon_ext or "").lower()
+    if icon_data and clean_icon_ext in SUPPORTED_ICON_EXTS:
+        ico_file = icons_dir / f"{info.app_id}{clean_icon_ext}"
+        ico_fd, ico_tmp_name = tempfile.mkstemp(prefix=f".{info.app_id}.", suffix=f"{clean_icon_ext}.tmp", dir=icons_dir)
+        ico_tmp = Path(ico_tmp_name)
+        try:
+            with os.fdopen(ico_fd, "wb") as ico_fh:
+                ico_fh.write(icon_data)
+            os.chmod(ico_tmp, 0o644)
+            os.replace(ico_tmp, ico_file)
+        except Exception:
+            try:
+                ico_tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
         icon_path = str(ico_file)
         if log_cb:
             log_cb(_("Saved icon: {path}").format(path=icon_path))
@@ -1060,9 +1126,11 @@ def install_appimage(
         extract_and_run=extract_and_run,
         no_sandbox=no_sandbox,
     )
-    tmp_desktop = desktop_path.with_suffix(f".desktop.tmp.{os.getpid()}")
+    dt_fd, dt_tmp_name = tempfile.mkstemp(prefix=f".{info.app_id}.", suffix=".desktop.tmp", dir=desktop_dir)
+    tmp_desktop = Path(dt_tmp_name)
     try:
-        tmp_desktop.write_text(desktop_content, encoding="utf-8")
+        with os.fdopen(dt_fd, "w", encoding="utf-8") as dt_fh:
+            dt_fh.write(desktop_content)
         os.chmod(tmp_desktop, 0o644)
         os.replace(tmp_desktop, desktop_path)
     except Exception:
@@ -1142,6 +1210,8 @@ def discover_installed_appimages(
         entry = parse_desktop_fn(text) if parse_desktop_fn is not None else _parse_desktop_basic(text)
         managed = _is_managed_appimage_entry(entry)
         appimage_path = _get_managed_meta(entry, "AppImage-Path") if managed else ""
+        if appimage_path and not appimage_path.lower().endswith(APPIMAGE_EXTS):
+            appimage_path = ""
         if not appimage_path:
             appimage_path = _extract_appimage_path_from_exec(entry.get("Exec", ""))
         if not appimage_path or not os.path.isfile(appimage_path):
@@ -1227,6 +1297,8 @@ def _protected_user_roots(
     cfg: Path | None = None,
     data: Path | None = None,
     cache: Path | None = None,
+    *,
+    include_host_defaults: bool = True,
 ) -> set[str]:
     roots = [
         home,
@@ -1234,17 +1306,23 @@ def _protected_user_roots(
         home / ".local",
         home / ".local" / "share",
         home / ".cache",
-        user_applications_dir(),
-        user_appimage_icons_dir(),
-        appimage_apps_dir(),
+        home / ".local" / "share" / "applications",
+        home / ".local" / "share" / "icons" / "apppilot-appimage",
+        home / "Applications",
     ]
+    if include_host_defaults:
+        roots.extend([
+            user_applications_dir(),
+            user_appimage_icons_dir(),
+            appimage_apps_dir(),
+        ])
+        for env_key in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"):
+            raw = os.environ.get(env_key, "").strip()
+            if raw:
+                roots.append(Path(raw))
     for extra in (cfg, data, cache):
         if extra is not None:
             roots.append(extra)
-    for env_key in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"):
-        raw = os.environ.get(env_key, "").strip()
-        if raw:
-            roots.append(Path(raw))
     return {os.path.realpath(str(p)) for p in roots}
 
 
@@ -1263,7 +1341,7 @@ def discover_appimage_data_dirs(
     cfg = config_home if config_home is not None else Path(os.environ.get("XDG_CONFIG_HOME") or (home / ".config"))
     data = data_home if data_home is not None else Path(os.environ.get("XDG_DATA_HOME") or (home / ".local" / "share"))
     cache = cache_home if cache_home is not None else Path(os.environ.get("XDG_CACHE_HOME") or (home / ".cache"))
-    protected = _protected_user_roots(home, cfg, data, cache)
+    protected = _protected_user_roots(home, cfg, data, cache, include_host_defaults=(home_dir is None))
 
     found: list[str] = []
     seen_real: set[str] = set()
@@ -1315,18 +1393,29 @@ def _is_safe_appimage_data_dir(
     if not dpath or os.path.islink(dpath) or not os.path.isdir(dpath):
         return False
     real = os.path.realpath(dpath)
-    if appimage_path:
-        sidecars = {
-            os.path.realpath(f"{appimage_path}.home"),
-            os.path.realpath(f"{appimage_path}.config"),
-        }
-        if real in sidecars:
-            return True
+    if real == os.sep:
+        return False
     home = home_dir if home_dir is not None else Path.home()
     home_real = os.path.realpath(str(home))
+    cfg = Path(os.environ.get("XDG_CONFIG_HOME") or (home / ".config")) if home_dir is None else (home / ".config")
+    data = Path(os.environ.get("XDG_DATA_HOME") or (home / ".local" / "share")) if home_dir is None else (home / ".local" / "share")
+    cache = Path(os.environ.get("XDG_CACHE_HOME") or (home / ".cache")) if home_dir is None else (home / ".cache")
+    protected = _protected_user_roots(home, cfg, data, cache, include_host_defaults=(home_dir is None))
+    if real in protected or any(p.startswith(real + os.sep) for p in protected):
+        return False
+    if appimage_path:
+        sidecars: set[str] = set()
+        for suffix in (".home", ".config"):
+            sc = f"{appimage_path}{suffix}"
+            if not os.path.islink(sc) and os.path.isdir(sc):
+                sidecars.add(os.path.realpath(sc))
+        if real in sidecars:
+            return True
     if not real.startswith(home_real + os.sep):
         return False
-    if real in _protected_user_roots(home):
+    # Non-sidecar directories must be direct children of XDG config/data/cache roots.
+    allowed_parents = {os.path.realpath(str(p)) for p in (cfg, data, cache)}
+    if os.path.dirname(real) not in allowed_parents:
         return False
     return True
 
@@ -1340,7 +1429,7 @@ def uninstall_appimage(
 ) -> tuple[bool, str]:
     """Remove an AppImage binary, its desktop shortcut, its managed icon, and optional data dirs."""
     errors: list[str] = []
-    if desktop_path and os.path.isfile(desktop_path):
+    if desktop_path and desktop_path.lower().endswith(".desktop") and os.path.isfile(desktop_path):
         try:
             os.unlink(desktop_path)
             if log_cb:
@@ -1348,7 +1437,7 @@ def uninstall_appimage(
         except OSError as exc:
             errors.append(str(exc))
 
-    if appimage_path and os.path.isfile(appimage_path):
+    if appimage_path and appimage_path.lower().endswith(APPIMAGE_EXTS) and os.path.isfile(appimage_path):
         try:
             os.unlink(appimage_path)
             if log_cb:
@@ -1404,6 +1493,8 @@ def has_flathub_remote(scope: str = "user", *, include_disabled: bool = False) -
             cmd,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=10,
             env=env,
         )
@@ -1425,6 +1516,8 @@ def _query_flatpak_installed_map() -> dict[str, tuple[str, str, str]]:
             ["flatpak", "list", "--app", "--columns=application,version,branch,installation"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=10,
             env=env,
         )
@@ -1473,6 +1566,8 @@ def inspect_flatpak_file(path: str) -> FlatpakInfo:
     icon_url = ""
 
     if file_kind == "flatpakref":
+        if file_size_bytes > MAX_DESKTOP_BYTES:
+            raise ValueError(_("Invalid .flatpakref file: file is too large"))
         try:
             content = Path(real).read_text(encoding="utf-8", errors="replace")
         except OSError as exc:
@@ -1595,6 +1690,9 @@ def resolve_flatpak_icon(app_id: str, scope: str, desktop_icon: str = "") -> str
         return ""
     if os.path.isabs(tok) and os.path.isfile(tok):
         return tok
+    if "/" in tok or ".." in tok:
+        return tok
+    esc_tok = glob.escape(tok)
     for share in _flatpak_export_roots(scope):
         hicolor = share / "icons" / "hicolor"
         for sub in ("scalable", "256x256", "128x128", "512x512", "64x64", "48x48"):
@@ -1603,7 +1701,7 @@ def resolve_flatpak_icon(app_id: str, scope: str, desktop_icon: str = "") -> str
                 if cand.is_file():
                     return str(cand)
         if hicolor.is_dir():
-            for match in hicolor.glob(f"*/apps/{tok}.*"):
+            for match in hicolor.glob(f"*/apps/{esc_tok}.*"):
                 if match.is_file() and match.suffix.lower() in SUPPORTED_ICON_EXTS:
                     return str(match)
     return tok
@@ -1628,6 +1726,8 @@ def discover_installed_flatpaks(
             ],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=15,
             env=env,
         )
@@ -1768,6 +1868,8 @@ def discover_installed_snaps(
             ["snap", "list", "--color=never"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=15,
             env=env,
         )

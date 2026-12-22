@@ -145,25 +145,30 @@ import apppilot_formats as fmt  # noqa: E402
 
 _upd_mod = None
 _srch_mod = None
+_MOD_LOCK = threading.Lock()
 
 
 def _get_upd():
     global _upd_mod
     if _upd_mod is None:
-        import apppilot_updates as _u
+        with _MOD_LOCK:
+            if _upd_mod is None:
+                import apppilot_updates as _u
 
-        _u.set_translator(_)
-        _upd_mod = _u
+                _u.set_translator(_)
+                _upd_mod = _u
     return _upd_mod
 
 
 def _get_srch():
     global _srch_mod
     if _srch_mod is None:
-        import apppilot_search as _s
+        with _MOD_LOCK:
+            if _srch_mod is None:
+                import apppilot_search as _s
 
-        _s.set_translator(_)
-        _srch_mod = _s
+                _s.set_translator(_)
+                _srch_mod = _s
     return _srch_mod
 
 
@@ -1362,7 +1367,7 @@ def inspect_deb_payload(
             proc.stdout.close()
         except OSError:
             pass
-        if stopped_early and proc.poll() is None:
+        if proc.poll() is None:
             proc.terminate()
         try:
             proc.wait(timeout=2)
@@ -2637,6 +2642,11 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._appimage_update_html_url = ""
         self._appimage_update_version = ""
         self._finish_action_seq = 0
+        self._active_action_seq = 0
+        self._preserve_next_log = False
+        self._active_debconf_dialog: Adw.Dialog | None = None
+        self._active_conffile_dialog: Adw.AlertDialog | None = None
+        self._log_end_mark: Gtk.TextMark | None = None
         self._uninstall_progress_dialog: Adw.Dialog | None = None
         self._uninstall_progress_label: Gtk.Label | None = None
         self._uninstall_progress_bar: Gtk.ProgressBar | None = None
@@ -2674,6 +2684,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.search_loading = False
         self.search_notes: dict[str, str] = {}
         self._search_seq = 0
+        self._search_icon_render_seq = 0
         self._sidebar_syncing = False
         self._sidebar_narrow = False
         self._breakpoint_installed = False
@@ -2692,6 +2703,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._flathub_guard = False
         self._flathub_status_cache: bool | None = None
         self._flathub_refresh_seq = 0
+        self._flathub_toggle_seq = 0
         self._search_hero_logo_loaded = False
         self.color_scheme = apply_color_scheme(settings.get("color_scheme", "system"))
         self.app_language = normalize_language(settings.get("language", "system"))
@@ -2836,6 +2848,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         grp_sys.add(flathub_row)
         if self._flathub_status_cache is not None:
             self._apply_flathub_switch(self._flathub_status_cache)
+        else:
+            self.flathub_switch.set_sensitive(False)
         content.append(grp_sys)
 
         self.settings_progress_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -4232,7 +4246,10 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._sync_search_loading_ui()
 
         def worker() -> None:
-            items, notes = _get_srch().search_store_apps(query)
+            try:
+                items, notes = _get_srch().search_store_apps(query)
+            except Exception as exc:
+                items, notes = [], {"search": str(exc)}
             GLib.idle_add(self._on_search_results_loaded, seq, query, items, notes)
 
         threading.Thread(target=worker, daemon=True).start()
@@ -4270,9 +4287,11 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         return by_key, set(by_key.keys())
 
     def _render_search_results(self) -> None:
+        self._search_icon_render_seq += 1
+        render_seq = self._search_icon_render_seq
         self._sync_search_loading_ui()
         errs = []
-        for key, label in (("apt", "APT"), ("flatpak", "Flatpak"), ("snap", "Snap")):
+        for key, label in (("apt", "APT"), ("flatpak", "Flatpak"), ("snap", "Snap"), ("search", _("Search"))):
             err = self.search_notes.get(key, "")
             if err:
                 errs.append(f"{label}: {err}")
@@ -4362,7 +4381,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self.search_results_list.append(row)
 
         if pending_snap_icons:
-            self._fetch_search_snap_icons_async(self._search_seq, pending_snap_icons)
+            self._fetch_search_snap_icons_async(self._search_seq, render_seq, pending_snap_icons)
 
     def _make_scaled_file_icon_widget(self, path: str) -> Gtk.Image | None:
         try:
@@ -4407,12 +4426,12 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         return img
 
     def _fetch_search_snap_icons_async(
-        self, seq: int, pending: list[tuple[srch.SearchResult, Gtk.Image]]
+        self, seq: int, render_seq: int, pending: list[tuple[srch.SearchResult, Gtk.Image]]
     ) -> None:
         from concurrent.futures import ThreadPoolExecutor
 
         def apply_icon(item: srch.SearchResult, img: Gtk.Image, path: str) -> bool:
-            if seq != self._search_seq:
+            if seq != self._search_seq or render_seq != self._search_icon_render_seq:
                 return False
             img.remove_css_class("search-icon-placeholder")
             if path:
@@ -4433,7 +4452,10 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         def worker() -> None:
             def _one(pair: tuple[srch.SearchResult, Gtk.Image]) -> None:
                 item, img = pair
-                local_path = _get_srch().download_snap_icon(item.icon_url)
+                try:
+                    local_path = _get_srch().download_snap_icon(item.icon_url)
+                except Exception:
+                    local_path = ""
                 GLib.idle_add(apply_icon, item, img, local_path)
 
             with ThreadPoolExecutor(max_workers=6) as pool:
@@ -4460,6 +4482,24 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         def worker(emit_log, emit_progress) -> int:
             env = os.environ.copy()
             env["LC_ALL"] = "C.UTF-8"
+            if remote.lower() == "flathub" and not fmt.has_flathub_remote("user"):
+                emit_progress(0.05, _("Adding Flathub repository (user)…"))
+                add_cmd = [
+                    "flatpak",
+                    "remote-add",
+                    "--user",
+                    "--if-not-exists",
+                    "flathub",
+                    fmt.FLATHUB_REPO_URL,
+                ]
+                emit_log("$ " + " ".join(add_cmd), True)
+                r_add = subprocess.run(add_cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
+                if r_add.stdout:
+                    emit_log(r_add.stdout.rstrip(), True)
+                if r_add.stderr:
+                    emit_log(r_add.stderr.rstrip(), True)
+                if r_add.returncode != 0:
+                    return r_add.returncode
             cmd = ["flatpak", "install", "--user", "-y", "--noninteractive", remote, item.package]
             emit_log("$ " + " ".join(cmd), True)
             emit_progress(0.1, _("Installing Flatpak application…"))
@@ -4468,18 +4508,26 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 bufsize=1,
                 env=env,
             )
             assert proc.stdout is not None
-            for raw in proc.stdout:
-                line = raw.rstrip("\r\n")
-                if not line:
-                    continue
-                emit_log(line, True)
-                frac, clean = fmt.parse_flatpak_progress(line)
-                if frac is not None:
-                    emit_progress(frac, clean)
+            try:
+                for raw in proc.stdout:
+                    line = raw.rstrip("\r\n")
+                    if not line:
+                        continue
+                    emit_log(line, True)
+                    frac, clean = fmt.parse_flatpak_progress(line)
+                    if frac is not None:
+                        emit_progress(frac, clean)
+            finally:
+                try:
+                    proc.stdout.close()
+                except OSError:
+                    pass
             return proc.wait()
 
         self._start_unprivileged_task("flatpak-remote-install", _("Installing Flatpak application…"), worker)
@@ -4768,18 +4816,26 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 bufsize=1,
                 env=env,
             )
             assert proc.stdout is not None
-            for raw in proc.stdout:
-                line = raw.rstrip("\r\n")
-                if not line:
-                    continue
-                emit_log(line, True)
-                frac, clean = fmt.parse_flatpak_progress(line)
-                if frac is not None:
-                    emit_progress(frac, clean)
+            try:
+                for raw in proc.stdout:
+                    line = raw.rstrip("\r\n")
+                    if not line:
+                        continue
+                    emit_log(line, True)
+                    frac, clean = fmt.parse_flatpak_progress(line)
+                    if frac is not None:
+                        emit_progress(frac, clean)
+            finally:
+                try:
+                    proc.stdout.close()
+                except OSError:
+                    pass
             return proc.wait()
 
         self._start_unprivileged_task("flatpak-user-update", _("Updating Flatpak packages…"), worker)
@@ -5304,6 +5360,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                     deferred_purge = confirm_deferred
                     confirm_deferred = None
                     if deferred_purge is not None:
+                        if self.busy:
+                            return False
                         if ok and not extra_removed:
                             self._start_mixed_uninstall(apps, purge=deferred_purge, ai_data_map=ai_data_map)
                         else:
@@ -5386,6 +5444,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             model = dialog.open_multiple_finish(result)
         except GLib.Error:
             return
+        if self.busy:
+            return
         paths: list[str] = []
         for idx in range(model.get_n_items()):
             gf = model.get_item(idx)
@@ -5406,6 +5466,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         try:
             gfile = dialog.select_folder_finish(result)
         except GLib.Error:
+            return
+        if self.busy:
             return
         path = gfile.get_path()
         if path:
@@ -5617,6 +5679,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             gfile = dialog.select_folder_finish(result)
         except GLib.Error:
             return
+        if self.busy:
+            return
         path = gfile.get_path()
         if path:
             self._set_appimage_install_dir(Path(path))
@@ -5717,6 +5781,11 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.load_targets([path])
 
     def load_targets(self, raw_paths: list[str]) -> None:
+        if self.busy:
+            return
+        cleaned = [p for p in raw_paths if p]
+        if not cleaned:
+            return
         self._cancel_batch_sim_timer()
         self.banner.set_revealed(False)
         self.banner_action_kind = ""
@@ -5726,10 +5795,6 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.log_expander.set_subtitle(esc(_("Not run yet")))
         self.log_expander.set_expanded(False)
         self.log_group.set_visible(False)
-
-        cleaned = [p for p in raw_paths if p]
-        if not cleaned:
-            return
         kinds = [fmt.detect_target_kind(p) for p in cleaned]
         if len(cleaned) == 1 and kinds[0] == "appimage":
             self._load_appimage(cleaned[0])
@@ -5929,6 +5994,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
 
     def _schedule_batch_simulate(self) -> None:
         self._cancel_batch_sim_timer()
+        self._batch_sim_seq += 1
+        self.batch_sim_result = None
         self._batch_sim_timer_id = GLib.timeout_add(180, self._on_batch_sim_timer)
 
     def _on_batch_sim_timer(self) -> bool:
@@ -6124,12 +6191,12 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             "rc": _("Install Package"),
         }
         self.primary_btn.set_label(btn_labels.get(info.relation, _("Install")))
-        self.primary_btn.set_sensitive(True)
+        self.primary_btn.set_sensitive(not self.busy)
 
         can_remove = info.relation in ("upgrade", "same", "downgrade", "partial", "rc")
         self.remove_btn.set_label(_("Purge Config") if info.relation == "rc" else _("Uninstall"))
         self.remove_btn.set_visible(can_remove)
-        self.remove_btn.set_sensitive(can_remove)
+        self.remove_btn.set_sensitive(can_remove and not self.busy)
 
         if info.relation == "rc":
             ver_text = (
@@ -6270,8 +6337,14 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         GLib.idle_add(self._rebuild_ui_preserving_state)
 
     def _rebuild_ui_preserving_state(self) -> bool:
+        if self.busy:
+            return False
         visible_page = self.stack.get_visible_child_name() or "empty"
         error_desc = self.error_page.get_description() or ""
+        saved_banner_revealed = self.banner.get_revealed()
+        saved_banner_title = self.banner.get_title() or ""
+        saved_banner_btn = self.banner.get_button_label() or ""
+        saved_banner_kind = self.banner_action_kind
         log_start, log_end = self.log_buffer.get_bounds()
         saved_log = self.log_buffer.get_text(log_start, log_end, True)
         log_expanded = self.log_expander.get_expanded()
@@ -6312,6 +6385,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             GLib.source_remove(self._installed_defer_idle_id)
             self._installed_defer_idle_id = 0
         self._deferred_installed_apps = []
+        self._log_end_mark = None
 
         self._build_ui()
         self._refresh_default_handler_prompt()
@@ -6333,59 +6407,9 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.search_loaded = saved_srch_loaded
         self.search_notes = saved_srch_notes
         self._sync_updates_nav_badge()
+        self._batch_checks = {}
 
-        if visible_page == "installed":
-            if saved_batch and len(saved_batch) > 1:
-                self.deb_info = None
-                self.batch_items = saved_batch
-                self.batch_selected = saved_batch_selected
-                self.batch_dir = saved_batch_dir
-                self.batch_sim_result = saved_batch_sim
-                self.info_group.set_visible(False)
-                self.desc_group.set_visible(False)
-                self.batch_group.set_visible(True)
-                self._set_batch_hero_icon()
-                self._populate_batch_list()
-                self._render_batch_summary()
-            elif saved_appimage is not None:
-                self.appimage_info = saved_appimage
-                self._render_appimage_info(saved_appimage)
-                self.appimage_fuse_switch.set_active(saved_ai_fuse)
-                self.appimage_nosandbox_switch.set_active(saved_ai_nosandbox)
-            elif saved_flatpak is not None:
-                self.flatpak_info = saved_flatpak
-                self._render_flatpak_info(saved_flatpak)
-            elif saved_info is not None:
-                self.deb_info = saved_info
-                self.batch_items = []
-                self.info_group.set_visible(True)
-                self.batch_group.set_visible(False)
-                self.dep_group.set_visible(False)
-                self.appimage_opts_group.set_visible(False)
-                self.row_maintainer.set_title(esc(_("Maintainer")))
-                self._set_hero_icon(saved_info.extracted_icon)
-                self._render_info(saved_info)
-            self._switch_to_page("installed")
-            if self.installed_loaded:
-                self._render_installed_apps()
-                self._reload_installed_apps(force=True)
-            elif self.installed_loading:
-                self._sync_installed_loading_ui()
-            else:
-                self._render_installed_apps()
-        elif visible_page == "main" and saved_appimage is not None:
-            self._clear_loaded_targets()
-            self.appimage_info = saved_appimage
-            self._render_appimage_info(saved_appimage)
-            self.appimage_fuse_switch.set_active(saved_ai_fuse)
-            self.appimage_nosandbox_switch.set_active(saved_ai_nosandbox)
-            self._switch_to_page("main")
-        elif visible_page == "main" and saved_flatpak is not None:
-            self._clear_loaded_targets()
-            self.flatpak_info = saved_flatpak
-            self._render_flatpak_info(saved_flatpak)
-            self._switch_to_page("main")
-        elif visible_page == "main" and len(saved_batch) > 1:
+        if saved_batch and len(saved_batch) > 1:
             self.deb_info = None
             self.batch_items = saved_batch
             self.batch_selected = saved_batch_selected
@@ -6406,8 +6430,17 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 )
             self.appimage_opts_group.set_visible(False)
             self.dep_expander.set_expanded(dep_expanded and self.dep_group.get_visible())
-            self._switch_to_page("main")
-        elif visible_page == "main" and saved_info is not None:
+        elif saved_appimage is not None:
+            self._clear_loaded_targets()
+            self.appimage_info = saved_appimage
+            self._render_appimage_info(saved_appimage)
+            self.appimage_fuse_switch.set_active(saved_ai_fuse)
+            self.appimage_nosandbox_switch.set_active(saved_ai_nosandbox)
+        elif saved_flatpak is not None:
+            self._clear_loaded_targets()
+            self.flatpak_info = saved_flatpak
+            self._render_flatpak_info(saved_flatpak)
+        elif saved_info is not None:
             self.deb_info = saved_info
             self.batch_items = []
             self.info_group.set_visible(True)
@@ -6420,6 +6453,19 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             if saved_info.sim_ok or saved_info.sim_error:
                 self._on_simulate_done(saved_seq, saved_info)
             self.dep_expander.set_expanded(dep_expanded and self.dep_group.get_visible())
+
+        if visible_page == "installed":
+            self._switch_to_page("installed")
+            if self.installed_loaded:
+                self._render_installed_apps()
+                self._reload_installed_apps(force=True)
+            elif self.installed_loading:
+                self._sync_installed_loading_ui()
+            else:
+                self._render_installed_apps()
+        elif visible_page == "main" and (
+            saved_appimage is not None or saved_flatpak is not None or len(saved_batch) > 1 or saved_info is not None
+        ):
             self._switch_to_page("main")
         elif visible_page == "updates":
             self._switch_to_page("updates")
@@ -6440,6 +6486,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             else:
                 self._reload_installed_apps()
 
+        if saved_banner_revealed and saved_banner_title:
+            self._show_banner(saved_banner_title, saved_banner_btn, saved_banner_kind)
         if saved_log:
             self.log_buffer.set_text(saved_log)
         if log_visible:
@@ -6481,7 +6529,10 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         bin_path = str((_SELF_DIR / "apppilot").resolve())
 
         def worker() -> None:
-            ok, err = _get_upd().set_update_timer_enabled(desired, bin_path)
+            try:
+                ok, err = _get_upd().set_update_timer_enabled(desired, bin_path)
+            except Exception as exc:
+                ok, err = False, str(exc)
             GLib.idle_add(self._on_update_notify_timer_done, desired, ok, err)
 
         threading.Thread(target=worker, daemon=True).start()
@@ -6511,10 +6562,11 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self._start_update_notify_timer(pending)
             return False
         self._update_notify_busy = False
-        if not ok and pending is None:
+        if pending is None:
             self._update_notify_guard = True
             self.update_notify_switch.set_active(self.update_notify_enabled)
             self._update_notify_guard = False
+        if not ok and pending is None:
             self.toast_overlay.add_toast(
                 Adw.Toast(title=_("Failed to update background timer: {err}").format(err=err or _("Unknown error")))
             )
@@ -6544,13 +6596,15 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._flathub_guard = True
         self.flathub_switch.set_active(ready)
         self._flathub_guard = False
-        self.flathub_switch.set_sensitive(not self.busy)
+        self.flathub_switch.set_sensitive((not self.busy) and (self._flathub_status_cache is not None))
 
     def _refresh_flathub_status(self) -> None:
         if not hasattr(self, "flathub_switch"):
             return
         if self._flathub_status_cache is not None:
             self._apply_flathub_switch(self._flathub_status_cache)
+        else:
+            self.flathub_switch.set_sensitive(False)
         self._flathub_refresh_seq += 1
         seq = self._flathub_refresh_seq
 
@@ -6589,38 +6643,60 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         if self._flathub_guard or self.busy:
             return
         desired = bool(switch.get_active())
-        if desired:
-            if not fmt.is_flatpak_installed():
-                self._start_privileged_action("setup-flatpak", ["flatpak"])
-                return
-            if fmt.has_flathub_remote("system", include_disabled=True):
-                self._start_privileged_action("flatpak-enable-flathub", ["flathub"])
-                return
-            if fmt.has_flathub_remote("user", include_disabled=True):
-                self._run_user_flatpak_remote_cmd(
-                    "flatpak-enable-flathub",
-                    ["flatpak", "remote-modify", "--user", "--enable", "flathub"],
-                    _("Enabling Flathub repository…"),
-                )
-                return
-            self._run_user_flatpak_remote_cmd(
-                "flatpak-add-flathub",
-                ["flatpak", "remote-add", "--if-not-exists", "--user", "flathub", fmt.FLATHUB_REPO_URL],
-                _("Adding Flathub repository…"),
-            )
-            return
+        self._flathub_toggle_seq += 1
+        seq = self._flathub_toggle_seq
+        switch.set_sensitive(False)
 
-        if fmt.has_flathub_remote("system"):
-            self._start_privileged_action("flatpak-disable-flathub", ["flathub"])
-            return
-        if fmt.has_flathub_remote("user"):
-            self._run_user_flatpak_remote_cmd(
-                "flatpak-disable-flathub",
-                ["flatpak", "remote-modify", "--user", "--disable", "flathub"],
-                _("Disabling Flathub repository…"),
-            )
-            return
-        self._refresh_flathub_status()
+        def worker() -> None:
+            if desired:
+                if not fmt.is_flatpak_installed():
+                    decision = ("priv", "setup-flatpak", ["flatpak"], "")
+                elif fmt.has_flathub_remote("system", include_disabled=True):
+                    decision = ("priv", "flatpak-enable-flathub", ["flathub"], "")
+                elif fmt.has_flathub_remote("user", include_disabled=True):
+                    decision = (
+                        "user",
+                        "flatpak-enable-flathub",
+                        ["flatpak", "remote-modify", "--user", "--enable", "flathub"],
+                        _("Enabling Flathub repository…"),
+                    )
+                else:
+                    decision = (
+                        "user",
+                        "flatpak-add-flathub",
+                        ["flatpak", "remote-add", "--if-not-exists", "--user", "flathub", fmt.FLATHUB_REPO_URL],
+                        _("Adding Flathub repository…"),
+                    )
+            else:
+                if fmt.has_flathub_remote("system"):
+                    decision = ("priv", "flatpak-disable-flathub", ["flathub"], "")
+                elif fmt.has_flathub_remote("user"):
+                    decision = (
+                        "user",
+                        "flatpak-disable-flathub",
+                        ["flatpak", "remote-modify", "--user", "--disable", "flathub"],
+                        _("Disabling Flathub repository…"),
+                    )
+                else:
+                    decision = ("refresh", "", [], "")
+
+            def apply_decision() -> bool:
+                if seq != self._flathub_toggle_seq or self.busy:
+                    if hasattr(self, "flathub_switch"):
+                        self.flathub_switch.set_sensitive((not self.busy) and (self._flathub_status_cache is not None))
+                    return False
+                mode, act, payload, phase = decision
+                if mode == "priv":
+                    self._start_privileged_action(act, payload)
+                elif mode == "user":
+                    self._run_user_flatpak_remote_cmd(act, payload, phase)
+                else:
+                    self._refresh_flathub_status()
+                return False
+
+            GLib.idle_add(apply_decision)
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def _on_menu_about_clicked(self, _btn: Gtk.Button) -> None:
         self._on_about_activated(None, None)
@@ -6812,7 +6888,10 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             ver, dl_url, html_url = info
 
             def show() -> bool:
-                if self.busy:
+                if self.busy or (
+                    self.banner.get_revealed()
+                    and self.banner_action_kind in ("restart-app", "repair-dpkg")
+                ):
                     return False
                 self._appimage_update_version = ver
                 self._appimage_update_url = dl_url
@@ -6845,10 +6924,21 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         def worker(emit_log, emit_progress) -> int:
             emit_log(f"Downloading {dl_url} -> {appimage}", True)
             emit_progress(None, _("Downloading AppPilot update…"))
+            last_pct = [-1]
+
+            def _throttled(f: float | None, t: str) -> None:
+                if f is None or f >= 1.0:
+                    emit_progress(f, t)
+                    return
+                pct = int(f * 50)
+                if pct != last_pct[0]:
+                    last_pct[0] = pct
+                    emit_progress(f, t)
+
             ok, err = _get_upd().download_and_replace_appimage(
                 dl_url,
                 appimage,
-                progress_cb=lambda f, t: emit_progress(f, t),
+                progress_cb=_throttled,
             )
             if not ok:
                 emit_log(_("AppImage update failed: {err}").format(err=err), True)
@@ -6860,16 +6950,17 @@ class DebInstallerWindow(Adw.ApplicationWindow):
     def _restart_app(self) -> None:
         appimage = os.environ.get("APPIMAGE", "").strip()
         cmd = [appimage] if (appimage and os.path.isfile(appimage)) else [str((_SELF_DIR / "apppilot").resolve())]
+        app = self.get_application()
+        if app is not None:
+            app._pending_restart_cmd = cmd  # type: ignore[attr-defined]
+            app.quit()
+            return
         try:
             subprocess.Popen(cmd, start_new_session=True)
         except OSError as exc:
             self.toast_overlay.add_toast(
                 Adw.Toast(title=_("Failed to restart AppPilot: {err}").format(err=exc))
             )
-            return
-        app = self.get_application()
-        if app is not None:
-            app.quit()
 
     def _show_self_updated_restart_banner(self) -> None:
         self._show_banner(
@@ -6882,7 +6973,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         if self.last_action == "self-update-appimage":
             return True
         if self.last_action in ("apt-upgrade", "update-apt-upgrade"):
-            return "apppilot" in self.last_targets
+            return any(t == "--all" or t == "apppilot" or t.startswith("apppilot:") for t in self.last_targets)
         if self.last_action in (
             "install",
             "reinstall",
@@ -6925,7 +7016,16 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         elif kind == "update-retry":
             if self.last_action in ("install-fuse2", "setup-flatpak"):
                 self._start_privileged_action(f"update-{self.last_action}", "-")
-            elif self.deb_info or self._is_batch():
+            elif self.last_action == "apt-install" and self.last_targets:
+                self._start_privileged_action("update-apt-install", self.last_targets)
+            elif self.last_action in (
+                "install",
+                "reinstall",
+                "downgrade",
+                "update-install",
+                "update-reinstall",
+                "update-downgrade",
+            ) and (self.deb_info or self._is_batch()):
                 base = self._desired_install_action()
                 self._confirm_and_run_install(f"update-{base}")
 
@@ -7103,6 +7203,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             effective_pkgs: list[str],
             deferred: tuple[str, bool],
         ) -> None:
+            if self.busy:
+                return
             resp, purge = deferred
             if not has_finding:
                 self._on_remove_confirmed(resp, purge, effective_pkgs)
@@ -7541,7 +7643,12 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self.progress_icon.add_css_class("error")
 
     def _set_busy(
-        self, busy: bool, *, wait_message: str | None = None, interactive_pty: bool = False
+        self,
+        busy: bool,
+        *,
+        wait_message: str | None = None,
+        interactive_pty: bool = False,
+        clear_log: bool = True,
     ) -> None:
         self.busy = busy
         if self._is_batch():
@@ -7574,7 +7681,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.sidebar_list.set_sensitive(not busy)
         self.sidebar_pkg_list.set_sensitive(not busy)
         if hasattr(self, "flathub_switch"):
-            self.flathub_switch.set_sensitive(not busy)
+            self.flathub_switch.set_sensitive((not busy) and (self._flathub_status_cache is not None))
         self._sync_installed_loading_ui()
         self._sync_updates_loading_ui()
         self.updates_list.set_sensitive(not busy)
@@ -7590,6 +7697,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.update_notify_switch.set_sensitive(not busy)
         self.pty_bar.set_visible(busy and interactive_pty)
         if busy:
+            self._active_action_seq += 1
             cur_page = self.stack.get_visible_child_name()
             self._exec_owner_page = cur_page if cur_page in ("installed", "updates", "search", "settings") else "main"
             self.banner.set_revealed(False)
@@ -7599,18 +7707,19 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 "running", wait_message or _("Waiting for administrator authorization…"), None
             )
             self.log_group.set_visible(self._uninstall_progress_dialog is None)
-            if not self._action_queue:
+            if clear_log and not self._preserve_next_log:
                 self.log_buffer.set_text("")
+            self._preserve_next_log = False
             self.log_expander.set_subtitle(esc(_("Running…")))
 
-    def _start_unprivileged_task(self, action: str, label: str, worker_fn) -> None:
+    def _start_unprivileged_task(self, action: str, label: str, worker_fn, *, clear_log: bool = True) -> None:
         self.last_action = action
         self.last_targets = []
         self.last_target = ""
         self.last_rc = None
         self.progress_stage = action
         self.saw_install_dl = False
-        self._set_busy(True, wait_message=label, interactive_pty=False)
+        self._set_busy(True, wait_message=label, interactive_pty=False, clear_log=clear_log)
 
         def emit_log(text: str, newline: bool = True) -> None:
             GLib.idle_add(self._append_log, text, newline)
@@ -7647,7 +7756,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
 
         self._start_unprivileged_task("appimage-install", _("Installing AppImage…"), worker)
 
-    def _run_appimage_uninstall(self, items: list[tuple]) -> None:
+    def _run_appimage_uninstall(self, items: list[tuple], *, clear_log: bool = True) -> None:
         def worker(emit_log, emit_progress) -> int:
             all_ok = True
             total = max(1, len(items))
@@ -7671,7 +7780,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             emit_progress(1.0, _("Completed") if all_ok else _("Failed"))
             return 0 if all_ok else 1
 
-        self._start_unprivileged_task("appimage-remove", _("Removing AppImage…"), worker)
+        self._start_unprivileged_task("appimage-remove", _("Removing AppImage…"), worker, clear_log=clear_log)
 
     def _run_flatpak_install(self, info: fmt.FlatpakInfo) -> None:
         def worker(emit_log, emit_progress) -> int:
@@ -7711,23 +7820,31 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 bufsize=1,
                 env=env,
             )
             assert proc.stdout is not None
-            for raw in proc.stdout:
-                line = raw.rstrip("\r\n")
-                if not line:
-                    continue
-                emit_log(line, True)
-                frac, clean = fmt.parse_flatpak_progress(line)
-                if frac is not None:
-                    emit_progress(frac, clean)
+            try:
+                for raw in proc.stdout:
+                    line = raw.rstrip("\r\n")
+                    if not line:
+                        continue
+                    emit_log(line, True)
+                    frac, clean = fmt.parse_flatpak_progress(line)
+                    if frac is not None:
+                        emit_progress(frac, clean)
+            finally:
+                try:
+                    proc.stdout.close()
+                except OSError:
+                    pass
             return proc.wait()
 
         self._start_unprivileged_task("flatpak-install", _("Installing Flatpak application…"), worker)
 
-    def _run_flatpak_user_uninstall(self, app_ids: list[str], purge: bool) -> None:
+    def _run_flatpak_user_uninstall(self, app_ids: list[str], purge: bool, *, clear_log: bool = True) -> None:
         action = "flatpak-user-purge" if purge else "flatpak-user-remove"
 
         def worker(emit_log, emit_progress) -> int:
@@ -7744,21 +7861,29 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 bufsize=1,
                 env=env,
             )
             assert proc.stdout is not None
-            for raw in proc.stdout:
-                line = raw.rstrip("\r\n")
-                if not line:
-                    continue
-                emit_log(line, True)
-                frac, clean = fmt.parse_flatpak_progress(line)
-                if frac is not None:
-                    emit_progress(frac, clean)
+            try:
+                for raw in proc.stdout:
+                    line = raw.rstrip("\r\n")
+                    if not line:
+                        continue
+                    emit_log(line, True)
+                    frac, clean = fmt.parse_flatpak_progress(line)
+                    if frac is not None:
+                        emit_progress(frac, clean)
+            finally:
+                try:
+                    proc.stdout.close()
+                except OSError:
+                    pass
             return proc.wait()
 
-        self._start_unprivileged_task(action, _("Removing Flatpak application…"), worker)
+        self._start_unprivileged_task(action, _("Removing Flatpak application…"), worker, clear_log=clear_log)
 
     def _start_mixed_uninstall(
         self,
@@ -7767,6 +7892,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         purge: bool,
         ai_data_map: dict[str, list[str]] | None = None,
     ) -> None:
+        if self.busy:
+            return
         ai_items = [
             (
                 a.appimage_path,
@@ -7803,12 +7930,13 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                     self._uninstall_dialog_title(_("{count} apps").format(count=len(apps)))
                 )
         self._action_queue = queue
-        self._dispatch_next_queued_action()
+        self._dispatch_next_queued_action(clear_log=True)
 
-    def _dispatch_next_queued_action(self) -> bool:
+    def _dispatch_next_queued_action(self, *, clear_log: bool = False) -> bool:
         if not self._action_queue:
             return False
         act, payload = self._action_queue.pop(0)
+        self._preserve_next_log = not clear_log
         if act == "appimage-remove":
             self._run_appimage_uninstall(payload)  # type: ignore[arg-type]
         elif act in ("flatpak-user-remove", "flatpak-user-purge"):
@@ -7835,7 +7963,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             try:
                 proc.stdin.write(json.dumps(payload, ensure_ascii=False) + "\n")
                 proc.stdin.flush()
-            except OSError:
+            except (OSError, ValueError):
                 pass
 
     def _send_tty_input(self, data: str) -> None:
@@ -7849,7 +7977,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.pty_entry.set_text("")
         self._send_tty_input(text + "\n")
 
-    def _start_privileged_action(self, action: str, targets: str | list[str]) -> None:
+    def _start_privileged_action(self, action: str, targets: str | list[str], *, clear_log: bool = True) -> None:
         target_list = [targets] if isinstance(targets, str) else list(targets)
         self.last_action = action
         self.last_targets = target_list
@@ -7857,7 +7985,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.last_rc = None
         self.progress_stage = ""
         self.saw_install_dl = False
-        self._set_busy(True)
+        self._set_busy(True, clear_log=clear_log)
 
         cmd = ["pkexec", ROOT_HELPER]
         if self.app_language != "system":
@@ -7866,6 +7994,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         cmd.extend(target_list)
 
         def worker() -> None:
+            proc: subprocess.Popen | None = None
             try:
                 proc = subprocess.Popen(
                     cmd,
@@ -7873,6 +8002,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
                     text=True,
+                    encoding="utf-8",
+                    errors="replace",
                     bufsize=1,
                 )
                 self.active_proc = proc
@@ -7896,6 +8027,13 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 )
                 rc = 1
             finally:
+                if proc is not None:
+                    for pipe in (proc.stdout, proc.stdin):
+                        if pipe is not None and hasattr(pipe, "close"):
+                            try:
+                                pipe.close()
+                            except OSError:
+                                pass
                 self.active_proc = None
             GLib.idle_add(self._on_action_finished, rc)
 
@@ -7904,8 +8042,14 @@ class DebInstallerWindow(Adw.ApplicationWindow):
     def _append_log(self, text: str, newline: bool = True) -> bool:
         end_iter = self.log_buffer.get_end_iter()
         self.log_buffer.insert(end_iter, text + ("\n" if newline else ""))
-        mark = self.log_buffer.create_mark(None, self.log_buffer.get_end_iter(), False)
-        self.log_view.scroll_mark_onscreen(mark)
+        end_after = self.log_buffer.get_end_iter()
+        if self._log_end_mark is None:
+            self._log_end_mark = self.log_buffer.get_mark("apppilot-log-end")
+        if self._log_end_mark is None:
+            self._log_end_mark = self.log_buffer.create_mark("apppilot-log-end", end_after, False)
+        else:
+            self.log_buffer.move_mark(self._log_end_mark, end_after)
+        self.log_view.scroll_mark_onscreen(self._log_end_mark)
         return False
 
     def _handle_helper_msg(self, msg: dict) -> bool:
@@ -7953,12 +8097,18 @@ class DebInstallerWindow(Adw.ApplicationWindow):
     def _open_debconf_dialog(self, payload: dict) -> None:
         self._fallback_from_uninstall_dialog()
         self._set_progress_state("running", _("Waiting for package configuration…"), self.progress_fraction)
+        action_seq = self._active_action_seq
 
         def on_reply(req_id: int, code: int, answers: dict[str, str]) -> None:
+            if action_seq != self._active_action_seq or not self.busy:
+                return
+            self._active_debconf_dialog = None
             self._send_helper_msg({"type": "debconf_go_reply", "id": req_id, "code": code, "answers": answers})
             self._set_progress_state("running", _("Continuing installation…"), self.progress_fraction)
 
         dlg = DebconfDialog(payload, on_reply)
+        self._active_debconf_dialog = dlg
+        dlg.connect("closed", lambda _d: setattr(self, "_active_debconf_dialog", None) if self._active_debconf_dialog is _d else None)
         dlg.present(self)
 
     def _show_conffile_dialog(self, conffile: str) -> None:
@@ -7966,6 +8116,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             return
         self._fallback_from_uninstall_dialog()
         self.conffile_prompt_open = True
+        action_seq = self._active_action_seq
         self.log_expander.set_expanded(True)
         dialog = Adw.AlertDialog(
             heading=_("Configuration File Conflict"),
@@ -7981,10 +8132,15 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         dialog.set_response_appearance("replace", Adw.ResponseAppearance.DESTRUCTIVE)
         dialog.set_default_response("keep")
         dialog.set_close_response("keep")
-        dialog.connect("response", self._on_conffile_response)
+        self._active_conffile_dialog = dialog
+        dialog.connect("response", lambda d, r, seq=action_seq: self._on_conffile_response(d, r, seq))
         dialog.present(self)
 
-    def _on_conffile_response(self, _dialog: Adw.AlertDialog, response: str) -> None:
+    def _on_conffile_response(self, _dialog: Adw.AlertDialog, response: str, action_seq: int | None = None) -> None:
+        if self._active_conffile_dialog is _dialog:
+            self._active_conffile_dialog = None
+        if action_seq is not None and (action_seq != self._active_action_seq or not self.busy):
+            return
         self.conffile_prompt_open = False
         if response == "keep":
             self._send_tty_input("N\n")
@@ -8123,13 +8279,32 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self._dispatch_next_queued_action()
             return False
 
-        had_queue = bool(self._action_queue)
-        if rc != 0:
-            self._action_queue = []
+        self._action_queue = [] if rc != 0 else self._action_queue
+        self._active_action_seq += 1
+        for orphan_dlg in (self._active_debconf_dialog, self._active_conffile_dialog):
+            if orphan_dlg is not None:
+                try:
+                    orphan_dlg.force_close()
+                except Exception:
+                    pass
+        self._active_debconf_dialog = None
+        self._active_conffile_dialog = None
+        self.conffile_prompt_open = False
 
         self._set_busy(False)
         self.last_rc = rc
-        if rc in (126, 127):
+        is_unpriv = self.last_action in (
+            "appimage-install",
+            "appimage-remove",
+            "flatpak-install",
+            "flatpak-user-remove",
+            "flatpak-user-purge",
+            "flatpak-user-update",
+            "flatpak-remote-install",
+            "flatpak-add-flathub",
+            "self-update-appimage",
+        )
+        if rc in (126, 127) and not is_unpriv:
             self._close_uninstall_progress_dialog()
             self._set_progress_state("hidden")
             if self.log_buffer.get_char_count() == 0:
@@ -8141,7 +8316,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self.log_group.set_visible(True)
             self.log_expander.set_subtitle(esc(_("Error occurred; click to view details")))
             self.log_expander.set_expanded(True)
-            is_non_apt = self.last_action.startswith(("appimage-", "flatpak-", "snap-"))
+            is_non_apt = self.last_action.startswith(("appimage-", "flatpak-", "snap-")) or self.last_action == "self-update-appimage"
             if (
                 not self.banner.get_revealed()
                 and not is_non_apt
@@ -8154,27 +8329,36 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                     "update-retry",
                 )
 
+        restart_banner_active = False
         if rc == 0 and self._is_self_upgrade_action():
             self._show_self_updated_restart_banner()
+            restart_banner_active = True
         if rc == 0 and self.last_action in ("setup-flatpak", "update-setup-flatpak"):
             self._flatpak_setup_done_needs_relogin = True
             self.toast_overlay.add_toast(
                 Adw.Toast(title=_("Flatpak installed. Log out and back in once for menu shortcuts."))
             )
-        if rc == 0 and self.last_action == "flatpak-disable-flathub" and fmt.has_flathub_remote("user"):
-            try:
-                env_fp = os.environ.copy()
-                env_fp["LC_ALL"] = "C.UTF-8"
-                subprocess.run(
-                    ["flatpak", "remote-modify", "--user", "--disable", "flathub"],
-                    capture_output=True,
-                    text=True,
-                    timeout=10,
-                    env=env_fp,
-                )
-            except (OSError, subprocess.TimeoutExpired):
-                pass
-        if self.last_action in (
+        if rc == 0 and self.last_action == "flatpak-disable-flathub":
+            def _disable_user_flathub() -> None:
+                if fmt.has_flathub_remote("user"):
+                    try:
+                        env_fp = os.environ.copy()
+                        env_fp["LC_ALL"] = "C.UTF-8"
+                        subprocess.run(
+                            ["flatpak", "remote-modify", "--user", "--disable", "flathub"],
+                            capture_output=True,
+                            text=True,
+                            encoding="utf-8",
+                            errors="replace",
+                            timeout=10,
+                            env=env_fp,
+                        )
+                    except (OSError, subprocess.TimeoutExpired):
+                        pass
+                GLib.idle_add(self._refresh_flathub_status)
+
+            threading.Thread(target=_disable_user_flathub, daemon=True).start()
+        elif self.last_action in (
             "setup-flatpak",
             "update-setup-flatpak",
             "flatpak-add-flathub",
@@ -8183,8 +8367,18 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         ):
             self._refresh_flathub_status()
 
-        if rc not in (126, 127):
-            if self.installed_loaded or self.stack.get_visible_child_name() == "installed":
+        if is_unpriv or rc not in (126, 127):
+            search_installed_act = self.last_action in (
+                "apt-install",
+                "snap-install",
+                "snap-install-classic",
+                "flatpak-remote-install",
+            )
+            if (
+                self.installed_loaded
+                or self.stack.get_visible_child_name() == "installed"
+                or (rc == 0 and self.search_loaded and search_installed_act)
+            ):
                 self._reload_installed_apps()
             if (
                 self.last_action
@@ -8199,14 +8393,9 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 or self.stack.get_visible_child_name() == "updates"
             ):
                 self._reload_updates(refresh_apt=False)
-            if self.search_loaded and self.last_action in (
-                "apt-install",
-                "snap-install",
-                "snap-install-classic",
-                "flatpak-remote-install",
-            ):
+            if self.search_loaded and search_installed_act:
                 self._render_search_results()
-            if self.appimage_info is not None and not had_queue:
+            if self.appimage_info is not None:
                 try:
                     lang = self._installed_scan_lang()
                     self.appimage_info = fmt.inspect_appimage(
@@ -8218,7 +8407,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                     self._render_appimage_info(self.appimage_info)
                 except ValueError:
                     pass
-            elif self.flatpak_info is not None and not had_queue:
+            elif self.flatpak_info is not None:
                 try:
                     self.flatpak_info = fmt.inspect_flatpak_file(self.flatpak_info.path)
                     self._render_flatpak_info(self.flatpak_info)
@@ -8250,11 +8439,13 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                     self.deb_info = refreshed
                     self._render_info(refreshed)
                     threading.Thread(
-                        target=lambda s=seq, r=refreshed: GLib.idle_add(self._on_simulate_done, s, r),
+                        target=lambda s=seq, r=refreshed: GLib.idle_add(self._on_simulate_done, s, simulate_apt(r)),
                         daemon=True,
                     ).start()
                 except ValueError:
                     pass
+            if restart_banner_active:
+                self._show_self_updated_restart_banner()
         if rc == 0:
             self._start_completion_sweep()
         return False
@@ -8322,13 +8513,38 @@ class DebInstallerApp(Adw.Application):
         win.present()
 
     def do_command_line(self, command_line: Gio.ApplicationCommandLine) -> int:
-        args = list(command_line.get_arguments()[1:])
-        open_updates = "--updates" in args
-        paths = [a for a in args if a and not a.startswith("-")]
+        raw_args = list(command_line.get_arguments()[1:])
+        open_updates = False
+        paths: list[str] = []
+        after_sep = False
+        cwd = command_line.get_cwd() or ""
+        for arg in raw_args:
+            if not after_sep and arg == "--":
+                after_sep = True
+                continue
+            if not after_sep and arg.startswith("-"):
+                if arg == "--updates":
+                    open_updates = True
+                continue
+            if not arg:
+                continue
+            resolved = ""
+            try:
+                gf = command_line.create_file_for_arg(arg)
+                resolved = gf.get_path() or ""
+            except Exception:
+                resolved = ""
+            if not resolved:
+                resolved = os.path.join(cwd, arg) if (cwd and not os.path.isabs(arg)) else arg
+            paths.append(resolved)
         win = self.props.active_window
         if win is None:
             win = DebInstallerWindow(self, initial_paths=paths or None)
-        elif paths and not win.busy:
+        elif paths and win.busy:
+            win.toast_overlay.add_toast(
+                Adw.Toast(title=_("An apt operation is still running; please wait so package state stays consistent"))
+            )
+        elif paths:
             win.load_targets(paths)
         elif not paths and not win.busy and win._standalone_installer:
             win._set_standalone_installer(False)
@@ -8351,7 +8567,15 @@ class DebInstallerApp(Adw.Application):
 
 def main() -> int:
     app = DebInstallerApp()
-    return app.run(sys.argv)
+    app._pending_restart_cmd = None  # type: ignore[attr-defined]
+    rc = app.run(sys.argv)
+    restart_cmd = getattr(app, "_pending_restart_cmd", None)
+    if restart_cmd:
+        try:
+            subprocess.Popen(restart_cmd, start_new_session=True)
+        except OSError:
+            return rc or 1
+    return rc
 
 
 if __name__ == "__main__":

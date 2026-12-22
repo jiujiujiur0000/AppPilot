@@ -1848,6 +1848,7 @@ class TestAppPilotGUI(unittest.TestCase):
         GLib.timeout_add(250, checks)
         try:
             with (
+                mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(outer_cfg / "cache")}),
                 mock.patch.object(gui, "_settings_path", return_value=outer_cfg / "settings.json"),
                 mock.patch.object(gui, "_default_prompt_skip_path", return_value=outer_cfg / "skip-default-prompt"),
                 mock.patch.object(gui, "_installed_apps_cache_path", return_value=outer_cfg / "installed_apps.json"),
@@ -3112,6 +3113,15 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                 # Verify Flathub switch dispatch (enable/disable never uninstalls Flatpak runtime)
                 priv_calls: list[tuple[str, list[str]]] = []
                 user_calls: list[tuple[str, list[str]]] = []
+
+                def _pump_flathub(expected_total: int) -> None:
+                    deadline = time.monotonic() + 3.0
+                    ctx = GLib.MainContext.default()
+                    while len(priv_calls) + len(user_calls) < expected_total and time.monotonic() < deadline:
+                        while ctx.pending():
+                            ctx.iteration(False)
+                        time.sleep(0.005)
+
                 with (
                     mock.patch.object(win, "_start_privileged_action", side_effect=lambda a, t: priv_calls.append((a, list(t)))),
                     mock.patch.object(win, "_run_user_flatpak_remote_cmd", side_effect=lambda a, c, _p: user_calls.append((a, list(c)))),
@@ -3121,6 +3131,7 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                         win.flathub_switch.set_active(False)
                         win._flathub_guard = False
                         win.flathub_switch.set_active(True)
+                        _pump_flathub(1)
                     with (
                         mock.patch.object(fmt, "is_flatpak_installed", return_value=True),
                         mock.patch.object(fmt, "has_flathub_remote", side_effect=lambda scope, include_disabled=False: scope == "system" and include_disabled),
@@ -3129,6 +3140,7 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                         win.flathub_switch.set_active(False)
                         win._flathub_guard = False
                         win.flathub_switch.set_active(True)
+                        _pump_flathub(2)
                     with (
                         mock.patch.object(fmt, "is_flatpak_installed", return_value=True),
                         mock.patch.object(fmt, "has_flathub_remote", side_effect=lambda scope, include_disabled=False: scope == "user" and include_disabled),
@@ -3137,6 +3149,7 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                         win.flathub_switch.set_active(False)
                         win._flathub_guard = False
                         win.flathub_switch.set_active(True)
+                        _pump_flathub(3)
                     with (
                         mock.patch.object(fmt, "is_flatpak_installed", return_value=True),
                         mock.patch.object(fmt, "has_flathub_remote", side_effect=lambda scope, include_disabled=False: scope == "system"),
@@ -3145,6 +3158,7 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                         win.flathub_switch.set_active(True)
                         win._flathub_guard = False
                         win.flathub_switch.set_active(False)
+                        _pump_flathub(4)
                     with (
                         mock.patch.object(fmt, "is_flatpak_installed", return_value=True),
                         mock.patch.object(fmt, "has_flathub_remote", side_effect=lambda scope, include_disabled=False: scope == "user"),
@@ -3153,6 +3167,7 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                         win.flathub_switch.set_active(True)
                         win._flathub_guard = False
                         win.flathub_switch.set_active(False)
+                        _pump_flathub(5)
 
                 self.assertEqual(
                     priv_calls,
@@ -3658,7 +3673,7 @@ class TestSoftwareUpdater(unittest.TestCase):
                 def __exit__(self, *exc):
                     return False
 
-            with mock.patch.object(urllib.request, "urlopen", return_value=_FakeResp(fake_release)):
+            with mock.patch.object(upd, "_open_https_strict", return_value=_FakeResp(fake_release)):
                 info = upd.check_appimage_latest_release("0.7.1", arch="aarch64")
                 self.assertEqual(
                     info,
@@ -3670,20 +3685,93 @@ class TestSoftwareUpdater(unittest.TestCase):
                 )
                 self.assertIsNone(upd.check_appimage_latest_release("0.8.0", arch="aarch64"))
 
+            self.assertTrue(upd.is_version_newer("1.2.0", "1.2.0-rc1"))
+            self.assertFalse(upd.is_version_newer("1.2.0-rc1", "1.2.0"))
+
+            import struct as _struct
+            valid_x86_ai = bytearray(32)
+            valid_x86_ai[0:4] = b"\x7fELF"
+            valid_x86_ai[4] = 2
+            valid_x86_ai[5] = 1
+            valid_x86_ai[8:11] = b"AI\x02"
+            _struct.pack_into("<H", valid_x86_ai, 18, 0x3E)
+            valid_x86_bytes = bytes(valid_x86_ai)
+
             target_ai = root / "AppPilot.AppImage"
             target_ai.write_bytes(b"\x7fELF-old")
             ok_http, _err_http = upd.download_and_replace_appimage("http://example.com/bad.AppImage", str(target_ai))
             self.assertFalse(ok_http)
             self.assertEqual(target_ai.read_bytes(), b"\x7fELF-old")
-            with mock.patch.object(urllib.request, "urlopen", return_value=_FakeResp(b"not-elf-data")):
+            with mock.patch.object(upd, "_open_https_strict", return_value=_FakeResp(b"not-elf-data")):
                 ok_bad, _err_bad = upd.download_and_replace_appimage("https://example.com/bad.AppImage", str(target_ai))
                 self.assertFalse(ok_bad)
                 self.assertEqual(target_ai.read_bytes(), b"\x7fELF-old")
-            with mock.patch.object(urllib.request, "urlopen", return_value=_FakeResp(b"\x7fELF-new-payload")):
-                ok_good, err_good = upd.download_and_replace_appimage("https://example.com/new.AppImage", str(target_ai))
+            with mock.patch.object(upd, "_open_https_strict", return_value=_FakeResp(b"\x7fELF-no-ai-magic-123456")):
+                ok_noai, _err_noai = upd.download_and_replace_appimage(
+                    "https://example.com/noai.AppImage", str(target_ai), expected_arch="x86_64"
+                )
+                self.assertFalse(ok_noai)
+            with mock.patch.object(upd, "_open_https_strict", return_value=_FakeResp(valid_x86_bytes)):
+                ok_wrong_arch, _err_arch = upd.download_and_replace_appimage(
+                    "https://example.com/x86.AppImage", str(target_ai), expected_arch="aarch64"
+                )
+                self.assertFalse(ok_wrong_arch)
+            trunc_resp = _FakeResp(valid_x86_bytes[:20])
+            trunc_resp.headers = {"Content-Length": str(len(valid_x86_bytes))}
+            with mock.patch.object(upd, "_open_https_strict", return_value=trunc_resp):
+                ok_trunc, _err_trunc = upd.download_and_replace_appimage(
+                    "https://example.com/trunc.AppImage", str(target_ai), expected_arch="x86_64"
+                )
+                self.assertFalse(ok_trunc)
+            with mock.patch.object(upd, "_open_https_strict", return_value=_FakeResp(valid_x86_bytes)):
+                ok_good, err_good = upd.download_and_replace_appimage(
+                    "https://example.com/new.AppImage", str(target_ai), expected_arch="x86_64"
+                )
                 self.assertTrue(ok_good, err_good)
-                self.assertEqual(target_ai.read_bytes(), b"\x7fELF-new-payload")
+                self.assertEqual(target_ai.read_bytes(), valid_x86_bytes)
                 self.assertTrue(os.access(target_ai, os.X_OK))
+
+            # Backend error with empty update list must NOT wipe cached state
+            with (
+                mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(cache_dir)}),
+                mock.patch.object(upd, "discover_available_updates", return_value=([], {"apt": "offline"})),
+            ):
+                self.assertEqual(upd.run_update_check_and_notify(), 0)
+                self.assertEqual(upd.load_cached_update_count(), 2)
+
+            # Security/safety checks for formats, search, and root helper
+            import apppilot_search as srch
+            self.assertEqual(srch.download_snap_icon("http://example.com/icon.png"), "")
+            self.assertEqual(srch.download_snap_icon("https://127.0.0.1/icon.png"), "")
+            fp_parsed = srch.parse_flatpak_search("org.example.App\tDemo\tSummary\t1.0\tstable\n")
+            self.assertEqual(len(fp_parsed), 1)
+            self.assertEqual(fp_parsed[0].origin, "")
+
+            fake_home = root / "fakehome"
+            docs = fake_home / "Documents"
+            docs.mkdir(parents=True)
+            cfg_app = fake_home / ".config" / "demoapp"
+            cfg_app.mkdir(parents=True)
+            ai_bin = fake_home / "Applications" / "demo.AppImage"
+            ai_bin.parent.mkdir(parents=True)
+            ai_bin.write_bytes(b"ai")
+            os.symlink(str(docs), f"{ai_bin}.home")
+            self.assertFalse(fmt._is_safe_appimage_data_dir(str(docs), str(ai_bin), home_dir=fake_home))
+            self.assertTrue(fmt._is_safe_appimage_data_dir(str(cfg_app), str(ai_bin), home_dir=fake_home))
+
+            non_ai = fake_home / "keep.txt"
+            non_ai.write_text("keep", encoding="utf-8")
+            fmt.uninstall_appimage(str(non_ai), str(non_ai))
+            self.assertTrue(non_ai.is_file())
+
+            import importlib.machinery as _im, importlib.util as _iu
+            h_loader = _im.SourceFileLoader("root_helper_chk", str(REPO_ROOT / "libexec" / "apppilot-root-helper"))
+            h_spec = _iu.spec_from_loader("root_helper_chk", h_loader)
+            h_mod = _iu.module_from_spec(h_spec)
+            h_loader.exec_module(h_mod)
+            self.assertIsNone(h_mod.VALID_PKG_RE.fullmatch("vim\n"))
+            self.assertIsNone(h_mod.VALID_FLATPAK_ID_RE.fullmatch("org.example.App\n"))
+            self.assertIsNone(h_mod.VALID_SNAP_NAME_RE.fullmatch("firefox\n"))
 
             fake_appimage = root / "My Apps" / "AppPilot.AppImage"
             fake_appimage.parent.mkdir(parents=True, exist_ok=True)

@@ -9,7 +9,10 @@ import os
 from pathlib import Path
 import re
 import shutil
+import struct
 import subprocess
+import tempfile
+import threading
 import time
 from typing import Callable
 
@@ -77,6 +80,8 @@ def _native_dpkg_arch() -> str:
             ["dpkg", "--print-architecture"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             env=_clean_c_env(),
             timeout=5,
         )
@@ -186,14 +191,17 @@ def parse_flatpak_updates(
 
 def parse_snap_installed_versions(stdout: str) -> dict[str, str]:
     versions: dict[str, str] = {}
-    for idx, raw in enumerate((stdout or "").splitlines()):
+    saw_header = False
+    for raw in (stdout or "").splitlines():
         line = raw.strip()
         if not line:
             continue
         parts = line.split()
-        if idx == 0 and parts[0].lower() == "name":
+        if not saw_header and parts[0].lower() == "name" and (len(parts) < 2 or parts[1].lower() == "version"):
+            saw_header = True
             continue
         if len(parts) >= 2:
+            saw_header = True
             versions[parts[0]] = parts[1]
     return versions
 
@@ -407,6 +415,8 @@ def _list_apt_updates() -> tuple[list[UpdateItem], str]:
             ["apt", "list", "--upgradable"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             env=_clean_c_env(),
             timeout=25,
         )
@@ -429,6 +439,8 @@ def _list_flatpak_updates() -> tuple[list[UpdateItem], str]:
                 ["flatpak", "list", f"--{scope}", "--columns=application,branch,version"],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 env=env,
                 timeout=15,
             )
@@ -437,13 +449,15 @@ def _list_flatpak_updates() -> tuple[list[UpdateItem], str]:
                 ["flatpak", "remote-ls", "--updates", f"--{scope}", "--columns=application,name,version,branch,origin"],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 env=env,
                 timeout=30,
             )
             if res.returncode == 0:
                 all_items.extend(parse_flatpak_updates(res.stdout, scope, inst_map))
             else:
-                err = res.stderr.strip()
+                err = res.stderr.strip() or res.stdout.strip()
                 if err and "no remotes" not in err.lower() and "not installed" not in err.lower():
                     errors.append(err)
         except (OSError, subprocess.SubprocessError) as exc:
@@ -460,6 +474,8 @@ def _list_snap_updates() -> tuple[list[UpdateItem], str]:
             ["snap", "list"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             env=env,
             timeout=15,
         )
@@ -468,6 +484,8 @@ def _list_snap_updates() -> tuple[list[UpdateItem], str]:
             ["snap", "refresh", "--list"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             env=env,
             timeout=30,
         )
@@ -619,10 +637,13 @@ def save_notified_fingerprint(
     }
     if items_payload is not None:
         payload["items"] = items_payload
-    tmp_path = path.with_suffix(f".tmp.{os.getpid()}")
+    tmp_path = path.with_suffix(f".tmp.{os.getpid()}.{threading.get_ident()}")
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+        tmp_path = Path(tmp_name)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
         os.replace(tmp_path, path)
     except OSError:
         try:
@@ -678,7 +699,7 @@ def send_desktop_notification(
         body,
     ]
     try:
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+        res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10)
         return res.returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False
@@ -690,9 +711,10 @@ def run_update_check_and_notify(
     force_refresh: bool = False,
     desktop_id: str = "dev.apppilot.AppPilot",
 ) -> int:
-    items, _notes = discover_available_updates(refresh_apt=refresh_apt, force_refresh=force_refresh)
+    items, notes = discover_available_updates(refresh_apt=refresh_apt, force_refresh=force_refresh)
     if not items:
-        save_notified_fingerprint("", count=0, items=[])
+        if not any(k in notes for k in ("apt", "flatpak", "snap")):
+            save_notified_fingerprint("", count=0, items=[])
         return 0
     fp = compute_updates_fingerprint(items)
     if fp and fp == load_notified_fingerprint():
@@ -710,8 +732,10 @@ def systemd_user_unit_dir() -> Path:
 
 
 def _systemd_quote(arg: str) -> str:
-    if not arg or any(ch.isspace() or ch in '"\\\'%' for ch in arg):
-        escaped = arg.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%")
+    if "\r" in arg or "\n" in arg:
+        raise ValueError("ExecStart argument must not contain newlines")
+    if not arg or any(ch.isspace() or ch in '"\\\'%$' for ch in arg):
+        escaped = arg.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%").replace("$", "$$")
         return f'"{escaped}"'
     return arg
 
@@ -758,11 +782,13 @@ def is_update_timer_enabled(unit_dir: Path | None = None) -> bool:
                 ["systemctl", "--user", "is-enabled", f"{SYSTEMD_UNIT_NAME}.timer"],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=5,
             )
             return res.returncode == 0 and res.stdout.strip() == "enabled"
         except (OSError, subprocess.SubprocessError):
-            pass
+            return False
     return True
 
 
@@ -795,7 +821,7 @@ def set_update_timer_enabled(
                 ["systemctl", "--user", "enable", "--now", f"{SYSTEMD_UNIT_NAME}.timer"],
             ):
                 try:
-                    res = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+                    res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15)
                 except (OSError, subprocess.SubprocessError) as exc:
                     return False, str(exc)
                 if res.returncode != 0:
@@ -808,6 +834,8 @@ def set_update_timer_enabled(
                 ["systemctl", "--user", "disable", "--now", f"{SYSTEMD_UNIT_NAME}.timer"],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=15,
             )
         except (OSError, subprocess.SubprocessError):
@@ -819,7 +847,14 @@ def set_update_timer_enabled(
             return False, str(exc)
     if use_systemctl:
         try:
-            subprocess.run(["systemctl", "--user", "daemon-reload"], capture_output=True, text=True, timeout=15)
+            subprocess.run(
+                ["systemctl", "--user", "daemon-reload"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=15,
+            )
         except (OSError, subprocess.SubprocessError):
             pass
     return True, ""
@@ -827,15 +862,19 @@ def set_update_timer_enabled(
 
 APP_RELEASES_API = "https://api.github.com/repos/jiujiujiur0000/AppPilot/releases/latest"
 APP_RELEASES_PAGE = "https://github.com/jiujiujiur0000/AppPilot/releases/latest"
+_MAX_RELEASE_JSON_BYTES = 2 * 1024 * 1024
+_MAX_APPIMAGE_DOWNLOAD_BYTES = 512 * 1024 * 1024
+_ELF_MACHINE_BY_ARCH = {"x86_64": 0x3E, "aarch64": 0xB7}
 
 
 def parse_release_version(tag: str) -> str:
     return tag.strip().lstrip("vV")
 
 
-def _version_tuple(ver: str) -> tuple[int, ...] | None:
-    clean = parse_release_version(ver).split("-", 1)[0].split("+", 1)[0]
-    parts = clean.split(".")
+def _parse_version_parts(ver: str) -> tuple[tuple[int, ...], str] | None:
+    raw = parse_release_version(ver).split("+", 1)[0]
+    core, sep, pre = raw.partition("-")
+    parts = core.split(".")
     if not parts:
         return None
     nums: list[int] = []
@@ -843,18 +882,31 @@ def _version_tuple(ver: str) -> tuple[int, ...] | None:
         if not p.isdigit():
             return None
         nums.append(int(p))
-    return tuple(nums)
+    return tuple(nums), (pre if sep else "")
+
+
+def _version_tuple(ver: str) -> tuple[int, ...] | None:
+    parsed = _parse_version_parts(ver)
+    return parsed[0] if parsed is not None else None
 
 
 def is_version_newer(latest: str, current: str) -> bool:
-    lt = _version_tuple(latest)
-    ct = _version_tuple(current)
-    if lt is None or ct is None:
+    lp = _parse_version_parts(latest)
+    cp = _parse_version_parts(current)
+    if lp is None or cp is None:
         return False
+    lt, lpre = lp
+    ct, cpre = cp
     width = max(len(lt), len(ct))
     lt_pad = lt + (0,) * (width - len(lt))
     ct_pad = ct + (0,) * (width - len(ct))
-    return lt_pad > ct_pad
+    if lt_pad != ct_pad:
+        return lt_pad > ct_pad
+    if not lpre and cpre:
+        return True
+    if lpre and not cpre:
+        return False
+    return lpre > cpre
 
 
 def _normalize_appimage_arch(machine: str | None = None) -> str:
@@ -866,6 +918,44 @@ def _normalize_appimage_arch(machine: str | None = None) -> str:
     return raw
 
 
+def _open_https_strict(req, *, timeout: float):
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+
+    class _StrictHttpsRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, r, fp, code, msg, headers, newurl):
+            if urllib.parse.urlsplit(newurl).scheme.lower() != "https":
+                raise urllib.error.URLError("Refusing redirect to non-HTTPS URL")
+            return super().redirect_request(r, fp, code, msg, headers, newurl)
+
+    opener = urllib.request.build_opener(_StrictHttpsRedirect())
+    return opener.open(req, timeout=timeout)
+
+
+def _is_valid_appimage_elf(path: Path, expected_arch: str | None = None) -> bool:
+    try:
+        with open(path, "rb") as fh:
+            hdr = fh.read(20)
+    except OSError:
+        return False
+    if len(hdr) < 20 or hdr[:4] != b"\x7fELF":
+        return False
+    if hdr[8:11] not in (b"AI\x01", b"AI\x02"):
+        return False
+    if expected_arch:
+        norm = _normalize_appimage_arch(expected_arch)
+        want_machine = _ELF_MACHINE_BY_ARCH.get(norm)
+        if want_machine is not None:
+            endian = "<" if hdr[5] == 1 else (">" if hdr[5] == 2 else "")
+            if not endian:
+                return False
+            e_machine = struct.unpack_from(f"{endian}H", hdr, 18)[0]
+            if e_machine != want_machine:
+                return False
+    return True
+
+
 def check_appimage_latest_release(
     current_version: str,
     *,
@@ -873,6 +963,7 @@ def check_appimage_latest_release(
     arch: str | None = None,
 ) -> tuple[str, str, str] | None:
     """Return (version, download_url, html_url) if a newer GitHub release exists, else None."""
+    import http.client
     import urllib.error
     import urllib.request
 
@@ -884,20 +975,24 @@ def check_appimage_latest_release(
         },
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _open_https_strict(req, timeout=timeout) as resp:
             if resp.status != 200:
                 return None
-            data = json.loads(resp.read().decode("utf-8"))
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError, json.JSONDecodeError):
+            raw = resp.read(_MAX_RELEASE_JSON_BYTES + 1)
+            if len(raw) > _MAX_RELEASE_JSON_BYTES:
+                return None
+            data = json.loads(raw.decode("utf-8"))
+    except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError, ValueError, json.JSONDecodeError):
         return None
 
-    if not isinstance(data, dict):
+    if not isinstance(data, dict) or data.get("draft") or data.get("prerelease"):
         return None
     latest = parse_release_version(str(data.get("tag_name") or ""))
     if not latest or not is_version_newer(latest, current_version):
         return None
 
-    html_url = str(data.get("html_url") or APP_RELEASES_PAGE)
+    raw_html_url = str(data.get("html_url") or "")
+    html_url = raw_html_url if raw_html_url.startswith("https://") else APP_RELEASES_PAGE
     target_arch = _normalize_appimage_arch(arch)
     download_url = ""
     assets = data.get("assets")
@@ -923,8 +1018,10 @@ def download_and_replace_appimage(
     *,
     progress_cb: Callable[[float | None, str], None] | None = None,
     timeout: float = 60.0,
+    expected_arch: str | None = None,
 ) -> tuple[bool, str]:
     """Download an AppImage asset over HTTPS and atomically replace target_path."""
+    import http.client
     import urllib.error
     import urllib.request
 
@@ -933,37 +1030,53 @@ def download_and_replace_appimage(
     target = Path(target_path)
     if not target.is_file():
         return False, _("Target AppImage not found: {path}").format(path=target_path)
-    tmp_path = target.with_name(f".{target.name}.update.{os.getpid()}.tmp")
+    tmp_path: Path | None = None
+    fd = -1
     req = urllib.request.Request(download_url, headers={"User-Agent": "AppPilot"})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        fd, tmp_name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".update.tmp", dir=target.parent)
+        tmp_path = Path(tmp_name)
+        with _open_https_strict(req, timeout=timeout) as resp:
             if resp.status != 200:
-                return False, f"HTTP {resp.status}"
+                raise OSError(f"HTTP {resp.status}")
             raw_len = resp.headers.get("Content-Length", "")
             total = int(raw_len) if raw_len.isdigit() and int(raw_len) > 0 else 0
+            if total > _MAX_APPIMAGE_DOWNLOAD_BYTES:
+                raise OSError(_("Downloaded update exceeds maximum allowed size"))
             written = 0
-            with open(tmp_path, "wb") as fh:
+            with os.fdopen(fd, "wb") as fh:
+                fd = -1
                 while True:
                     chunk = resp.read(65536)
                     if not chunk:
                         break
-                    fh.write(chunk)
                     written += len(chunk)
+                    if written > _MAX_APPIMAGE_DOWNLOAD_BYTES:
+                        raise OSError(_("Downloaded update exceeds maximum allowed size"))
+                    fh.write(chunk)
                     if progress_cb and total > 0:
                         progress_cb(min(0.99, written / total), _("Downloading AppPilot update…"))
-        if written < 4:
+        if written < 20:
             raise OSError(_("Downloaded file is empty"))
-        with open(tmp_path, "rb") as fh:
-            if fh.read(4) != b"\x7fELF":
-                raise OSError(_("Downloaded file is not a valid AppImage"))
+        if total > 0 and written != total:
+            raise OSError(_("Downloaded update is incomplete"))
+        arch_to_check = expected_arch if expected_arch is not None else os.uname().machine
+        if not _is_valid_appimage_elf(tmp_path, arch_to_check):
+            raise OSError(_("Downloaded file is not a valid AppImage"))
         os.chmod(tmp_path, 0o755)
         os.replace(tmp_path, target)
         if progress_cb:
             progress_cb(1.0, _("Completed"))
         return True, ""
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
-        try:
-            tmp_path.unlink(missing_ok=True)
-        except OSError:
-            pass
+    except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError, ValueError) as exc:
+        if fd >= 0:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        if tmp_path is not None:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
         return False, str(exc)
