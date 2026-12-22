@@ -9,27 +9,29 @@
 </p>
 
 <p align="center">
-  轻量级 GTK 4 / Libadwaita 应用搜索、安装与更新工具，面向 Debian/Ubuntu 桌面，支持 <code>.deb</code>、<code>APT</code>、<code>AppImage</code>、<code>Flatpak</code> 与 <code>Snap</code>。
+  轻量级 GTK 4 / Libadwaita 应用管理器，面向 Debian / Ubuntu。<br />
+  支持 <code>.deb</code>、<code>APT</code>、<code>AppImage</code>、<code>Flatpak</code> 与 <code>Snap</code>。
 </p>
 
 ---
 
-## 核心特性
+## 功能
 
-- **统一搜索与安装**：首页直接搜索 APT（优先展示带本地 DEP-11 图标的桌面应用）、Snap 与 Flatpak 应用，设置页一键启停 Flathub。
-- **本地安装包支持**：双击、拖拽或通过 Nautilus 右键脚本（`scripts/nautilus-open-apppilot`）安装 `.deb`、`.AppImage`、`.flatpakref` 与 `.flatpak`，自动提取应用图标并完成依赖预检。
-- **软件更新与后台提醒**：统一检查并更新 APT、Flatpak 与 Snap，配合默认开启的零常驻内存 `systemd --user` 定时器（`--check-updates-notify`）推送更新通知。
-- **图形化交互接管**：支持 `debconf` 协议弹窗（EULA / 单选 / 多选 / 密码）、`/etc/` 配置冲突对比，仅在需要交互时显示终端输入栏。
-- **已安装管理与一键修复**：统一浏览、筛选（「用户安装」与「系统应用」）、搜索并卸载 `.deb`、`AppImage`、`Flatpak` 与 `Snap` 桌面应用，支持 `dpkg` 中断修复与锁进程诊断。
-- **多语言与主题切换**：内置支持 English、简体中文、繁體中文、日本語、한국어、Français、Deutsch、Español、Русский、Português (Brasil)，支持浅色 / 深色 / 跟随系统外观切换。
+- **搜索安装**：统一搜索并安装 APT、Snap 与 Flatpak 应用。
+- **本地安装包**：安装 `.deb`、`.AppImage`、`.flatpakref` 和 `.flatpak`，自动预览图标。
+- **更新提醒**：集中更新 APT、Flatpak 与 Snap，默认开启定时通知。
+- **图形化交互**：支持 `debconf` 弹窗、配置冲突对比及按需终端输入。
+- **应用管理**：筛选、搜索、卸载已安装的桌面应用。
+- **故障修复**：一键修复 `dpkg` 中断，定位锁进程。
+- **外观与语言**：支持 10 种语言及浅色 / 深色 / 跟随系统。
 
 ---
 
-## 安装与使用
+## 安装
 
-> 适用系统：Ubuntu 24.04+ / Debian 12+ 等基于 APT 且预装 GTK 4 / Libadwaita 的桌面发行版。
+> 支持 Ubuntu 24.04+、Debian 12+ 等 APT 桌面系统。
 
-### 方式一：通过 APT 源安装（推荐，可随系统更新）
+### APT 源（推荐）
 
 ```bash
 sudo install -d -m 0755 /etc/apt/keyrings
@@ -44,28 +46,30 @@ Signed-By: /etc/apt/keyrings/apppilot.gpg" | sudo tee /etc/apt/sources.list.d/ap
 sudo apt update && sudo apt install apppilot
 ```
 
-### 方式二：直接下载 `.deb` 安装
+### `.deb` 包
 
-前往 [GitHub Releases](https://github.com/jiujiujiur0000/AppPilot/releases) 下载最新的 `apppilot_*_all.deb`，然后安装：
+前往 [Releases](https://github.com/jiujiujiur0000/AppPilot/releases) 下载 `apppilot_*_all.deb`：
 
 ```bash
 sudo apt install ./apppilot_*_all.deb
 ```
 
-### 方式三：下载 AppImage（`x86_64` / `aarch64` 便携单文件）
+### AppImage（`x86_64` / `aarch64`）
 
-前往 [GitHub Releases](https://github.com/jiujiujiur0000/AppPilot/releases) 下载最新的 `AppPilot-*-x86_64.AppImage` 或 `AppPilot-*-aarch64.AppImage`，赋予执行权限后直接运行（复用系统 Python 3 与 GTK 4 / Libadwaita）：
+前往 [Releases](https://github.com/jiujiujiur0000/AppPilot/releases) 下载对应架构文件：
 
 ```bash
 chmod +x AppPilot-*-x86_64.AppImage
 ./AppPilot-*-x86_64.AppImage
 ```
 
-### 使用方式
+---
 
-- **图形界面**：直接运行 `apppilot` 打开搜索首页，或双击 / 拖拽 `.deb`、`.AppImage`、`.flatpakref`、`.flatpak` 文件安装。
-- **命令行工具**：`apppilot-cli [-s|--simulate] [--no-pause] <FILE.deb>`
-- **Nautilus 右键菜单脚本（源码目录）**：
+## 使用
+
+- **图形界面**：运行 `apppilot`，或双击、拖拽安装包到窗口。
+- **命令行**：`apppilot-cli [-s|--simulate] [--no-pause] <FILE.deb>`
+- **Nautilus 右键菜单**（源码目录）：
 
   ```bash
   mkdir -p ~/.local/share/nautilus/scripts
@@ -74,7 +78,7 @@ chmod +x AppPilot-*-x86_64.AppImage
 
 ---
 
-## 参与开发与许可协议
+## 更多
 
-- 源码目录、本地调试（`make dev-link`）、多语言翻译、测试与打包发布说明请见 [CONTRIBUTING.md](CONTRIBUTING.md)。
-- 本项目采用 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)（`LicenseRef-MITNC-1.0`）协议。
+- 开发与打包：[CONTRIBUTING.md](CONTRIBUTING.md)
+- 协议：[MITNC-1.0](LICENSE)

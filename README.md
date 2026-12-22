@@ -9,27 +9,29 @@
 </p>
 
 <p align="center">
-  A lightweight GTK 4 / Libadwaita app search, installer, and updater for Debian/Ubuntu desktops — supporting <code>.deb</code>, <code>APT</code>, <code>AppImage</code>, <code>Flatpak</code>, and <code>Snap</code>.
+  Lightweight GTK 4 / Libadwaita app manager for Debian and Ubuntu.<br />
+  Supports <code>.deb</code>, <code>APT</code>, <code>AppImage</code>, <code>Flatpak</code>, and <code>Snap</code>.
 </p>
 
 ---
 
-## Key Features
+## Features
 
-- **Unified App Search & Install**: Search across APT (desktop apps prioritized with local DEP-11 icons), Snap, and Flatpak from the home page, with a one-toggle Flathub setup in Settings.
-- **Local Package Installation**: Install `.deb`, `.AppImage`, `.flatpakref`, and `.flatpak` packages via the Nautilus right-click script (`scripts/nautilus-open-apppilot`), CLI, or drag-and-drop, with instant metadata, icon extraction, and dependency previews.
-- **Software Updates & Background Notifications**: Check and install APT, Flatpak, and Snap updates in one place, backed by a default-on zero-resident-memory `systemd --user` timer (`--check-updates-notify`).
-- **Native Interactive Handling**: Renders `debconf` passthrough dialogs (EULA, select, multiselect, boolean, string, password), handles `/etc/` conffile conflict prompts with diff preview, and provides an interactive PTY input bar only when prompted.
-- **Installed Apps Manager & Recovery**: Browse, filter (*User Installed* vs *System Apps*), search, and uninstall `.deb`, `AppImage`, `Flatpak`, and `Snap` desktop apps, plus one-click `dpkg --configure -a` repair and lock-holder diagnostics.
-- **Multilingual & Theme Support**: Automatically follows your system locale across 10 languages (English, 简体中文, 繁體中文, 日本語, 한국어, Français, Deutsch, Español, Русский, Português (Brasil)) with Light / Dark / Follow System appearance switching.
+- **Search & Install**: Find and install APT, Snap, and Flatpak apps in one place.
+- **Local Packages**: Install `.deb`, `.AppImage`, `.flatpakref`, and `.flatpak` with icon preview.
+- **Updates & Alerts**: Update APT, Flatpak, and Snap together, with background alerts on by default.
+- **Native Prompts**: Handles `debconf` dialogs, conffile diffs, and TTY input when needed.
+- **App Management**: Browse, filter, search, and uninstall installed desktop apps.
+- **Recovery**: One-click `dpkg` repair and lock-holder checks.
+- **Themes & Languages**: 10 languages with Light / Dark / System themes.
 
 ---
 
-## Installation & Usage
+## Install
 
-> Supported systems: Ubuntu 24.04+, Debian 12+, and other APT-based Linux desktops with GTK 4 / Libadwaita.
+> Requires Ubuntu 24.04+, Debian 12+, or similar APT desktop.
 
-### Option 1: Install via APT Repository (Recommended for automatic updates)
+### APT Repository (Recommended)
 
 ```bash
 sudo install -d -m 0755 /etc/apt/keyrings
@@ -44,28 +46,30 @@ Signed-By: /etc/apt/keyrings/apppilot.gpg" | sudo tee /etc/apt/sources.list.d/ap
 sudo apt update && sudo apt install apppilot
 ```
 
-### Option 2: Download `.deb` Directly
+### `.deb` Package
 
-Download the latest `apppilot_*_all.deb` from [GitHub Releases](https://github.com/jiujiujiur0000/AppPilot/releases) and install it:
+Download `apppilot_*_all.deb` from [Releases](https://github.com/jiujiujiur0000/AppPilot/releases):
 
 ```bash
 sudo apt install ./apppilot_*_all.deb
 ```
 
-### Option 3: Download AppImage (Portable `x86_64` / `aarch64`)
+### AppImage (`x86_64` / `aarch64`)
 
-Download `AppPilot-*-x86_64.AppImage` or `AppPilot-*-aarch64.AppImage` from [GitHub Releases](https://github.com/jiujiujiur0000/AppPilot/releases) and run it directly (reuses your system Python 3, GTK 4, and Libadwaita):
+Download an AppImage from [Releases](https://github.com/jiujiujiur0000/AppPilot/releases):
 
 ```bash
 chmod +x AppPilot-*-x86_64.AppImage
 ./AppPilot-*-x86_64.AppImage
 ```
 
-### Usage
+---
 
-- **GUI**: Run `apppilot` to open the search home page, double-click any `.deb` / `.AppImage` / `.flatpakref` / `.flatpak` file, or drag packages into the window.
-- **CLI Companion**: `apppilot-cli [-s|--simulate] [--no-pause] <FILE.deb>`
-- **Nautilus Right-Click Script (from source checkout)**:
+## Usage
+
+- **GUI**: Run `apppilot`, double-click a package, or drag files into the window.
+- **CLI**: `apppilot-cli [-s|--simulate] [--no-pause] <FILE.deb>`
+- **Nautilus Menu** (from source checkout):
 
   ```bash
   mkdir -p ~/.local/share/nautilus/scripts
@@ -74,7 +78,7 @@ chmod +x AppPilot-*-x86_64.AppImage
 
 ---
 
-## Development & License
+## Links
 
-- See [CONTRIBUTING.md](CONTRIBUTING.md) for repository layout, local debugging (`make dev-link`), translations (`po/`), testing, and release packaging.
-- Licensed under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) (`LicenseRef-MITNC-1.0`).
+- Development & packaging: [CONTRIBUTING.md](CONTRIBUTING.md)
+- License: [MITNC-1.0](LICENSE)
