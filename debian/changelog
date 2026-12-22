@@ -1,3 +1,10 @@
+apppilot (0.7.2-1) unstable; urgency=medium
+
+  * 新增：APT 升级、本地 `.deb` 安装/重装/降级或 AppImage 自更新 `apppilot` 完成后，顶部弹出带「重启」按钮的提示条，点击即可拉起新版本并退出当前实例
+  * 新增：AppImage 版本启动时检查 GitHub Releases 最新版，支持匹配架构的 HTTPS 流式下载、`ELF` 校验与原子替换（目录不可写时提供跳转下载）
+
+ -- ren_pingjing <1458858779@qq.com>  Tue, 22 Dec 2026 20:59:00 +0800
+
 apppilot (0.7.1-1) unstable; urgency=medium
 
   * 新增：带安装包或文件夹启动时自动进入无侧边栏纯净安装模式（680×560，不覆盖主窗口尺寸）
