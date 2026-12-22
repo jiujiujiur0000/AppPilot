@@ -77,25 +77,30 @@ jobs:
           if cur:
               bullets.append(" ".join(cur))
 
-          groups = {"Added": [], "Changed": [], "Fixed": []}
+          groups = {"新增": [], "调整": [], "修复": []}
           for item in bullets:
               low = item.lower()
-              m = re.match(r"^(added|add|changed|change|fixed|fix)\s*:\s*(.+)$", item, re.I)
+              m = re.match(r"^(added|add|changed|change|fixed|fix|新增|调整|修复)\s*[:：]\s*(.+)$", item, re.I)
               if m:
                   tag, body = m.group(1).lower(), m.group(2).strip()
-                  key = "Added" if tag.startswith("add") else ("Fixed" if tag.startswith("fix") else "Changed")
+                  if tag in ("added", "add", "新增"):
+                      key = "新增"
+                  elif tag in ("fixed", "fix", "修复"):
+                      key = "修复"
+                  else:
+                      key = "调整"
                   groups[key].append(body)
               elif re.match(r"^(fix|fixed|prevent|resolve|correct|avoid|repair|patch)\b", low) or any(
                   kw in low for kw in ("bug", "crash", "flash")
               ):
-                  groups["Fixed"].append(item)
+                  groups["修复"].append(item)
               elif re.match(r"^(add|added|introduce|support|implement|create|enable)\b", low):
-                  groups["Added"].append(item)
+                  groups["新增"].append(item)
               else:
-                  groups["Changed"].append(item)
+                  groups["调整"].append(item)
 
           parts = []
-          for name in ("Added", "Changed", "Fixed"):
+          for name in ("新增", "调整", "修复"):
               if groups[name]:
                   parts.append(f"### {name}\n\n" + "\n".join(f"- {b}" for b in groups[name]))
 
@@ -108,7 +113,7 @@ jobs:
               if idx + 1 < len(tags):
                   prev_tag = tags[idx + 1]
           if prev_tag and repo and cur_tag:
-              parts.append(f"**Full Changelog**: https://github.com/{repo}/compare/{prev_tag}...{cur_tag}")
+              parts.append(f"**完整更新日志**：https://github.com/{repo}/compare/{prev_tag}...{cur_tag}")
 
           with open("dist/release-notes.md", "w", encoding="utf-8") as fh:
               fh.write("\n\n".join(parts) + "\n")
