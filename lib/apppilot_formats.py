@@ -1,14 +1,11 @@
-#!/usr/bin/env python3
 """AppImage, Flatpak, and Snap inspection, installation, discovery, and removal backend."""
 
 from __future__ import annotations
 
 import configparser
 import ctypes.util
-from dataclasses import dataclass, field
 import glob
 import os
-from pathlib import Path
 import posixpath
 import re
 import shlex
@@ -16,7 +13,9 @@ import shutil
 import struct
 import subprocess
 import tempfile
-from typing import Callable
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from pathlib import Path
 
 
 def _default_translator(text: str) -> str:
@@ -132,7 +131,7 @@ def _parse_human_size_bytes(raw: str) -> int | None:
     factor = factors.get(unit)
     if factor is None:
         return None
-    return int(round(num * factor))
+    return round(num * factor)
 
 
 def _xdg_data_home() -> Path:
@@ -245,7 +244,7 @@ def check_fuse2_available() -> bool:
     try:
         if ctypes.util.find_library("fuse"):
             return True
-    except Exception:
+    except (OSError, RuntimeError):
         pass
     candidates = (
         "/lib/x86_64-linux-gnu/libfuse.so.2",
@@ -341,8 +340,7 @@ def _norm_sqfs_path(raw: str) -> str:
         norm = norm[2:]
     if norm == "squashfs-root":
         return ""
-    if norm.startswith("squashfs-root/"):
-        norm = norm[len("squashfs-root/") :]
+    norm = norm.removeprefix("squashfs-root/")
     norm = norm.lstrip("/")
     return "" if norm == "." else norm
 
@@ -405,6 +403,7 @@ def _unsquashfs_cat(path: str, offset: int, member_rel: str) -> bytes | None:
                 capture_output=True,
                 timeout=15,
                 env=env,
+                check=False,
             )
         except (OSError, subprocess.TimeoutExpired):
             return None
@@ -554,7 +553,7 @@ def _compare_versions(ver_a: str, ver_b: str) -> str:
     if shutil.which("dpkg"):
         for op, rel in (("gt", "upgrade"), ("lt", "downgrade"), ("eq", "same")):
             try:
-                res = subprocess.run(["dpkg", "--compare-versions", a, op, b], capture_output=True, timeout=5)
+                res = subprocess.run(["dpkg", "--compare-versions", a, op, b], capture_output=True, timeout=5, check=False)
             except (OSError, subprocess.TimeoutExpired):
                 break
             if res.returncode == 0:
@@ -652,6 +651,7 @@ def inspect_appimage(
                 errors="replace",
                 timeout=15,
                 env=env,
+                check=False,
             )
         except (OSError, subprocess.TimeoutExpired):
             res = None
@@ -869,7 +869,7 @@ def _build_appimage_desktop_content(
         sections.append((cur_header, cur_items))
 
     if not any(hdr == "[Desktop Entry]" for hdr, _ in sections):
-        fallback_info = AppImageInfo(**{**info.__dict__, "raw_desktop": ""})
+        fallback_info = replace(info, raw_desktop="")
         return _build_appimage_desktop_content(
             fallback_info, dest_path, icon_value, extract_and_run=extract_and_run, no_sandbox=no_sandbox
         )
@@ -955,6 +955,7 @@ def _refresh_desktop_db(apps_dir: Path, log_cb: Callable[[str], None] | None = N
             encoding="utf-8",
             errors="replace",
             timeout=15,
+            check=False,
         )
         if log_cb and res.returncode == 0:
             log_cb(_("Updated desktop application database: {path}").format(path=apps_dir))
@@ -1145,12 +1146,15 @@ def install_appimage(
     # Remove old desktop shortcut if its filename differed
     if info.installed_desktop_path:
         old_d = os.path.realpath(info.installed_desktop_path)
-        if old_d != os.path.realpath(str(desktop_path)) and os.path.isfile(old_d):
-            if old_d.startswith(os.path.realpath(str(desktop_dir)) + os.sep):
-                try:
-                    os.unlink(old_d)
-                except OSError:
-                    pass
+        if (
+            old_d != os.path.realpath(str(desktop_path))
+            and os.path.isfile(old_d)
+            and old_d.startswith(os.path.realpath(str(desktop_dir)) + os.sep)
+        ):
+            try:
+                os.unlink(old_d)
+            except OSError:
+                pass
 
     _refresh_desktop_db(desktop_dir, log_cb=log_cb)
     if progress_cb:
@@ -1415,9 +1419,7 @@ def _is_safe_appimage_data_dir(
         return False
     # Non-sidecar directories must be direct children of XDG config/data/cache roots.
     allowed_parents = {os.path.realpath(str(p)) for p in (cfg, data, cache)}
-    if os.path.dirname(real) not in allowed_parents:
-        return False
-    return True
+    return os.path.dirname(real) in allowed_parents
 
 
 def uninstall_appimage(
@@ -1497,6 +1499,7 @@ def has_flathub_remote(scope: str = "user", *, include_disabled: bool = False) -
             errors="replace",
             timeout=10,
             env=env,
+            check=False,
         )
     except (OSError, subprocess.TimeoutExpired):
         return False
@@ -1520,6 +1523,7 @@ def _query_flatpak_installed_map() -> dict[str, tuple[str, str, str]]:
             errors="replace",
             timeout=10,
             env=env,
+            check=False,
         )
     except (OSError, subprocess.TimeoutExpired):
         return {}
@@ -1730,6 +1734,7 @@ def discover_installed_flatpaks(
             errors="replace",
             timeout=15,
             env=env,
+            check=False,
         )
     except (OSError, subprocess.TimeoutExpired):
         return []
@@ -1872,6 +1877,7 @@ def discover_installed_snaps(
             errors="replace",
             timeout=15,
             env=env,
+            check=False,
         )
     except (OSError, subprocess.TimeoutExpired):
         return []

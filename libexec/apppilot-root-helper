@@ -13,7 +13,6 @@ import fcntl
 import gettext
 import json
 import os
-from pathlib import Path
 import pty
 import re
 import selectors
@@ -26,7 +25,7 @@ import sys
 import tempfile
 import termios
 import time
-
+from pathlib import Path
 
 _SELF_DIR = Path(__file__).resolve().parent
 
@@ -47,6 +46,13 @@ def _resolve_locale_dir() -> str:
 
 
 LOCALE_DIR = _resolve_locale_dir()
+
+
+def _default_translate(text: str) -> str:
+    return text
+
+
+_ = _default_translate
 
 
 def set_language(lang: str | None = None) -> None:
@@ -396,7 +402,7 @@ def find_lock_holders() -> list[dict[str, str]]:
         if not os.path.exists(lock_path):
             continue
         try:
-            res = subprocess.run(["fuser", lock_path], capture_output=True, text=True)
+            res = subprocess.run(["fuser", lock_path], capture_output=True, text=True, check=False)
         except OSError:
             continue
         pids = res.stdout.strip().split()
@@ -503,14 +509,16 @@ def run_cmd(cmd_args: list[str], env: dict[str, str], use_status_fd: bool = True
 
         emit({"type": "log", "text": f"$ {' '.join(cmd_args)}", "newline": True})
 
+        child_slave_fd = slave_fd
+
         def child_setup() -> None:
             os.setsid()
-            fcntl.ioctl(slave_fd, termios.TIOCSCTTY, 0)  # type: ignore[arg-type]
-            os.dup2(slave_fd, 0)  # type: ignore[arg-type]
-            os.dup2(slave_fd, 1)  # type: ignore[arg-type]
-            os.dup2(slave_fd, 2)  # type: ignore[arg-type]
-            if slave_fd is not None and slave_fd > 2:
-                os.close(slave_fd)
+            fcntl.ioctl(child_slave_fd, termios.TIOCSCTTY, 0)
+            os.dup2(child_slave_fd, 0)
+            os.dup2(child_slave_fd, 1)
+            os.dup2(child_slave_fd, 2)
+            if child_slave_fd > 2:
+                os.close(child_slave_fd)
 
         proc = subprocess.Popen(
             final_cmd,
@@ -519,7 +527,7 @@ def run_cmd(cmd_args: list[str], env: dict[str, str], use_status_fd: bool = True
             stderr=subprocess.DEVNULL,
             env=run_env,
             pass_fds=tuple(pass_fds),
-            preexec_fn=child_setup,
+            preexec_fn=child_setup,  # noqa: PLW1509 (single-threaded helper)
             close_fds=True,
         )
 
@@ -763,7 +771,7 @@ def is_dpkg_interrupted() -> bool:
     env = os.environ.copy()
     env["LC_ALL"] = "C.UTF-8"
     try:
-        res = subprocess.run(["dpkg", "--audit"], capture_output=True, text=True, env=env)
+        res = subprocess.run(["dpkg", "--audit"], capture_output=True, text=True, env=env, check=False)
     except OSError:
         return False
     return bool(res.stdout.strip() or res.stderr.strip())
@@ -904,6 +912,7 @@ def main() -> int:
                 errors="replace",
                 timeout=10,
                 env=env,
+                check=False,
             )
             if chk.returncode == 0 and "Package: libfuse2t64" in chk.stdout:
                 fuse_pkg = "libfuse2t64"
@@ -955,6 +964,7 @@ def main() -> int:
                     text=True,
                     timeout=10,
                     env=env,
+                    check=False,
                 )
                 has_sys = chk.returncode == 0 and "flathub" in {
                     ln.strip().lower() for ln in chk.stdout.splitlines() if ln.strip()

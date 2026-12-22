@@ -2,25 +2,25 @@
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
 import glob
 import hashlib
 import http.client
 import ipaddress
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import socket
 import subprocess
 import tarfile
 import threading
-from typing import Callable
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from pathlib import Path
 
 
 def _default_translate(text: str) -> str:
@@ -248,6 +248,7 @@ def _search_apt(query: str) -> tuple[list[SearchResult], str]:
                 errors="replace",
                 env=env,
                 timeout=15,
+                check=False,
             )
             if res.returncode == 0:
                 items = parse_appstream_search(res.stdout)
@@ -268,6 +269,7 @@ def _search_apt(query: str) -> tuple[list[SearchResult], str]:
                 errors="replace",
                 env=env,
                 timeout=15,
+                check=False,
             )
             if res.returncode == 0:
                 items.extend(parse_apt_cache_search(res.stdout, query, exclude_pkgs=seen_pkgs))
@@ -414,7 +416,7 @@ def _is_public_https_url(url: str) -> bool:
 def _is_safe_icon_payload(data: bytes, content_type: str = "") -> bool:
     if not data:
         return False
-    if data.startswith(b"\x89PNG\r\n\x1a\n") or data.startswith(b"\xff\xd8\xff") or data.startswith(b"GIF8"):
+    if data.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF8")):
         return True
     if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
         return True
@@ -424,9 +426,7 @@ def _is_safe_icon_payload(data: bytes, content_type: str = "") -> bool:
     if head.startswith(b"<svg") or (head.startswith(b"<?xml") and b"<svg" in head):
         return True
     ct = (content_type or "").split(";", 1)[0].strip().lower()
-    if ct.startswith("image/") and not ct.startswith("image/svg"):
-        return True
-    return False
+    return ct.startswith("image/") and not ct.startswith("image/svg")
 
 
 class _HttpsOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -574,6 +574,7 @@ def _search_snap(query: str) -> tuple[list[SearchResult], str]:
             errors="replace",
             env=_clean_c_env(),
             timeout=20,
+            check=False,
         )
     except (OSError, subprocess.SubprocessError) as exc:
         return [], str(exc)
@@ -603,6 +604,7 @@ def _search_flatpak(query: str) -> tuple[list[SearchResult], str]:
             errors="replace",
             env=_clean_c_env(),
             timeout=20,
+            check=False,
         )
     except (OSError, subprocess.SubprocessError) as exc:
         return [], str(exc)

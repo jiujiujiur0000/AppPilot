@@ -12,11 +12,9 @@ Supports:
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
 import gettext
 import json
 import os
-from pathlib import Path
 import posixpath
 import re
 import stat
@@ -24,6 +22,14 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import apppilot_search as srch
+    import apppilot_updates as upd
 
 
 def _run_headless_update_check_cli() -> int:
@@ -79,7 +85,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango
+from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango  # ty: ignore[missing-module-member]
 
 _GDK_PIXBUF = None
 
@@ -88,14 +94,14 @@ def _get_gdk_pixbuf():
     global _GDK_PIXBUF
     if _GDK_PIXBUF is None:
         gi.require_version("GdkPixbuf", "2.0")
-        from gi.repository import GdkPixbuf as _gp
+        from gi.repository import GdkPixbuf as _gp  # ty: ignore[missing-module-member]
 
         _GDK_PIXBUF = _gp
     return _GDK_PIXBUF
 
 try:
     gi.require_version("GioUnix", "2.0")
-    from gi.repository import GioUnix
+    from gi.repository import GioUnix  # ty: ignore[missing-module-member]
 except (ImportError, ValueError):
     GioUnix = None
 
@@ -141,7 +147,7 @@ _LIB_DIR = _resolve_lib_dir()
 if _LIB_DIR not in sys.path:
     sys.path.insert(0, _LIB_DIR)
 
-import apppilot_formats as fmt  # noqa: E402
+import apppilot_formats as fmt
 
 _upd_mod = None
 _srch_mod = None
@@ -196,6 +202,13 @@ def _resolve_locale_dir() -> str:
 
 
 LOCALE_DIR = _resolve_locale_dir()
+
+
+def _default_translate(text: str) -> str:
+    return text
+
+
+_: Callable[[str], str] = _default_translate
 
 
 def set_language(lang: str | None = None) -> None:
@@ -1218,9 +1231,7 @@ def _match_icon_candidates(
         else:
             if stem == want:
                 exact_case = True
-            elif stem_lower == want_lower:
-                exact_case = False
-            elif fuzzy and want_norm and _norm_icon_token(stem) == want_norm:
+            elif stem_lower == want_lower or fuzzy and want_norm and _norm_icon_token(stem) == want_norm:
                 exact_case = False
             else:
                 continue
@@ -1598,10 +1609,9 @@ def collect_deb_paths(raw_paths: list[str]) -> tuple[list[str], str | None]:
                 if item not in seen:
                     seen.add(item)
                     collected.append(item)
-        elif os.path.isfile(real) and real.lower().endswith(".deb"):
-            if real not in seen:
-                seen.add(real)
-                collected.append(real)
+        elif os.path.isfile(real) and real.lower().endswith(".deb") and real not in seen:
+            seen.add(real)
+            collected.append(real)
     if not collected:
         raise ValueError(_("No .deb package files found in selection"))
     return collected, None
@@ -1612,7 +1622,7 @@ def _inspect_deb_meta(deb_path: str) -> DebInfo:
     if not os.path.isfile(real):
         raise ValueError(_("File not found: {path}").format(path=deb_path))
 
-    res = subprocess.run(["dpkg-deb", "-f", real], capture_output=True, text=True)
+    res = subprocess.run(["dpkg-deb", "-f", real], capture_output=True, text=True, check=False)
     if res.returncode != 0 or not res.stdout.strip():
         err = res.stderr.strip() or _("Not a valid .deb package archive")
         raise ValueError(err)
@@ -1670,7 +1680,7 @@ def _apply_installed_relation(info: DebInfo, st: str, inst_ver: str) -> None:
         if inst_ver == info.version:
             info.relation = "same"
         else:
-            gt = subprocess.run(["dpkg", "--compare-versions", info.version, "gt", inst_ver]).returncode == 0
+            gt = subprocess.run(["dpkg", "--compare-versions", info.version, "gt", inst_ver], check=False).returncode == 0
             info.relation = "upgrade" if gt else "downgrade"
     else:
         info.installed_version = inst_ver or None
@@ -1683,6 +1693,7 @@ def inspect_deb(deb_path: str) -> DebInfo:
         ["dpkg-query", "-W", "-f=${db:Status-Abbrev}\t${Version}", info.package],
         capture_output=True,
         text=True,
+        check=False,
     )
     if q.returncode == 0 and "\t" in q.stdout:
         st, inst_ver = q.stdout.rstrip("\r\n").split("\t", 1)
@@ -1700,6 +1711,7 @@ def inspect_deb_batch(deb_paths: list[str]) -> list[DebInfo]:
         ["dpkg-query", "-W", "-f=${Package}\t${db:Status-Abbrev}\t${Version}\n", *unique_pkgs],
         capture_output=True,
         text=True,
+        check=False,
     )
     status_map: dict[str, tuple[str, str]] = {}
     for line in q.stdout.splitlines():
@@ -1747,7 +1759,7 @@ def _run_apt_sim(paths: list[str], mode_flag: str, target_pkgs: set[tuple[str, s
         cmd.append("--allow-downgrades")
     cmd.extend(paths)
 
-    res = subprocess.run(cmd, capture_output=True, text=True, env=env)
+    res = subprocess.run(cmd, capture_output=True, text=True, env=env, check=False)
     combined = (res.stdout + "\n" + res.stderr).strip()
     if res.returncode != 0:
         err_lines = [
@@ -1925,19 +1937,19 @@ def discover_installed_desktop_apps(
     def _safe_appimages() -> list[dict]:
         try:
             return fmt.discover_installed_appimages(lang=lang, parse_desktop_fn=_parse_loc)
-        except Exception:
+        except (OSError, subprocess.SubprocessError, ValueError):
             return []
 
     def _safe_flatpaks() -> list[dict]:
         try:
             return fmt.discover_installed_flatpaks(lang=lang, parse_desktop_fn=_parse_loc)
-        except Exception:
+        except (OSError, subprocess.SubprocessError, ValueError):
             return []
 
     def _safe_snaps() -> list[dict]:
         try:
             return fmt.discover_installed_snaps(lang=lang, parse_desktop_fn=_parse_loc)
-        except Exception:
+        except (OSError, subprocess.SubprocessError, ValueError):
             return []
 
     apps: list[InstalledDesktopApp] = []
@@ -1962,6 +1974,7 @@ def discover_installed_desktop_apps(
                 capture_output=True,
                 text=True,
                 env=env,
+                check=False,
             )
             pkg_entries: dict[str, list[tuple[str, dict[str, str]]]] = {}
             for line in q_owners.stdout.splitlines():
@@ -1988,6 +2001,7 @@ def discover_installed_desktop_apps(
                     capture_output=True,
                     text=True,
                     env=env,
+                    check=False,
                 )
                 for line in q_meta.stdout.splitlines():
                     parts = line.rstrip("\r\n").split("\t", 6)
@@ -2006,7 +2020,7 @@ def discover_installed_desktop_apps(
 
             if meta_map:
                 installed_pkgs = sorted(meta_map)
-                r_pol = subprocess.run(["apt-cache", "policy", *installed_pkgs], capture_output=True, text=True, env=env)
+                r_pol = subprocess.run(["apt-cache", "policy", *installed_pkgs], capture_output=True, text=True, env=env, check=False)
                 r_man = man_future.result()
                 manual_set = {ln.strip() for ln in r_man.stdout.splitlines() if ln.strip()}
                 origin_map = _parse_apt_policy_origins(r_pol.stdout)
@@ -2026,7 +2040,7 @@ def discover_installed_desktop_apps(
                             item[0],
                         ),
                     )
-                    primary_path, primary_entry = entries_sorted[0]
+                    _primary_path, primary_entry = entries_sorted[0]
                     app_name = primary_entry.get("Name") or pkg
                     desktop_names = list(dict.fromkeys(e.get("Name") or pkg for _p, e in entries_sorted))
                     icon_val = primary_entry.get("Icon", "")
@@ -2106,9 +2120,7 @@ def _is_generic_exec(token: str) -> bool:
     base = posixpath.basename(token).lower()
     if not base:
         return True
-    if base in _GENERIC_EXEC_NAMES or base.startswith("python3."):
-        return True
-    return False
+    return base in _GENERIC_EXEC_NAMES or base.startswith("python3.")
 
 
 def _extract_desktop_exec_targets(entries: list[dict[str, str]]) -> list[str]:
@@ -2232,6 +2244,7 @@ def discover_related_split_packages(
         capture_output=True,
         text=True,
         env=env,
+        check=False,
     )
     meta_map: dict[str, tuple[str, int | None, bool, list[list[str]]]] = {}
     for line in q_all.stdout.splitlines():
@@ -2272,7 +2285,7 @@ def discover_related_split_packages(
 
     exec_candidates: set[str] = set()
     if bin_paths:
-        q_exec = subprocess.run(["dpkg-query", "-S", *bin_paths], capture_output=True, text=True, env=env)
+        q_exec = subprocess.run(["dpkg-query", "-S", *bin_paths], capture_output=True, text=True, env=env, check=False)
         for owner in _parse_dpkg_query_s_owners(q_exec.stdout):
             if owner in meta_map and owner not in target_pkgs and owner not in other_desktop_pkgs and not meta_map[owner][2]:
                 exec_candidates.add(owner)
@@ -2280,7 +2293,7 @@ def discover_related_split_packages(
     verified_exec: set[str] = set()
     exec_origins: dict[str, tuple[str, str]] = {}
     if exec_candidates:
-        r_exec_pol = subprocess.run(["apt-cache", "policy", *sorted(exec_candidates)], capture_output=True, text=True, env=env)
+        r_exec_pol = subprocess.run(["apt-cache", "policy", *sorted(exec_candidates)], capture_output=True, text=True, env=env, check=False)
         exec_origins = _parse_apt_policy_origins(r_exec_pol.stdout)
         for owner in exec_candidates:
             kind, _detail = exec_origins.get(owner, ("system", ""))
@@ -2291,11 +2304,11 @@ def discover_related_split_packages(
 
     # 2. Dedicated /opt/<suite> directories owned by seed packages
     opt_candidates: set[str] = set()
-    q_files = subprocess.run(["dpkg-query", "-L", *sorted(seed_pkgs)], capture_output=True, text=True, env=env)
+    q_files = subprocess.run(["dpkg-query", "-L", *sorted(seed_pkgs)], capture_output=True, text=True, env=env, check=False)
     opt_roots = _extract_suite_opt_roots(q_files.stdout.splitlines())
     if opt_roots:
         opt_patterns = [*opt_roots, *(f"{r}/*" for r in opt_roots)]
-        q_opt = subprocess.run(["dpkg-query", "-S", *opt_patterns], capture_output=True, text=True, env=env)
+        q_opt = subprocess.run(["dpkg-query", "-S", *opt_patterns], capture_output=True, text=True, env=env, check=False)
         for owner in _parse_dpkg_query_s_owners(q_opt.stdout):
             if owner in meta_map and owner not in target_pkgs and owner not in other_desktop_pkgs and not meta_map[owner][2]:
                 opt_candidates.add(owner)
@@ -2341,7 +2354,7 @@ def discover_related_split_packages(
     cand_origins = dict(exec_origins)
     missing_pol = sorted(all_candidates - set(cand_origins))
     if missing_pol:
-        r_pol = subprocess.run(["apt-cache", "policy", *missing_pol], capture_output=True, text=True, env=env)
+        r_pol = subprocess.run(["apt-cache", "policy", *missing_pol], capture_output=True, text=True, env=env, check=False)
         cand_origins.update(_parse_apt_policy_origins(r_pol.stdout))
 
     allowed: set[str] = set()
@@ -2394,7 +2407,7 @@ def simulate_apt_remove(packages: list[str], purge: bool = False) -> tuple[bool,
         "Dir::Cache::srcpkgcache=",
         *packages,
     ]
-    res = subprocess.run(cmd, capture_output=True, text=True, env=env)
+    res = subprocess.run(cmd, capture_output=True, text=True, env=env, check=False)
     combined = (res.stdout + "\n" + res.stderr).strip()
     if res.returncode != 0:
         err_lines = [
@@ -2429,7 +2442,7 @@ class DebconfDialog(Adw.Dialog):
         self.questions: list[dict] = payload.get("questions", [])
         self.on_reply = on_reply
         self.replied = False
-        self.getters: dict[str, callable] = {}
+        self.getters: dict[str, Callable[[], str]] = {}
 
         toolbar = Adw.ToolbarView()
         header = Adw.HeaderBar(show_end_title_buttons=False, show_start_title_buttons=False)
@@ -3013,9 +3026,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         elif nav_id == "settings":
             self._refresh_flathub_status()
             self._switch_to_page("settings")
-        elif nav_id == "main":
-            if self._has_active_package():
-                self._switch_to_page("main")
+        elif nav_id == "main" and self._has_active_package():
+            self._switch_to_page("main")
 
     def _apply_sidebar_mode(self) -> None:
         if not hasattr(self, "split_view"):
@@ -3056,7 +3068,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         try:
             cond = Adw.BreakpointCondition.parse("max-width: 680sp")
             bp = Adw.Breakpoint.new(cond)
-        except Exception:
+        except (GLib.Error, TypeError, ValueError):
             return
 
         def _on_apply(_bp) -> None:
@@ -4052,9 +4064,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         elif target == "system" and self.installed_filter_all_btn is not None:
             if not self.installed_filter_all_btn.get_active():
                 self.installed_filter_all_btn.set_active(True)
-        elif self.installed_filter_local_btn is not None:
-            if not self.installed_filter_local_btn.get_active():
-                self.installed_filter_local_btn.set_active(True)
+        elif self.installed_filter_local_btn is not None and not self.installed_filter_local_btn.get_active():
+            self.installed_filter_local_btn.set_active(True)
 
     def _set_installed_filter_labels(self, local_label: str, all_label: str) -> None:
         if self.installed_filter_group is not None:
@@ -4248,7 +4259,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         def worker() -> None:
             try:
                 items, notes = _get_srch().search_store_apps(query)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 items, notes = [], {"search": str(exc)}
             GLib.idle_add(self._on_search_results_loaded, seq, query, items, notes)
 
@@ -4454,7 +4465,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 item, img = pair
                 try:
                     local_path = _get_srch().download_snap_icon(item.icon_url)
-                except Exception:
+                except Exception:  # noqa: BLE001
                     local_path = ""
                 GLib.idle_add(apply_icon, item, img, local_path)
 
@@ -4493,7 +4504,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                     fmt.FLATHUB_REPO_URL,
                 ]
                 emit_log("$ " + " ".join(add_cmd), True)
-                r_add = subprocess.run(add_cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
+                r_add = subprocess.run(add_cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, check=False)
                 if r_add.stdout:
                     emit_log(r_add.stdout.rstrip(), True)
                 if r_add.stderr:
@@ -4870,7 +4881,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         def worker() -> None:
             try:
                 apps = discover_installed_desktop_apps(lang=lang)
-            except Exception:
+            except Exception:  # noqa: BLE001
                 apps = None
             GLib.idle_add(self._on_installed_apps_loaded, seq, apps, lang, lang_key)
 
@@ -4954,9 +4965,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         if self.installed_filter_mode == "system" and is_user:
             return False
         query = self.installed_search_text.strip().lower()
-        if query and query not in getattr(row, "_apppilot_search_haystack", ""):
-            return False
-        return True
+        return not (query and query not in getattr(row, "_apppilot_search_haystack", ""))
 
     def _app_matches_current_filter(self, app: InstalledDesktopApp) -> bool:
         is_user = _is_user_installed_app(app)
@@ -5584,7 +5593,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.dep_group.set_visible(False)
         self.desc_group.set_visible(False)
         self.appimage_opts_group.set_visible(True)
-        self._set_hero_icon(info.extracted_icon, fallback_icon="application-x-executable")  # type: ignore[arg-type]
+        ai_icon = info.extracted_icon if isinstance(info.extracted_icon, ExtractedIcon) else None
+        self._set_hero_icon(ai_icon, fallback_icon="application-x-executable")
 
         self.pkg_title.set_text(info.app_name)
         self.pkg_summary.set_text(info.summary or _("AppImage portable desktop application"))
@@ -6531,7 +6541,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         def worker() -> None:
             try:
                 ok, err = _get_upd().set_update_timer_enabled(desired, bin_path)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 ok, err = False, str(exc)
             GLib.idle_add(self._on_update_notify_timer_done, desired, ok, err)
 
@@ -6630,7 +6640,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             env["LC_ALL"] = "C.UTF-8"
             emit_log("$ " + " ".join(cmd), True)
             emit_progress(0.3, phase_text)
-            res = subprocess.run(cmd, capture_output=True, text=True, env=env)
+            res = subprocess.run(cmd, capture_output=True, text=True, env=env, check=False)
             if res.stdout:
                 emit_log(res.stdout.rstrip(), True)
             if res.stderr:
@@ -7350,7 +7360,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 try:
                     companion_pkgs, companion_bytes = discover_related_split_packages(companion_apps, all_desktop_pkgs)
                     _store_cached_companions(companion_apps, companion_pkgs, companion_bytes)
-                except Exception:
+                except Exception:  # noqa: BLE001
                     companion_pkgs, companion_bytes = [], 0
             effective_pkgs = list(dict.fromkeys([*pkgs, *companion_pkgs]))
             cached_imp = _get_cached_remove_impact(effective_pkgs, dpkg_sig=cur_sig)
@@ -7587,7 +7597,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             if fraction is not None:
                 self._stop_progress_pulse()
                 clamped = max(0.0, min(1.0, fraction))
-                pct_str = f"{int(round(clamped * 100))}%"
+                pct_str = f"{round(clamped * 100)}%"
                 self.progress_bar.set_fraction(clamped)
                 self.progress_pct_label.set_text(pct_str)
                 self.progress_pct_label.set_visible(True)
@@ -7730,7 +7740,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         def runner() -> None:
             try:
                 rc = int(worker_fn(emit_log, emit_progress))
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 emit_log(_("Operation failed: {err}").format(err=exc), True)
                 rc = 1
             GLib.idle_add(self._on_action_finished, rc)
@@ -7801,7 +7811,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                     fmt.FLATHUB_REPO_URL,
                 ]
                 emit_log("$ " + " ".join(add_cmd), True)
-                r_add = subprocess.run(add_cmd, capture_output=True, text=True, env=env)
+                r_add = subprocess.run(add_cmd, capture_output=True, text=True, env=env, check=False)
                 if r_add.stdout:
                     emit_log(r_add.stdout.rstrip(), True)
                 if r_add.stderr:
@@ -8019,7 +8029,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                         continue
                     GLib.idle_add(self._handle_helper_msg, msg)
                 rc = proc.wait()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 GLib.idle_add(
                     self._append_log,
                     _("Failed to start privileged helper: {err}").format(err=exc),
@@ -8219,13 +8229,16 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                     _("Retry"),
                     "retry-last",
                 )
-        elif kind == "stale_index":
-            if not self.last_action.startswith("update-") and self.last_action not in ("remove", "purge", "repair-dpkg"):
-                self._show_banner(
-                    _("Package index may be outdated; refresh sources and retry"),
-                    _("Update & Retry"),
-                    "update-retry",
-                )
+        elif (
+            kind == "stale_index"
+            and not self.last_action.startswith("update-")
+            and self.last_action not in ("remove", "purge", "repair-dpkg")
+        ):
+            self._show_banner(
+                _("Package index may be outdated; refresh sources and retry"),
+                _("Update & Retry"),
+                "update-retry",
+            )
 
     def _finalize_completion_success(self) -> None:
         self._cancel_finish_animation()
@@ -8285,7 +8298,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             if orphan_dlg is not None:
                 try:
                     orphan_dlg.force_close()
-                except Exception:
+                except (GLib.Error, AttributeError):
                     pass
         self._active_debconf_dialog = None
         self._active_conffile_dialog = None
@@ -8352,6 +8365,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                             errors="replace",
                             timeout=10,
                             env=env_fp,
+                            check=False,
                         )
                     except (OSError, subprocess.TimeoutExpired):
                         pass
@@ -8532,7 +8546,7 @@ class DebInstallerApp(Adw.Application):
             try:
                 gf = command_line.create_file_for_arg(arg)
                 resolved = gf.get_path() or ""
-            except Exception:
+            except (GLib.Error, TypeError, ValueError):
                 resolved = ""
             if not resolved:
                 resolved = os.path.join(cwd, arg) if (cwd and not os.path.isabs(arg)) else arg

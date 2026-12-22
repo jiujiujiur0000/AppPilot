@@ -3,11 +3,9 @@
 
 from __future__ import annotations
 
-from importlib.machinery import SourceFileLoader
 import base64
 import json
 import os
-from pathlib import Path
 import selectors
 import subprocess
 import sys
@@ -15,16 +13,30 @@ import tempfile
 import threading
 import time
 import unittest
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+from pathlib import Path
+from typing import Any
 from unittest import mock
-
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 HELPER_PATH = REPO_ROOT / "libexec" / "apppilot-root-helper"
 GUI_PATH = REPO_ROOT / "bin" / "apppilot"
 
-helper = SourceFileLoader("apppilot_root_helper", str(HELPER_PATH)).load_module()
-gui = SourceFileLoader("apppilot_gui", str(GUI_PATH)).load_module()
-fmt = gui.fmt
+
+def _load_script(name: str, path: Path) -> Any:
+    loader = SourceFileLoader(name, str(path))
+    spec = spec_from_loader(name, loader)
+    assert spec is not None
+    mod = module_from_spec(spec)
+    sys.modules[name] = mod
+    loader.exec_module(mod)
+    return mod
+
+
+helper: Any = _load_script("apppilot_root_helper", HELPER_PATH)
+gui: Any = _load_script("apppilot_gui", GUI_PATH)
+fmt: Any = gui.fmt
 
 
 # 1x1 transparent PNG
@@ -280,11 +292,11 @@ print "PERL_OK:$cap:$go_ret:$gval\n";
                 package="cool-player",
                 files={
                     "usr/share/applications/cool.desktop": (
-                        "[Desktop Entry]\n"
-                        "Type=Application\n"
-                        "Name=Cool Player\n"
-                        "Icon=cool-brand\n"
-                    ).encode("utf-8"),
+                        b"[Desktop Entry]\n"
+                        b"Type=Application\n"
+                        b"Name=Cool Player\n"
+                        b"Icon=cool-brand\n"
+                    ),
                     "usr/share/icons/hicolor/16x16/apps/cool-brand.png": SAMPLE_PNG,
                     "usr/share/icons/hicolor/scalable/apps/cool-brand.svg": SAMPLE_SVG,
                 },
@@ -304,11 +316,11 @@ print "PERL_OK:$cap:$go_ret:$gval\n";
                 files={
                     "opt/vendor/assets/logo.png": SAMPLE_PNG,
                     "usr/share/applications/vendor.desktop": (
-                        "[Desktop Entry]\n"
-                        "Type=Application\n"
-                        "Name=Vendor\n"
-                        'Icon="/opt/vendor/assets/logo.png"\n'
-                    ).encode("utf-8"),
+                        b"[Desktop Entry]\n"
+                        b"Type=Application\n"
+                        b"Name=Vendor\n"
+                        b'Icon="/opt/vendor/assets/logo.png"\n'
+                    ),
                 },
             )
             icon = gui.extract_deb_icon(str(deb_file), "vendor-app")
@@ -372,11 +384,11 @@ print "PERL_OK:$cap:$go_ret:$gval\n";
                 package="fast-app",
                 files={
                     "usr/share/applications/fast-app.desktop": (
-                        "[Desktop Entry]\n"
-                        "Type=Application\n"
-                        "Name=Fast App\n"
-                        "Icon=fast-app\n"
-                    ).encode("utf-8"),
+                        b"[Desktop Entry]\n"
+                        b"Type=Application\n"
+                        b"Name=Fast App\n"
+                        b"Icon=fast-app\n"
+                    ),
                     "usr/share/icons/hicolor/16x16/apps/fast-app.png": SAMPLE_PNG,
                     "usr/share/icons/hicolor/scalable/apps/fast-app.svg": SAMPLE_SVG,
                     "usr/share/z-tail/payload.bin": os.urandom(256 * 1024),
@@ -475,6 +487,7 @@ print "PERL_OK:$cap:$go_ret:$gval\n";
                 capture_output=True,
                 text=True,
                 env={**os.environ, "LC_ALL": "C.UTF-8"},
+                check=False,
             )
             self.assertEqual(res_cli.returncode, 0)
             self.assertIn("Packages: 2", res_cli.stdout)
@@ -489,42 +502,52 @@ print "PERL_OK:$cap:$go_ret:$gval\n";
                     rc_bad = helper.main()
                 self.assertEqual(rc_bad, 2)
 
-                with mock.patch.object(helper, "run_cmd", return_value=(0, "")) as mock_run:
-                    with mock.patch.object(sys, "argv", ["apppilot-root-helper", "purge", "demo-pkg"]):
-                        rc_ok = helper.main()
+                with (
+                    mock.patch.object(helper, "run_cmd", return_value=(0, "")) as mock_run,
+                    mock.patch.object(sys, "argv", ["apppilot-root-helper", "purge", "demo-pkg"]),
+                ):
+                    rc_ok = helper.main()
                 self.assertEqual(rc_ok, 0)
                 self.assertEqual(mock_run.call_args[0][0], ["apt-get", "purge", "-y", "demo-pkg"])
 
                 # Multi-deb install and multi-pkg remove
-                with mock.patch.object(helper, "run_cmd", return_value=(0, "")) as mock_run_multi:
-                    with mock.patch.object(
+                with (
+                    mock.patch.object(helper, "run_cmd", return_value=(0, "")) as mock_run_multi,
+                    mock.patch.object(
                         sys, "argv", ["apppilot-root-helper", "install", str(deb1), str(deb2)]
-                    ):
+                    ),
+                ):
                         rc_multi = helper.main()
                 self.assertEqual(rc_multi, 0)
                 self.assertEqual(mock_run_multi.call_args[0][0], ["apt-get", "install", "-y", str(deb1), str(deb2)])
 
-                with mock.patch.object(helper, "run_cmd", return_value=(0, "")) as mock_run_bad_multi:
-                    with mock.patch.object(
+                with (
+                    mock.patch.object(helper, "run_cmd", return_value=(0, "")) as mock_run_bad_multi,
+                    mock.patch.object(
                         sys, "argv", ["apppilot-root-helper", "install", str(deb1), "/nonexistent/two.deb"]
-                    ):
+                    ),
+                ):
                         rc_bad_multi = helper.main()
                 self.assertEqual(rc_bad_multi, 2)
                 mock_run_bad_multi.assert_not_called()
 
-                with mock.patch.object(helper, "run_cmd", return_value=(0, "")) as mock_run_rm:
-                    with mock.patch.object(
+                with (
+                    mock.patch.object(helper, "run_cmd", return_value=(0, "")) as mock_run_rm,
+                    mock.patch.object(
                         sys, "argv", ["apppilot-root-helper", "remove", "pkg-one", "pkg-two"]
-                    ):
+                    ),
+                ):
                         rc_rm = helper.main()
                 self.assertEqual(rc_rm, 0)
                 self.assertEqual(mock_run_rm.call_args[0][0], ["apt-get", "remove", "-y", "pkg-one", "pkg-two"])
 
                 try:
                     captured_emit.clear()
-                    with mock.patch.object(helper, "run_cmd", return_value=(0, "")):
-                        with mock.patch.object(sys, "argv", ["apppilot-root-helper", "--lang=ja", "purge", "demo-pkg"]):
-                            rc_ja = helper.main()
+                    with (
+                        mock.patch.object(helper, "run_cmd", return_value=(0, "")),
+                        mock.patch.object(sys, "argv", ["apppilot-root-helper", "--lang=ja", "purge", "demo-pkg"]),
+                    ):
+                        rc_ja = helper.main()
                     self.assertEqual(rc_ja, 0)
                     phases = [m["text"] for m in captured_emit if m.get("type") == "phase"]
                     self.assertTrue(any("完全削除" in p for p in phases), phases)
@@ -641,12 +664,13 @@ print "PERL_OK:$cap:$go_ret:$gval\n";
                 capture_output=True,
                 text=True,
                 env=env_en,
+                check=False,
             )
             self.assertNotEqual(res_en.returncode, 0)
             self.assertIn("File not found:", res_en.stdout)
 
             # Verify CLI picks up compiled catalog when system has a non-C UTF-8 locale installed
-            avail_locales = subprocess.run(["locale", "-a"], capture_output=True, text=True).stdout.splitlines()
+            avail_locales = subprocess.run(["locale", "-a"], capture_output=True, text=True, check=False).stdout.splitlines()
             utf8_locale = next(
                 (loc.strip() for loc in avail_locales if "utf" in loc.lower() and not loc.lower().startswith("c.")),
                 None,
@@ -660,6 +684,7 @@ print "PERL_OK:$cap:$go_ret:$gval\n";
                     capture_output=True,
                     text=True,
                     env=env_zh,
+                    check=False,
                 )
                 self.assertIn("找不到文件:", res_zh.stdout)
         finally:
@@ -931,7 +956,7 @@ print "PERL_OK:$cap:$go_ret:$gval\n";
 )
 class TestAppPilotGUI(unittest.TestCase):
     def test_gui_dialogs_and_diagnostics(self) -> None:
-        from gi.repository import Adw, Gio, GLib, Gtk
+        from gi.repository import Adw, Gio, GLib, Gtk  # ty: ignore[missing-module-member]
 
         gui.set_language("C")
         errors: list[BaseException] = []
@@ -1779,7 +1804,7 @@ class TestAppPilotGUI(unittest.TestCase):
                             )
                             dlg_inst.force_close()
 
-                        dlg_inst2, _p2, _i2 = win._build_remove_dialog_with_impact(
+                        _dlg_inst2, _p2, _i2 = win._build_remove_dialog_with_impact(
                             batch_items=[
                                 gui.DebInfo(
                                     path="",
@@ -1839,7 +1864,7 @@ class TestAppPilotGUI(unittest.TestCase):
                 self.assertEqual(about_dlg.get_version(), gui.APP_VERSION)
                 self.assertEqual(about_dlg.get_license_type(), Gtk.License.CUSTOM)
                 self.assertIn("MITNC-1.0", about_dlg.get_license())
-            except BaseException as exc:  # pragma: no cover
+            except BaseException as exc:  # pragma: no cover  # noqa: BLE001
                 errors.append(exc)
             finally:
                 app.quit()
@@ -1933,15 +1958,15 @@ class TestAppImageAndFlatpak(unittest.TestCase):
             icons_dir = tmp / "icons" / "apppilot-appimage"
 
             desktop_bytes = (
-                "[Desktop Entry]\n"
-                "Type=Application\n"
-                "Name=Demo Portable\n"
-                "Comment=Portable test app\n"
-                "Exec=demo-app %U\n"
-                "Icon=demo-app\n"
-                "Categories=Utility;\n"
-                "X-AppImage-Version=1.0.0\n"
-            ).encode("utf-8")
+                b"[Desktop Entry]\n"
+                b"Type=Application\n"
+                b"Name=Demo Portable\n"
+                b"Comment=Portable test app\n"
+                b"Exec=demo-app %U\n"
+                b"Icon=demo-app\n"
+                b"Categories=Utility;\n"
+                b"X-AppImage-Version=1.0.0\n"
+            )
             ai_v1 = build_test_appimage(
                 tmp,
                 filename="DemoApp-1.0.0-x86_64.AppImage",
@@ -1994,7 +2019,7 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                 self.assertIn("--no-sandbox", dtxt)
                 self.assertIn("X-AppPilot-Managed=appimage", dtxt)
                 if gui.shutil.which("desktop-file-validate") if hasattr(gui, "shutil") else __import__("shutil").which("desktop-file-validate"):
-                    chk = subprocess.run(["desktop-file-validate", res.desktop_path], capture_output=True, text=True)
+                    chk = subprocess.run(["desktop-file-validate", res.desktop_path], capture_output=True, text=True, check=False)
                     self.assertEqual(chk.returncode, 0, chk.stdout + chk.stderr)
 
                 # Upgrade detection + cross-directory custom install_dir cleanup
@@ -2510,7 +2535,7 @@ class TestAppImageAndFlatpak(unittest.TestCase):
 
         gi.require_version("Gtk", "4.0")
         gi.require_version("Adw", "1")
-        from gi.repository import Adw, GLib, Gtk, Gtk
+        from gi.repository import Adw, GLib, Gtk  # ty: ignore[missing-module-member]
 
         tmp_obj = tempfile.TemporaryDirectory()
         tmp = Path(tmp_obj.name)
@@ -2830,6 +2855,7 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                 snap_dlg = captured_snap_dialogs[0]
                 snap_purge_switch = find_switch_row(snap_dlg.get_extra_child())
                 self.assertIsNotNone(snap_purge_switch)
+                assert snap_purge_switch is not None
                 dispatched_snap: list[tuple[str, object]] = []
                 with mock.patch.object(
                     win,
@@ -2874,6 +2900,7 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                 ai_dlg_data = captured_ai_dialogs[-1]
                 ai_switch = find_switch_row(ai_dlg_data.get_extra_child())
                 self.assertIsNotNone(ai_switch)
+                assert ai_switch is not None
                 # No static "Safe to remove" ActionRow (only SwitchRow is inside extra_child)
                 found_action_rows = []
                 w_stack = [ai_dlg_data.get_extra_child()]
@@ -3279,7 +3306,7 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                 self.assertTrue(win_inst.split_view.get_show_sidebar())
                 self.assertEqual(win_inst.get_default_size(), (1080, 700))
                 win_inst.close()
-            except BaseException as exc:  # pragma: no cover
+            except BaseException as exc:  # pragma: no cover  # noqa: BLE001
                 errors.append(exc)
             finally:
                 app.quit()
@@ -3432,8 +3459,8 @@ class TestSoftwareUpdater(unittest.TestCase):
 
         gi.require_version("Gtk", "4.0")
         gi.require_version("Adw", "1")
-        from gi.repository import Adw, GLib, Gtk
         import apppilot_updates as upd
+        from gi.repository import Adw, GLib, Gtk  # ty: ignore[missing-module-member]
 
         tmp_obj = tempfile.TemporaryDirectory()
         tmp = Path(tmp_obj.name)
@@ -3556,7 +3583,7 @@ class TestSoftwareUpdater(unittest.TestCase):
                 win._send_tty_input("y\n")
                 self.assertFalse(win.pty_bar.get_visible())
                 win._set_busy(False)
-            except BaseException as exc:  # pragma: no cover
+            except BaseException as exc:  # pragma: no cover  # noqa: BLE001
                 errors.append(exc)
             finally:
                 app.quit()
@@ -3640,7 +3667,8 @@ class TestSoftwareUpdater(unittest.TestCase):
             self.assertFalse(upd.is_version_newer("0.7.1", "0.7.1"))
             self.assertFalse(upd.is_version_newer("0.7.0", "0.7.1"))
 
-            import io, json as _json, urllib.request
+            import io
+            import json as _json
             fake_release = _json.dumps(
                 {
                     "tag_name": "v0.8.0",
@@ -3764,11 +3792,7 @@ class TestSoftwareUpdater(unittest.TestCase):
             fmt.uninstall_appimage(str(non_ai), str(non_ai))
             self.assertTrue(non_ai.is_file())
 
-            import importlib.machinery as _im, importlib.util as _iu
-            h_loader = _im.SourceFileLoader("root_helper_chk", str(REPO_ROOT / "libexec" / "apppilot-root-helper"))
-            h_spec = _iu.spec_from_loader("root_helper_chk", h_loader)
-            h_mod = _iu.module_from_spec(h_spec)
-            h_loader.exec_module(h_mod)
+            h_mod: Any = _load_script("root_helper_chk", REPO_ROOT / "libexec" / "apppilot-root-helper")
             self.assertIsNone(h_mod.VALID_PKG_RE.fullmatch("vim\n"))
             self.assertIsNone(h_mod.VALID_FLATPAK_ID_RE.fullmatch("org.example.App\n"))
             self.assertIsNone(h_mod.VALID_SNAP_NAME_RE.fullmatch("firefox\n"))
@@ -3786,11 +3810,11 @@ class TestSoftwareUpdater(unittest.TestCase):
 
             # PackageKit refresh timeout attaches to the private MainContext (never global default) and is destroyed
             try:
-                from gi.repository import Gio, GLib
-            except Exception:
+                from gi.repository import Gio, GLib  # ty: ignore[missing-module-member]
+            except (ImportError, ValueError):
                 Gio = GLib = None
             if Gio is not None and GLib is not None:
-                captured_src: list[object] = []
+                captured_src: list[Any] = []
                 real_new_sec = GLib.timeout_source_new_seconds
 
                 def _spy_timeout_source(sec: int):
@@ -3887,6 +3911,7 @@ class TestRepoSearch(unittest.TestCase):
     def test_search_dep11_and_snapd_icons(self) -> None:
         import io
         import tarfile
+
         import apppilot_search as srch
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -3979,8 +4004,8 @@ class TestRepoSearch(unittest.TestCase):
 
         gi.require_version("Gtk", "4.0")
         gi.require_version("Adw", "1")
-        from gi.repository import Adw, GLib, Gtk
         import apppilot_search as srch
+        from gi.repository import Adw, GLib, Gtk  # ty: ignore[missing-module-member]
 
         tmp_obj = tempfile.TemporaryDirectory()
         tmp = Path(tmp_obj.name)
@@ -4038,7 +4063,7 @@ class TestRepoSearch(unittest.TestCase):
                 self.assertFalse(win._standalone_installer)
                 self.assertTrue(win.split_view.get_show_sidebar())
                 self.assertTrue(win.search_results_list.get_visible())
-            except BaseException as exc:  # pragma: no cover
+            except BaseException as exc:  # pragma: no cover  # noqa: BLE001
                 errors.append(exc)
             finally:
                 app.quit()

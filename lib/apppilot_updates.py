@@ -2,11 +2,8 @@
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass, fields
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import struct
@@ -14,7 +11,10 @@ import subprocess
 import tempfile
 import threading
 import time
-from typing import Callable
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict, dataclass, fields
+from pathlib import Path
 
 
 def _default_translate(text: str) -> str:
@@ -84,6 +84,7 @@ def _native_dpkg_arch() -> str:
             errors="replace",
             env=_clean_c_env(),
             timeout=5,
+            check=False,
         )
         if res.returncode == 0:
             return res.stdout.strip()
@@ -218,7 +219,7 @@ def parse_snap_updates(
         if not line:
             continue
         low = line.lower()
-        if low.startswith("all snaps up to date") or low.startswith("no snaps"):
+        if low.startswith(("all snaps up to date", "no snaps")):
             continue
         parts = line.split()
         if len(parts) < 2:
@@ -261,8 +262,8 @@ def parse_snap_progress(line: str) -> tuple[float | None, str]:
 def check_packagekit_refresh_allowed() -> tuple[bool, str]:
     """Return (allowed_without_auth, reason) for PackageKit cache refresh."""
     try:
-        from gi.repository import Gio, GLib
-    except Exception:
+        from gi.repository import Gio, GLib  # ty: ignore[missing-module-member]
+    except (ImportError, ValueError):
         return False, "unavailable"
 
     try:
@@ -279,7 +280,7 @@ def check_packagekit_refresh_allowed() -> tuple[bool, str]:
             None,
         )
         auth_val = int(res.unpack()[0])
-    except Exception:
+    except (GLib.Error, TypeError, ValueError, IndexError):
         return False, "unavailable"
 
     if auth_val == PK_AUTH_YES:
@@ -294,8 +295,8 @@ def refresh_apt_cache_packagekit(*, force: bool = False, timeout_sec: float = 45
         return False, reason
 
     try:
-        from gi.repository import Gio, GLib
-    except Exception:
+        from gi.repository import Gio, GLib  # ty: ignore[missing-module-member]
+    except (ImportError, ValueError):
         return False, "unavailable"
 
     try:
@@ -312,7 +313,7 @@ def refresh_apt_cache_packagekit(*, force: bool = False, timeout_sec: float = 45
             None,
         )
         tx_path = str(tx_res.unpack()[0])
-    except Exception as exc:
+    except (GLib.Error, TypeError, ValueError, IndexError) as exc:
         return False, str(exc)
 
     ctx = GLib.MainContext.new()
@@ -334,13 +335,13 @@ def refresh_apt_cache_packagekit(*, force: bool = False, timeout_sec: float = 45
             try:
                 _code, details = params.unpack()
                 state["err"] = str(details or "")
-            except Exception:
+            except (TypeError, ValueError):
                 pass
         elif signal_name == "Finished":
             try:
                 exit_code, _runtime = params.unpack()
                 _finish(int(exit_code) == PK_EXIT_SUCCESS, str(state["err"] or ""))
-            except Exception:
+            except (TypeError, ValueError):
                 _finish(False, str(state["err"] or ""))
 
     def _on_timeout() -> bool:
@@ -357,7 +358,7 @@ def refresh_apt_cache_packagekit(*, force: bool = False, timeout_sec: float = 45
                 None,
                 None,
             )
-        except Exception:
+        except (GLib.Error, TypeError):
             pass
         _finish(False, _("Cache refresh timed out"))
         return False
@@ -392,7 +393,7 @@ def refresh_apt_cache_packagekit(*, force: bool = False, timeout_sec: float = 45
             None,
         )
         loop.run()
-    except Exception as exc:
+    except (GLib.Error, TypeError, ValueError, RuntimeError) as exc:
         _finish(False, str(exc))
     finally:
         if timeout_source is not None:
@@ -400,7 +401,7 @@ def refresh_apt_cache_packagekit(*, force: bool = False, timeout_sec: float = 45
         for sid in subs:
             try:
                 bus.signal_unsubscribe(sid)
-            except Exception:
+            except (GLib.Error, TypeError):
                 pass
         ctx.pop_thread_default()
 
@@ -419,6 +420,7 @@ def _list_apt_updates() -> tuple[list[UpdateItem], str]:
             errors="replace",
             env=_clean_c_env(),
             timeout=25,
+            check=False,
         )
     except (OSError, subprocess.SubprocessError) as exc:
         return [], str(exc)
@@ -443,6 +445,7 @@ def _list_flatpak_updates() -> tuple[list[UpdateItem], str]:
                 errors="replace",
                 env=env,
                 timeout=15,
+                check=False,
             )
             inst_map = parse_flatpak_installed_versions(r_inst.stdout) if r_inst.returncode == 0 else {}
             res = subprocess.run(
@@ -453,6 +456,7 @@ def _list_flatpak_updates() -> tuple[list[UpdateItem], str]:
                 errors="replace",
                 env=env,
                 timeout=30,
+                check=False,
             )
             if res.returncode == 0:
                 all_items.extend(parse_flatpak_updates(res.stdout, scope, inst_map))
@@ -478,6 +482,7 @@ def _list_snap_updates() -> tuple[list[UpdateItem], str]:
             errors="replace",
             env=env,
             timeout=15,
+            check=False,
         )
         inst_map = parse_snap_installed_versions(r_inst.stdout) if r_inst.returncode == 0 else {}
         res = subprocess.run(
@@ -488,6 +493,7 @@ def _list_snap_updates() -> tuple[list[UpdateItem], str]:
             errors="replace",
             env=env,
             timeout=30,
+            check=False,
         )
     except (OSError, subprocess.SubprocessError) as exc:
         return [], str(exc)
@@ -699,7 +705,7 @@ def send_desktop_notification(
         body,
     ]
     try:
-        res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10)
+        res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10, check=False)
         return res.returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False
@@ -785,6 +791,7 @@ def is_update_timer_enabled(unit_dir: Path | None = None) -> bool:
                 encoding="utf-8",
                 errors="replace",
                 timeout=5,
+                check=False,
             )
             return res.returncode == 0 and res.stdout.strip() == "enabled"
         except (OSError, subprocess.SubprocessError):
@@ -821,7 +828,7 @@ def set_update_timer_enabled(
                 ["systemctl", "--user", "enable", "--now", f"{SYSTEMD_UNIT_NAME}.timer"],
             ):
                 try:
-                    res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15)
+                    res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15, check=False)
                 except (OSError, subprocess.SubprocessError) as exc:
                     return False, str(exc)
                 if res.returncode != 0:
@@ -837,6 +844,7 @@ def set_update_timer_enabled(
                 encoding="utf-8",
                 errors="replace",
                 timeout=15,
+                check=False,
             )
         except (OSError, subprocess.SubprocessError):
             pass
@@ -854,6 +862,7 @@ def set_update_timer_enabled(
                 encoding="utf-8",
                 errors="replace",
                 timeout=15,
+                check=False,
             )
         except (OSError, subprocess.SubprocessError):
             pass
@@ -924,10 +933,10 @@ def _open_https_strict(req, *, timeout: float):
     import urllib.request
 
     class _StrictHttpsRedirect(urllib.request.HTTPRedirectHandler):
-        def redirect_request(self, r, fp, code, msg, headers, newurl):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
             if urllib.parse.urlsplit(newurl).scheme.lower() != "https":
                 raise urllib.error.URLError("Refusing redirect to non-HTTPS URL")
-            return super().redirect_request(r, fp, code, msg, headers, newurl)
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
 
     opener = urllib.request.build_opener(_StrictHttpsRedirect())
     return opener.open(req, timeout=timeout)
