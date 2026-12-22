@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: AppPilot 0.4.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 19:59+0800\n"
+"POT-Creation-Date: 2026-12-22 20:55+0800\n"
 "PO-Revision-Date: 2026-12-02 16:55+0800\n"
 "Last-Translator: AppPilot Contributors\n"
 "Language-Team: Portuguese (Brazil)\n"
@@ -16,10 +16,10 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
-#: bin/apppilot:598 bin/apppilot:603 bin/apppilot:1586 bin/apppilot:1587
-#: bin/apppilot:1591 bin/apppilot:1816 bin/apppilot:1959 bin/apppilot:1960
-#: bin/apppilot:2004 bin/apppilot:4918 bin/apppilot:4920 bin/apppilot:5742
-#: bin/apppilot:5934 bin/apppilot:5935 bin/apppilot:7060
+#: bin/apppilot:634 bin/apppilot:639 bin/apppilot:1622 bin/apppilot:1623
+#: bin/apppilot:1627 bin/apppilot:1852 bin/apppilot:1995 bin/apppilot:1996
+#: bin/apppilot:2040 bin/apppilot:5043 bin/apppilot:5045 bin/apppilot:5880
+#: bin/apppilot:6072 bin/apppilot:6073 bin/apppilot:7325
 #: lib/apppilot_formats.py:269 lib/apppilot_formats.py:290
 #: lib/apppilot_formats.py:721 lib/apppilot_formats.py:788
 #: lib/apppilot_formats.py:1161 lib/apppilot_formats.py:1179
@@ -30,883 +30,883 @@ msgstr ""
 msgid "Unknown"
 msgstr "Desconhecido"
 
-#: bin/apppilot:1475 bin/apppilot:1476
+#: bin/apppilot:1511 bin/apppilot:1512
 msgid "No summary"
 msgstr "Sem resumo"
 
-#: bin/apppilot:1501
+#: bin/apppilot:1537
 #, python-brace-format
 msgid "Unable to read folder: {err}"
 msgstr "Não foi possível ler a pasta: {err}"
 
-#: bin/apppilot:1538
+#: bin/apppilot:1574
 #, python-brace-format
 msgid "No .deb packages found in folder: {path}"
 msgstr "Nenhum pacote .deb encontrado na pasta: {path}"
 
-#: bin/apppilot:1565
+#: bin/apppilot:1601
 msgid "No .deb package files found in selection"
 msgstr "Nenhum arquivo .deb encontrado na seleção"
 
-#: bin/apppilot:1572 lib/apppilot_formats.py:622 lib/apppilot_formats.py:1453
+#: bin/apppilot:1608 lib/apppilot_formats.py:622 lib/apppilot_formats.py:1453
 #, python-brace-format
 msgid "File not found: {path}"
 msgstr "Arquivo não encontrado: {path}"
 
-#: bin/apppilot:1576
+#: bin/apppilot:1612
 msgid "Not a valid .deb package archive"
 msgstr "Não é um arquivo de pacote .deb válido"
 
-#: bin/apppilot:1584
+#: bin/apppilot:1620
 msgid "Unable to read package name (empty Package field)"
 msgstr "Não foi possível ler o nome do pacote (campo Package vazio)"
 
-#: bin/apppilot:1588
+#: bin/apppilot:1624
 msgid "Not provided"
 msgstr "Não informado"
 
-#: bin/apppilot:2382 libexec/apppilot-root-helper:148
+#: bin/apppilot:2418 libexec/apppilot-root-helper:148
 msgid "Package Configuration"
 msgstr "Configuração do pacote"
 
-#: bin/apppilot:2396
+#: bin/apppilot:2432
 msgid "Back / Cancel"
 msgstr "Voltar / Cancelar"
 
-#: bin/apppilot:2400 bin/apppilot:5568
+#: bin/apppilot:2436 bin/apppilot:5693
 msgid "OK"
 msgstr "OK"
 
-#: bin/apppilot:2451
+#: bin/apppilot:2487
 msgid "Yes / Accept"
 msgstr "Sim / Aceitar"
 
-#: bin/apppilot:2452
+#: bin/apppilot:2488
 msgid "No / Decline"
 msgstr "Não / Recusar"
 
-#: bin/apppilot:2674 bin/apppilot:2723
+#: bin/apppilot:2726 bin/apppilot:2775
 msgid "Follow system"
 msgstr "Seguir o sistema"
 
-#: bin/apppilot:2675
+#: bin/apppilot:2727
 msgid "Light"
 msgstr "Claro"
 
-#: bin/apppilot:2676
+#: bin/apppilot:2728
 msgid "Dark"
 msgstr "Escuro"
 
-#: bin/apppilot:2691
+#: bin/apppilot:2743
 msgid "Appearance & Language"
 msgstr "Aparência e idioma"
 
-#: bin/apppilot:2693
+#: bin/apppilot:2745
 msgid "Appearance"
 msgstr "Aparência"
 
-#: bin/apppilot:2722
+#: bin/apppilot:2774
 msgid "Language"
 msgstr "Idioma"
 
-#: bin/apppilot:2734
+#: bin/apppilot:2786
 msgid "Updates & Installation"
 msgstr "Atualizações e instalação"
 
-#: bin/apppilot:2736
+#: bin/apppilot:2788
 msgid "Refresh APT sources"
 msgstr "Atualizar fontes APT"
 
-#: bin/apppilot:2746
+#: bin/apppilot:2798
 msgid "Update Notifications"
 msgstr "Notificações de atualização"
 
-#: bin/apppilot:2756
+#: bin/apppilot:2808
 msgid "Default .deb handler"
 msgstr "Aplicativo padrão para .deb"
 
-#: bin/apppilot:2762
+#: bin/apppilot:2814
 msgid "Active"
 msgstr "Ativo"
 
-#: bin/apppilot:2766
+#: bin/apppilot:2818
 msgid "Set Default"
 msgstr "Definir"
 
-#: bin/apppilot:2770
+#: bin/apppilot:2822
 msgid "Not registered"
 msgstr "Não registrado"
 
-#: bin/apppilot:2792
+#: bin/apppilot:2845
 msgid "About"
 msgstr "Sobre"
 
-#: bin/apppilot:2793
+#: bin/apppilot:2846
 msgid "About AppPilot"
 msgstr "Sobre o AppPilot"
 
-#: bin/apppilot:2861 bin/apppilot:3679
+#: bin/apppilot:2914 bin/apppilot:3762
 msgid "Search"
 msgstr "Pesquisar"
 
-#: bin/apppilot:2862 bin/apppilot-cli:138
+#: bin/apppilot:2915 bin/apppilot-cli:138
 msgid "Package"
 msgstr "Pacote"
 
-#: bin/apppilot:2888 bin/apppilot:4250
+#: bin/apppilot:2941 bin/apppilot:4350
 msgid "Installed"
 msgstr "Instalados"
 
-#: bin/apppilot:2890
+#: bin/apppilot:2943
 msgid "Updates"
 msgstr "Atualizações"
 
-#: bin/apppilot:2892
+#: bin/apppilot:2945
 msgid "Settings"
 msgstr "Configurações"
 
-#: bin/apppilot:3016
+#: bin/apppilot:3097
 msgid "Toggle Sidebar"
 msgstr "Alternar barra lateral"
 
-#: bin/apppilot:3046
+#: bin/apppilot:3127
 msgid "AppPilot is not currently the default handler for .deb files"
 msgstr "O AppPilot não é atualmente o aplicativo padrão para arquivos .deb"
 
-#: bin/apppilot:3054
+#: bin/apppilot:3135
 msgid "Set as Default"
 msgstr "Definir padrão"
 
-#: bin/apppilot:3061
+#: bin/apppilot:3142
 msgid "Do not ask again"
 msgstr "Não perguntar novamente"
 
-#: bin/apppilot:3082
+#: bin/apppilot:3163
 msgid "Choose or drop .deb, .AppImage, .flatpakref, .flatpak files, or a package folder here to install."
 msgstr "Escolha ou solte arquivos .deb, .AppImage, .flatpakref, .flatpak ou uma pasta para instalar."
 
-#: bin/apppilot:3090
+#: bin/apppilot:3171
 msgid "Unable to Read Package"
 msgstr "Não foi possível ler o pacote"
 
-#: bin/apppilot:3127 bin/apppilot:4255 bin/apppilot:5995
+#: bin/apppilot:3208 bin/apppilot:4355 bin/apppilot:6133
 msgid "Install"
 msgstr "Instalar"
 
-#: bin/apppilot:3133 bin/apppilot:5134 bin/apppilot:5428 bin/apppilot:5562
-#: bin/apppilot:5999 bin/apppilot:6762
+#: bin/apppilot:3214 bin/apppilot:5259 bin/apppilot:5553 bin/apppilot:5687
+#: bin/apppilot:6137 bin/apppilot:7027
 msgid "Uninstall"
 msgstr "Desinstalar"
 
-#: bin/apppilot:3174
+#: bin/apppilot:3255
 msgid "Dismiss"
 msgstr "Dispensar"
 
-#: bin/apppilot:3192
+#: bin/apppilot:3273
 msgid "Package Information"
 msgstr "Informações do pacote"
 
-#: bin/apppilot:3201 bin/apppilot-cli:139
+#: bin/apppilot:3282 bin/apppilot-cli:139
 msgid "Version"
 msgstr "Versão"
 
-#: bin/apppilot:3221 bin/apppilot-cli:140
+#: bin/apppilot:3302 bin/apppilot-cli:140
 msgid "Architecture"
 msgstr "Arquitetura"
 
-#: bin/apppilot:3222
+#: bin/apppilot:3303
 msgid "Size"
 msgstr "Tamanho"
 
-#: bin/apppilot:3223 bin/apppilot:5652 bin/apppilot:6234 bin/apppilot:6286
+#: bin/apppilot:3304 bin/apppilot:5780 bin/apppilot:6372 bin/apppilot:6424
 msgid "Maintainer"
 msgstr "Mantenedor"
 
-#: bin/apppilot:3224
+#: bin/apppilot:3305
 msgid "Package Path"
 msgstr "Caminho do pacote"
 
-#: bin/apppilot:3230 bin/apppilot-cli:147
+#: bin/apppilot:3311 bin/apppilot-cli:147
 msgid "Packages"
 msgstr "Pacotes"
 
-#: bin/apppilot:3231 bin/apppilot:5897
+#: bin/apppilot:3312 bin/apppilot:6035
 msgid "Deselect All"
 msgstr "Desmarcar tudo"
 
-#: bin/apppilot:3255
+#: bin/apppilot:3336
 msgid "AppImage Integration Options"
 msgstr "Opções de integração AppImage"
 
-#: bin/apppilot:3257
+#: bin/apppilot:3338
 msgid "Run without FUSE (compatibility mode)"
 msgstr "Executar sem FUSE (modo compatibilidade)"
 
-#: bin/apppilot:3258
+#: bin/apppilot:3339
 msgid "Sets APPIMAGE_EXTRACT_AND_RUN=1 so it launches without libfuse2"
 msgstr "Define APPIMAGE_EXTRACT_AND_RUN=1 para iniciar sem libfuse2"
 
-#: bin/apppilot:3261
+#: bin/apppilot:3342
 msgid "Launch with --no-sandbox"
 msgstr "Iniciar com --no-sandbox"
 
-#: bin/apppilot:3262
+#: bin/apppilot:3343
 msgid "Optional workaround for Electron AppImages restricted by AppArmor"
 msgstr "Solução opcional para AppImages Electron restritos pelo AppArmor"
 
-#: bin/apppilot:3264
+#: bin/apppilot:3345
 msgid "Install Location"
 msgstr "Local de instalação"
 
-#: bin/apppilot:3268
+#: bin/apppilot:3349
 msgid "Reset to default folder"
 msgstr "Restaurar pasta padrão"
 
-#: bin/apppilot:3277
+#: bin/apppilot:3358
 msgid "Change"
 msgstr "Alterar"
 
-#: bin/apppilot:3278
+#: bin/apppilot:3359
 msgid "Change install folder…"
 msgstr "Alterar pasta de instalação…"
 
-#: bin/apppilot:3286
+#: bin/apppilot:3367
 msgid "Desktop Shortcut"
 msgstr "Atalho na área de trabalho"
 
-#: bin/apppilot:3295
+#: bin/apppilot:3376
 msgid "APT Dependency Analysis"
 msgstr "Análise de dependências APT"
 
-#: bin/apppilot:3297 bin/apppilot:5664
+#: bin/apppilot:3378 bin/apppilot:5792
 msgid "Analyzing dependencies…"
 msgstr "Analisando dependências…"
 
-#: bin/apppilot:3298 bin/apppilot:5665
+#: bin/apppilot:3379 bin/apppilot:5793
 msgid "Checking required packages…"
 msgstr "Verificando pacotes necessários…"
 
-#: bin/apppilot:3316
+#: bin/apppilot:3397
 msgid "Details"
 msgstr "Detalhes"
 
-#: bin/apppilot:3333
+#: bin/apppilot:3414
 msgid "Operation Log"
 msgstr "Registro de operação"
 
-#: bin/apppilot:3335
+#: bin/apppilot:3416
 msgid "Output Details"
 msgstr "Detalhes da saída"
 
-#: bin/apppilot:3336
+#: bin/apppilot:3417
 msgid "Click to view log"
 msgstr "Clique para ver o registro"
 
-#: bin/apppilot:3360
+#: bin/apppilot:3441
 msgid "Enter response…"
 msgstr "Digite a resposta…"
 
-#: bin/apppilot:3368
+#: bin/apppilot:3449
 msgid "Enter"
 msgstr "Enter"
 
-#: bin/apppilot:3374
+#: bin/apppilot:3455
 msgid "Send"
 msgstr "Enviar"
 
-#: bin/apppilot:3399
+#: bin/apppilot:3480
 msgid "Search app name, package name, or summary…"
 msgstr "Buscar nome, pacote ou resumo…"
 
-#: bin/apppilot:3408
+#: bin/apppilot:3489
 msgid "Refreshing…"
 msgstr "Atualizando…"
 
-#: bin/apppilot:3423 bin/apppilot:3434
+#: bin/apppilot:3504 bin/apppilot:3515
 msgid "User Installed"
 msgstr "Usuário"
 
-#: bin/apppilot:3424 bin/apppilot:3435
+#: bin/apppilot:3505 bin/apppilot:3516
 msgid "System Apps"
 msgstr "Sistema"
 
-#: bin/apppilot:3463
+#: bin/apppilot:3544
 msgid "Scanning installed desktop applications…"
 msgstr "Verificando aplicativos instalados…"
 
-#: bin/apppilot:3475
+#: bin/apppilot:3556
 msgid "No matching installed desktop apps"
 msgstr "Nenhum aplicativo correspondente encontrado"
 
-#: bin/apppilot:3510
+#: bin/apppilot:3591
 msgid "Software Updates"
 msgstr "Atualizações de software"
 
-#: bin/apppilot:3516
+#: bin/apppilot:3597
 msgid "Checking…"
 msgstr "Verificando…"
 
-#: bin/apppilot:3526
+#: bin/apppilot:3607
 msgid "Check for updates"
 msgstr "Verificar atualizações"
 
-#: bin/apppilot:3548
+#: bin/apppilot:3629
 msgid "Refresh with Authorization"
 msgstr "Atualizar com autorização"
 
-#: bin/apppilot:3563 bin/apppilot:4464
+#: bin/apppilot:3644 bin/apppilot:4587
 msgid "Update All"
 msgstr "Atualizar tudo"
 
-#: bin/apppilot:3583
+#: bin/apppilot:3664
 msgid "Checking for available updates…"
 msgstr "Verificando atualizações disponíveis…"
 
-#: bin/apppilot:3599
+#: bin/apppilot:3680
 msgid "Everything is up to date"
 msgstr "Tudo está atualizado"
 
-#: bin/apppilot:3657
+#: bin/apppilot:3740
 msgid "Search apps…"
 msgstr "Pesquisar aplicativos…"
 
-#: bin/apppilot:3668
+#: bin/apppilot:3751
 msgid "Clear"
 msgstr "Limpar"
 
-#: bin/apppilot:3720
+#: bin/apppilot:3803
 msgid "Searching…"
 msgstr "Pesquisando…"
 
-#: bin/apppilot:3736
+#: bin/apppilot:3819
 msgid "Search for apps to install from APT, Flatpak, or Snap"
 msgstr "Pesquisar aplicativos para instalar via APT, Flatpak ou Snap"
 
-#: bin/apppilot:3803
+#: bin/apppilot:3887
 msgid "Choose Package Files…"
 msgstr "Escolher pacotes…"
 
-#: bin/apppilot:3809
+#: bin/apppilot:3893
 msgid "Open Folder…"
 msgstr "Abrir pasta…"
 
-#: bin/apppilot:3817
+#: bin/apppilot:3901
 msgid "Installed Desktop Apps…"
 msgstr "Aplicativos instalados…"
 
-#: bin/apppilot:4195
+#: bin/apppilot:4295
 msgid "No matching apps found"
 msgstr "Nenhum aplicativo correspondente encontrado"
 
-#: bin/apppilot:4207 bin/apppilot:4518 bin/apppilot:4892 bin/apppilot:4904
-#: bin/apppilot:5582
+#: bin/apppilot:4307 bin/apppilot:4641 bin/apppilot:5017 bin/apppilot:5029
+#: bin/apppilot:5707
 msgid "Flatpak"
 msgstr "Flatpak"
 
-#: bin/apppilot:4208 bin/apppilot:4519 bin/apppilot:4894
+#: bin/apppilot:4308 bin/apppilot:4642 bin/apppilot:5019
 msgid "Snap"
 msgstr "Snap"
 
-#: bin/apppilot:4365 bin/apppilot:4385 bin/apppilot:7450 bin/apppilot:7470
+#: bin/apppilot:4465 bin/apppilot:4485 bin/apppilot:7715 bin/apppilot:7735
 msgid "Installing Flatpak application…"
 msgstr "Instalando aplicativo Flatpak…"
 
-#: bin/apppilot:4460
+#: bin/apppilot:4583
 #, python-brace-format
 msgid "Update All ({count})"
 msgstr "Atualizar tudo ({count})"
 
-#: bin/apppilot:4462
+#: bin/apppilot:4585
 #, python-brace-format
 msgid "Update Selected ({count})"
 msgstr "Atualizar selecionados ({count})"
 
-#: bin/apppilot:4482
+#: bin/apppilot:4605
 msgid "Automatic APT refresh requires authorization; showing cached updates"
 msgstr "A atualização automática do APT requer autorização; exibindo atualizações em cache"
 
-#: bin/apppilot:4488
+#: bin/apppilot:4611
 #, python-brace-format
 msgid "APT refresh: {err}"
 msgstr "Atualização do APT: {err}"
 
-#: bin/apppilot:4593
+#: bin/apppilot:4718
 msgid "Security"
 msgstr "Segurança"
 
-#: bin/apppilot:4636 bin/apppilot:7172 bin/apppilot:7545
+#: bin/apppilot:4761 bin/apppilot:7437 bin/apppilot:7810
 #, python-brace-format
 msgid "{count} apps"
 msgstr "{count} aplicativos"
 
-#: bin/apppilot:4647 bin/apppilot:4667
+#: bin/apppilot:4772 bin/apppilot:4792
 msgid "Updating Flatpak packages…"
 msgstr "Atualizando pacotes Flatpak…"
 
-#: bin/apppilot:4890
+#: bin/apppilot:5015
 msgid "AppImage"
 msgstr "AppImage"
 
-#: bin/apppilot:4902
+#: bin/apppilot:5027
 msgid "Local"
 msgstr "Local"
 
-#: bin/apppilot:4906
+#: bin/apppilot:5031
 msgid "Snap Store"
 msgstr "Snap Store"
 
-#: bin/apppilot:4908
+#: bin/apppilot:5033
 msgid "3rd-Party"
 msgstr "Terceiros"
 
-#: bin/apppilot:4910
+#: bin/apppilot:5035
 msgid "Official Repo"
 msgstr "Repositório oficial"
 
-#: bin/apppilot:4938
+#: bin/apppilot:5063
 #, python-brace-format
 msgid "Shortcuts: {names}"
 msgstr "Atalhos: {names}"
 
-#: bin/apppilot:4942
+#: bin/apppilot:5067
 msgid "Publisher"
 msgstr "Publicador"
 
-#: bin/apppilot:4944 bin/apppilot:5439 bin/apppilot:5581
+#: bin/apppilot:5069 bin/apppilot:5564 bin/apppilot:5706
 msgid "Source"
 msgstr "Origem"
 
-#: bin/apppilot:4962
+#: bin/apppilot:5087
 #, python-brace-format
 msgid "Uninstall {app}…"
 msgstr "Desinstalar {app}…"
 
-#: bin/apppilot:4984
+#: bin/apppilot:5109
 #, python-brace-format
 msgid "User Installed ({count})"
 msgstr "Usuário ({count})"
 
-#: bin/apppilot:4985
+#: bin/apppilot:5110
 #, python-brace-format
 msgid "System Apps ({count})"
 msgstr "Sistema ({count})"
 
-#: bin/apppilot:5060
+#: bin/apppilot:5185
 #, python-brace-format
 msgid "Uninstall {count} apps?"
 msgstr "Desinstalar {count} aplicativos?"
 
-#: bin/apppilot:5062 bin/apppilot:6716
+#: bin/apppilot:5187 bin/apppilot:6981
 #, python-brace-format
 msgid "Uninstall {pkg}?"
 msgstr "Desinstalar {pkg}?"
 
-#: bin/apppilot:5066 bin/apppilot:6721
+#: bin/apppilot:5191 bin/apppilot:6986
 #, python-brace-format
 msgid "⚠ Warning: Essential system packages are included ({pkgs}). Removing them may break your system."
 msgstr "⚠ Aviso: pacotes essenciais do sistema incluídos ({pkgs}). Removê-los pode quebrar o sistema."
 
-#: bin/apppilot:5080
+#: bin/apppilot:5205
 msgid "Delete user data & config"
 msgstr "Excluir dados e configurações"
 
-#: bin/apppilot:5083
+#: bin/apppilot:5208
 msgid "Purge app data & snapshot"
 msgstr "Limpar dados e instantâneo"
 
-#: bin/apppilot:5084
+#: bin/apppilot:5209
 msgid "Removes Snap without saving a backup snapshot (snap remove --purge)"
 msgstr "Remove o Snap sem salvar um instantâneo de backup (snap remove --purge)"
 
-#: bin/apppilot:5086
+#: bin/apppilot:5211
 msgid "Delete app data & configuration"
 msgstr "Excluir dados e configurações"
 
-#: bin/apppilot:5087
+#: bin/apppilot:5212
 msgid "Also remove Flatpak user data (~/.var/app)"
 msgstr "Também remover dados do usuário Flatpak (~/.var/app)"
 
-#: bin/apppilot:5089 bin/apppilot:5092 bin/apppilot:5095
+#: bin/apppilot:5214 bin/apppilot:5217 bin/apppilot:5220
 msgid "Purge configuration files & app data"
 msgstr "Limpar configurações e dados"
 
-#: bin/apppilot:5090
+#: bin/apppilot:5215
 msgid "Also remove configs, user data, and detected folders"
 msgstr "Remover também configurações, dados do usuário e pastas detectadas"
 
-#: bin/apppilot:5093
+#: bin/apppilot:5218
 msgid "Also remove configs, user data, and Snap snapshots"
 msgstr "Remover também configurações, dados do usuário e instantâneos do Snap"
 
-#: bin/apppilot:5096
+#: bin/apppilot:5221
 msgid "Also remove .deb configs and Flatpak user data"
 msgstr "Também remover configs .deb e dados do usuário Flatpak"
 
-#: bin/apppilot:5103 bin/apppilot:6739
+#: bin/apppilot:5228 bin/apppilot:7004
 msgid "Removal Impact"
 msgstr "Impacto da remoção"
 
-#: bin/apppilot:5117
+#: bin/apppilot:5242
 #, python-brace-format
 msgid "View data folders ({count})"
 msgstr "Ver pastas de dados ({count})"
 
-#: bin/apppilot:5133 bin/apppilot:6633 bin/apppilot:6704 bin/apppilot:6761
+#: bin/apppilot:5258 bin/apppilot:6792 bin/apppilot:6969 bin/apppilot:7026
 msgid "Cancel"
 msgstr "Cancelar"
 
-#: bin/apppilot:5211
+#: bin/apppilot:5336
 msgid "An operation is in progress, please wait"
 msgstr "Uma operação está em andamento, aguarde"
 
-#: bin/apppilot:5222 bin/apppilot:5228
+#: bin/apppilot:5347 bin/apppilot:5353
 msgid "Please drop .deb, .AppImage, .flatpakref, .flatpak files, or a folder"
 msgstr "Solte arquivos .deb, .AppImage, .flatpakref, .flatpak ou uma pasta"
 
-#: bin/apppilot:5237
+#: bin/apppilot:5362
 msgid "Choose Package Files"
 msgstr "Escolher pacotes"
 
-#: bin/apppilot:5241
+#: bin/apppilot:5366
 msgid "Supported Packages (*.deb, *.AppImage, *.flatpakref, *.flatpak)"
 msgstr "Pacotes suportados (*.deb, *.AppImage, *.flatpakref, *.flatpak)"
 
-#: bin/apppilot:5247
+#: bin/apppilot:5372
 msgid "Debian Packages (*.deb)"
 msgstr "Pacotes Debian (*.deb)"
 
-#: bin/apppilot:5252
+#: bin/apppilot:5377
 msgid "AppImage (*.AppImage)"
 msgstr "AppImage (*.AppImage)"
 
-#: bin/apppilot:5258
+#: bin/apppilot:5383
 msgid "Flatpak (*.flatpakref, *.flatpak)"
 msgstr "Flatpak (*.flatpakref, *.flatpak)"
 
-#: bin/apppilot:5284
+#: bin/apppilot:5409
 msgid "Choose Folder Containing .deb Packages"
 msgstr "Escolher pasta com pacotes .deb"
 
-#: bin/apppilot:5332
+#: bin/apppilot:5457
 #, python-brace-format
 msgid "Extracted package icon: /{path}"
 msgstr "Ícone extraído do pacote: /{path}"
 
-#: bin/apppilot:5334
+#: bin/apppilot:5459
 msgid "Extracted application icon from package"
 msgstr "Ícone do aplicativo extraído do pacote"
 
-#: bin/apppilot:5349
+#: bin/apppilot:5474
 #, python-brace-format
 msgid "Theme icon: {name}"
 msgstr "Ícone do tema: {name}"
 
-#: bin/apppilot:5367
+#: bin/apppilot:5492
 msgid "No standalone application icon found; showing default package icon"
 msgstr "Nenhum ícone próprio encontrado; exibindo ícone padrão do pacote"
 
-#: bin/apppilot:5410
+#: bin/apppilot:5535
 msgid "AppImage portable desktop application"
 msgstr "Aplicativo portátil AppImage"
 
-#: bin/apppilot:5419 bin/apppilot:5424
+#: bin/apppilot:5544 bin/apppilot:5549
 msgid "Install AppImage"
 msgstr "Instalar AppImage"
 
-#: bin/apppilot:5420
+#: bin/apppilot:5545
 msgid "Upgrade AppImage"
 msgstr "Atualizar AppImage"
 
-#: bin/apppilot:5421
+#: bin/apppilot:5546
 msgid "Reinstall AppImage"
 msgstr "Reinstalar AppImage"
 
-#: bin/apppilot:5422
+#: bin/apppilot:5547
 msgid "Downgrade AppImage"
 msgstr "Reverter AppImage"
 
-#: bin/apppilot:5440
+#: bin/apppilot:5565
 msgid "Local AppImage file (no root required)"
 msgstr "Arquivo AppImage local (sem root)"
 
-#: bin/apppilot:5446
+#: bin/apppilot:5571
 msgid "Extracted from embedded .desktop"
 msgstr "Extraído do .desktop embutido"
 
-#: bin/apppilot:5448
+#: bin/apppilot:5573
 msgid "Auto-generated fallback shortcut"
 msgstr "Atalho alternativo gerado automaticamente"
 
-#: bin/apppilot:5456
+#: bin/apppilot:5581
 msgid "libfuse2 is not installed; compatibility mode is enabled by default, or install libfuse2"
 msgstr "libfuse2 não está instalado; modo compatibilidade ativado ou instale libfuse2"
 
-#: bin/apppilot:5457
+#: bin/apppilot:5582
 msgid "Install libfuse2"
 msgstr "Instalar libfuse2"
 
-#: bin/apppilot:5490
+#: bin/apppilot:5615
 msgid "Choose AppImage Install Folder"
 msgstr "Escolher pasta de instalação do AppImage"
 
-#: bin/apppilot:5539
+#: bin/apppilot:5664
 msgid "Flatpak application"
 msgstr "Aplicativo Flatpak"
 
-#: bin/apppilot:5548
+#: bin/apppilot:5673
 msgid "Install Flatpak Runtime & Flathub"
 msgstr "Instalar Flatpak e Flathub"
 
-#: bin/apppilot:5552
+#: bin/apppilot:5677
 msgid "Flatpak runtime is not installed yet"
 msgstr "O ambiente Flatpak ainda não está instalado"
 
-#: bin/apppilot:5553 bin/apppilot:5558
+#: bin/apppilot:5678 bin/apppilot:5683
 msgid "Install Flatpak"
 msgstr "Instalar Flatpak"
 
-#: bin/apppilot:5558
+#: bin/apppilot:5683
 msgid "Reinstall Flatpak"
 msgstr "Reinstalar Flatpak"
 
-#: bin/apppilot:5567
+#: bin/apppilot:5692
 msgid "Flatpak installed. Log out and back in once so your app menu picks up Flatpak shortcuts."
 msgstr "Flatpak instalado. Saia e entre novamente uma vez para exibir atalhos no menu."
 
-#: bin/apppilot:5576
+#: bin/apppilot:5701
 #, python-brace-format
 msgid "{size} (metadata file)"
 msgstr "{size} (metadados)"
 
-#: bin/apppilot:5605
+#: bin/apppilot:5733
 msgid "Not run yet"
 msgstr "Ainda não executado"
 
-#: bin/apppilot:5622
+#: bin/apppilot:5750
 msgid "Cannot mix .deb packages with AppImage or Flatpak files. Please open them separately."
 msgstr "Não é possível misturar pacotes .deb com AppImage ou Flatpak. Abra separadamente."
 
-#: bin/apppilot:5667
+#: bin/apppilot:5795
 msgid "Analyzing…"
 msgstr "Analisando…"
 
-#: bin/apppilot:5724
+#: bin/apppilot:5862
 msgid "Batch package bundle"
 msgstr "Conjunto de pacotes"
 
-#: bin/apppilot:5735
+#: bin/apppilot:5873
 msgid "New Install"
 msgstr "Nova instalação"
 
-#: bin/apppilot:5736
+#: bin/apppilot:5874
 msgid "Upgrade"
 msgstr "Atualização"
 
-#: bin/apppilot:5737
+#: bin/apppilot:5875
 msgid "Same Version"
 msgstr "Mesma versão"
 
-#: bin/apppilot:5738
+#: bin/apppilot:5876
 msgid "Downgrade"
 msgstr "Downgrade"
 
-#: bin/apppilot:5739
+#: bin/apppilot:5877
 msgid "Needs Repair"
 msgstr "Requer reparo"
 
-#: bin/apppilot:5740
+#: bin/apppilot:5878
 msgid "Residual Config"
 msgstr "Config. residual"
 
-#: bin/apppilot:5841 bin/apppilot:6274
+#: bin/apppilot:5979 bin/apppilot:6412
 #, python-brace-format
 msgid "{count} packages selected"
 msgstr "{count} pacotes selecionados"
 
-#: bin/apppilot:5853
+#: bin/apppilot:5991
 #, python-brace-format
 msgid "{count} Selected Packages"
 msgstr "{count} pacotes selecionados"
 
-#: bin/apppilot:5866
+#: bin/apppilot:6004
 #, python-brace-format
 msgid "No packages selected ({total} available)"
 msgstr "Nenhum selecionado ({total} disponíveis)"
 
-#: bin/apppilot:5869
+#: bin/apppilot:6007
 #, python-brace-format
 msgid "{total} packages"
 msgstr "{total} pacotes"
 
-#: bin/apppilot:5871
+#: bin/apppilot:6009
 #, python-brace-format
 msgid "{selected} / {total} selected"
 msgstr "{selected} / {total} selecionados"
 
-#: bin/apppilot:5879
+#: bin/apppilot:6017
 #, python-brace-format
 msgid "{count} new"
 msgstr "{count} novos"
 
-#: bin/apppilot:5881
+#: bin/apppilot:6019
 #, python-brace-format
 msgid "{count} upgrade"
 msgstr "{count} atualizações"
 
-#: bin/apppilot:5883
+#: bin/apppilot:6021
 #, python-brace-format
 msgid "{count} installed"
 msgstr "{count} instalados"
 
-#: bin/apppilot:5885
+#: bin/apppilot:6023
 #, python-brace-format
 msgid "{count} downgrade"
 msgstr "{count} downgrades"
 
-#: bin/apppilot:5889
+#: bin/apppilot:6027
 #, python-brace-format
 msgid "{pkg_size} · Installed {inst_size}"
 msgstr "{pkg_size} · Instalado {inst_size}"
 
-#: bin/apppilot:5895
+#: bin/apppilot:6033
 #, python-brace-format
 msgid "Packages ({selected}/{total})"
 msgstr "Pacotes ({selected}/{total})"
 
-#: bin/apppilot:5897
+#: bin/apppilot:6035
 msgid "Select All"
 msgstr "Selecionar tudo"
 
-#: bin/apppilot:5901
+#: bin/apppilot:6039
 msgid "Install Packages"
 msgstr "Instalar pacotes"
 
-#: bin/apppilot:5908
+#: bin/apppilot:6046
 #, python-brace-format
 msgid "Reinstall ({count})"
 msgstr "Reinstalar ({count})"
 
-#: bin/apppilot:5910
+#: bin/apppilot:6048
 #, python-brace-format
 msgid "Install / Downgrade ({count})"
 msgstr "Instalar / Rebaixar ({count})"
 
-#: bin/apppilot:5912
+#: bin/apppilot:6050
 #, python-brace-format
 msgid "Upgrade ({count})"
 msgstr "Atualizar ({count})"
 
-#: bin/apppilot:5914
+#: bin/apppilot:6052
 #, python-brace-format
 msgid "Install ({count})"
 msgstr "Instalar ({count})"
 
-#: bin/apppilot:5921
+#: bin/apppilot:6059
 #, python-brace-format
 msgid "Purge ({count})"
 msgstr "Limpar config ({count})"
 
-#: bin/apppilot:5923
+#: bin/apppilot:6061
 #, python-brace-format
 msgid "Uninstall ({count})"
 msgstr "Desinstalar ({count})"
 
-#: bin/apppilot:5932
+#: bin/apppilot:6070
 #, python-brace-format
 msgid "~{size}"
 msgstr "~{size}"
 
-#: bin/apppilot:5940
+#: bin/apppilot:6078
 #, python-brace-format
 msgid "Package {file_size}  /  Installed {inst_size}"
 msgstr "Pacote {file_size}  /  Instalado {inst_size}"
 
-#: bin/apppilot:5988 bin/apppilot:5993
+#: bin/apppilot:6126 bin/apppilot:6131
 msgid "Install Package"
 msgstr "Instalar pacote"
 
-#: bin/apppilot:5989
+#: bin/apppilot:6127
 msgid "Upgrade Package"
 msgstr "Atualizar pacote"
 
-#: bin/apppilot:5990
+#: bin/apppilot:6128
 msgid "Reinstall Package"
 msgstr "Reinstalar pacote"
 
-#: bin/apppilot:5991
+#: bin/apppilot:6129
 msgid "Downgrade Package"
 msgstr "Reverter pacote"
 
-#: bin/apppilot:5992
+#: bin/apppilot:6130
 msgid "Repair & Install"
 msgstr "Reparar e instalar"
 
-#: bin/apppilot:5999 bin/apppilot:6705
+#: bin/apppilot:6137 bin/apppilot:6970
 msgid "Purge Config"
 msgstr "Limpar config."
 
-#: bin/apppilot:6005
+#: bin/apppilot:6143
 #, python-brace-format
 msgid "{version} (residual config from {installed})"
 msgstr "{version} (configuração residual de {installed})"
 
-#: bin/apppilot:6009
+#: bin/apppilot:6147
 #, python-brace-format
 msgid "{version} (residual config files present)"
 msgstr "{version} (há arquivos de configuração residuais)"
 
-#: bin/apppilot:6015
+#: bin/apppilot:6153
 #, python-brace-format
 msgid "{version} (installed: {installed})"
 msgstr "{version} (instalado: {installed})"
 
-#: bin/apppilot:6041
+#: bin/apppilot:6179
 #, python-brace-format
 msgid "Declared dependencies: {deps}"
 msgstr "Dependências declaradas: {deps}"
 
-#: bin/apppilot:6041
+#: bin/apppilot:6179
 msgid "None"
 msgstr "Nenhuma"
 
-#: bin/apppilot:6056
+#: bin/apppilot:6194
 msgid "Dependency simulation failed"
 msgstr "Falha na simulação de dependências"
 
-#: bin/apppilot:6057
+#: bin/apppilot:6195
 msgid "Expand for details, or try refreshing apt sources"
 msgstr "Expanda para ver detalhes ou tente atualizar as fontes apt"
 
-#: bin/apppilot:6058 bin/apppilot:6802
+#: bin/apppilot:6196 bin/apppilot:7067
 msgid "Unknown simulation error"
 msgstr "Erro desconhecido na simulação"
 
-#: bin/apppilot:6062
+#: bin/apppilot:6200
 msgid "Previous dpkg run was interrupted and must be repaired first"
 msgstr "Uma execução anterior do dpkg foi interrompida e precisa ser reparada primeiro"
 
-#: bin/apppilot:6063 bin/apppilot:7790
+#: bin/apppilot:6201 bin/apppilot:8055
 msgid "Repair dpkg"
 msgstr "Reparar dpkg"
 
-#: bin/apppilot:6068
+#: bin/apppilot:6206
 msgid "Dependency resolution failed; package index may be outdated"
 msgstr "Falha ao resolver dependências; o índice de pacotes pode estar desatualizado"
 
-#: bin/apppilot:6069
+#: bin/apppilot:6207
 msgid "Update & Install"
 msgstr "Atualizar e instalar"
 
-#: bin/apppilot:6077
+#: bin/apppilot:6215
 #, python-brace-format
 msgid "{count} conflicting packages to remove"
 msgstr "{count} pacotes conflitantes a remover"
 
-#: bin/apppilot:6079
+#: bin/apppilot:6217
 msgid "Click to expand dependency list"
 msgstr "Clique para expandir a lista de dependências"
 
-#: bin/apppilot:6081
+#: bin/apppilot:6219
 msgid ""
 "⚠ Conflicting packages to be removed:\n"
 "  "
@@ -914,60 +914,61 @@ msgstr ""
 "⚠ Pacotes conflitantes que serão removidos:\n"
 "  "
 
-#: bin/apppilot:6323 bin/apppilot:7413 lib/apppilot_formats.py:1089
+#: bin/apppilot:6461 bin/apppilot:7678 lib/apppilot_formats.py:1089
+#: lib/apppilot_updates.py:962
 msgid "Completed"
 msgstr "Concluído"
 
-#: bin/apppilot:6325 bin/apppilot:7882
+#: bin/apppilot:6463 bin/apppilot:8147
 #, python-brace-format
 msgid "Failed (exit code: {code})"
 msgstr "Falha (código de saída: {code})"
 
-#: bin/apppilot:6388
+#: bin/apppilot:6526
 #, python-brace-format
 msgid "Failed to update background timer: {err}"
 msgstr "Falha ao atualizar o temporizador em segundo plano: {err}"
 
-#: bin/apppilot:6388
+#: bin/apppilot:6526
 msgid "Unknown error"
 msgstr "Erro desconhecido"
 
-#: bin/apppilot:6451
+#: bin/apppilot:6610
 msgid "Enabling Flathub repository…"
 msgstr "Ativando repositório Flathub…"
 
-#: bin/apppilot:6457
+#: bin/apppilot:6616
 msgid "Adding Flathub repository…"
 msgstr "Adicionando repositório Flathub…"
 
-#: bin/apppilot:6468
+#: bin/apppilot:6627
 msgid "Disabling Flathub repository…"
 msgstr "Desativando repositório Flathub…"
 
-#: bin/apppilot:6510
+#: bin/apppilot:6669
 msgid "Modern GTK4/Libadwaita GUI installer for local .deb, AppImage, and Flatpak packages."
 msgstr "Instalador GTK4/Libadwaita moderno para pacotes .deb, AppImage e Flatpak."
 
-#: bin/apppilot:6538
+#: bin/apppilot:6697
 msgid "Failed to set default handler; please set it via file manager"
 msgstr "Falha ao definir padrão; configure pelo gerenciador de arquivos"
 
-#: bin/apppilot:6602 bin/apppilot:6808
+#: bin/apppilot:6761 bin/apppilot:7073
 #, python-brace-format
 msgid ", and {more} more"
 msgstr ", e mais {more}"
 
-#: bin/apppilot:6603
+#: bin/apppilot:6762
 #, python-brace-format
 msgid "Continuing will downgrade: {pkgs}."
 msgstr "Continuar fará downgrade de: {pkgs}."
 
-#: bin/apppilot:6610
+#: bin/apppilot:6769
 #, python-brace-format
 msgid "{pkg} {installed} is currently installed. Continuing will downgrade it to {version}."
 msgstr "{pkg} {installed} está instalado no momento. Continuar fará o downgrade para {version}."
 
-#: bin/apppilot:6621
+#: bin/apppilot:6780
 msgid ""
 "Due to dependency conflicts, the following packages will be removed:\n"
 "• "
@@ -975,146 +976,181 @@ msgstr ""
 "Devido a conflitos de dependências, os seguintes pacotes serão removidos:\n"
 "• "
 
-#: bin/apppilot:6630
+#: bin/apppilot:6789
 msgid "Continue Installation?"
 msgstr "Continuar instalação?"
 
-#: bin/apppilot:6634
+#: bin/apppilot:6793
 msgid "Continue"
 msgstr "Continuar"
 
-#: bin/apppilot:6696
+#: bin/apppilot:6830 bin/apppilot:6836
+#, python-brace-format
+msgid "AppPilot {version} is available"
+msgstr "AppPilot {version} está disponível"
+
+#: bin/apppilot:6831
+msgid "Update"
+msgstr "Atualizar"
+
+#: bin/apppilot:6837
+msgid "Download"
+msgstr "Baixar"
+
+#: bin/apppilot:6854 bin/apppilot:6865 lib/apppilot_updates.py:953
+msgid "Downloading AppPilot update…"
+msgstr "Baixando atualização do AppPilot…"
+
+#: bin/apppilot:6861
+#, python-brace-format
+msgid "AppImage update failed: {err}"
+msgstr "Falha ao atualizar o AppImage: {err}"
+
+#: bin/apppilot:6874
+#, python-brace-format
+msgid "Failed to restart AppPilot: {err}"
+msgstr "Falha ao reiniciar o AppPilot: {err}"
+
+#: bin/apppilot:6883
+msgid "AppPilot has been updated. Restart to apply the new version."
+msgstr "O AppPilot foi atualizado. Reinicie para aplicar a nova versão."
+
+#: bin/apppilot:6884
+msgid "Restart"
+msgstr "Reiniciar"
+
+#: bin/apppilot:6961
 #, python-brace-format
 msgid "Purge residual config for {count} packages?"
 msgstr "Limpar configuração residual de {count} pacotes?"
 
-#: bin/apppilot:6698
+#: bin/apppilot:6963
 #, python-brace-format
 msgid "Purge residual config for {pkg}?"
 msgstr "Limpar configuração residual de {pkg}?"
 
-#: bin/apppilot:6702
+#: bin/apppilot:6967
 msgid "This package is removed, but configuration files remain. Purging will delete them completely."
 msgstr "Este pacote foi removido, mas ainda há arquivos de configuração. Limpar removerá tudo."
 
-#: bin/apppilot:6714
+#: bin/apppilot:6979
 #, python-brace-format
 msgid "Uninstall {count} packages?"
 msgstr "Desinstalar {count} pacotes?"
 
-#: bin/apppilot:6729
+#: bin/apppilot:6994
 msgid "Purge configuration files"
 msgstr "Limpar arquivos de configuração"
 
-#: bin/apppilot:6730
+#: bin/apppilot:6995
 msgid "Also remove configuration and state data"
 msgstr "Remover também configuração e dados de estado"
 
-#: bin/apppilot:6747
+#: bin/apppilot:7012
 msgid "View related packages"
 msgstr "Ver pacotes relacionados"
 
-#: bin/apppilot:6801
+#: bin/apppilot:7066
 msgid "Unable to simulate removal"
 msgstr "Não foi possível simular a remoção"
 
-#: bin/apppilot:6810
+#: bin/apppilot:7075
 #, python-brace-format
 msgid "⚠ Also removes {count} dependent packages"
 msgstr "⚠ Também remove {count} pacotes dependentes"
 
-#: bin/apppilot:6918
+#: bin/apppilot:7183
 #, python-brace-format
 msgid "{count} packages · ~{size}"
 msgstr "{count} pacotes · ~{size}"
 
-#: bin/apppilot:6923
+#: bin/apppilot:7188
 #, python-brace-format
 msgid "{count} packages"
 msgstr "{count} pacotes"
 
-#: bin/apppilot:6925
+#: bin/apppilot:7190
 msgid "Include related packages"
 msgstr "Incluir pacotes relacionados"
 
-#: bin/apppilot:6929
+#: bin/apppilot:7194
 #, python-brace-format
 msgid "View related packages ({count})"
 msgstr "Ver pacotes relacionados ({count})"
 
-#: bin/apppilot:7082
+#: bin/apppilot:7347
 #, python-brace-format
 msgid "Uninstalling {name}…"
 msgstr "Desinstalando {name}…"
 
-#: bin/apppilot:7083
+#: bin/apppilot:7348
 msgid "Uninstalling…"
 msgstr "Desinstalando…"
 
-#: bin/apppilot:7105 bin/apppilot:7341
+#: bin/apppilot:7370 bin/apppilot:7606
 msgid "Waiting for administrator authorization…"
 msgstr "Aguardando autorização do administrador…"
 
-#: bin/apppilot:7346
+#: bin/apppilot:7611
 msgid "Running…"
 msgstr "Executando…"
 
-#: bin/apppilot:7367
+#: bin/apppilot:7632
 #, python-brace-format
 msgid "Operation failed: {err}"
 msgstr "Falha na operação: {err}"
 
-#: bin/apppilot:7390
+#: bin/apppilot:7655
 msgid "Installing AppImage…"
 msgstr "Instalando AppImage…"
 
-#: bin/apppilot:7402 bin/apppilot:7416
+#: bin/apppilot:7667 bin/apppilot:7681
 msgid "Removing AppImage…"
 msgstr "Removendo AppImage…"
 
-#: bin/apppilot:7412
+#: bin/apppilot:7677
 #, python-brace-format
 msgid "Error removing AppImage: {err}"
 msgstr "Erro ao remover AppImage: {err}"
 
-#: bin/apppilot:7413
+#: bin/apppilot:7678
 msgid "Failed"
 msgstr "Falhou"
 
-#: bin/apppilot:7427
+#: bin/apppilot:7692
 msgid "Adding Flathub repository (user)…"
 msgstr "Adicionando repositório Flathub (usuário)…"
 
-#: bin/apppilot:7483 bin/apppilot:7503
+#: bin/apppilot:7748 bin/apppilot:7768
 msgid "Removing Flatpak application…"
 msgstr "Removendo aplicativo Flatpak…"
 
-#: bin/apppilot:7636
+#: bin/apppilot:7901
 #, python-brace-format
 msgid "Failed to start privileged helper: {err}"
 msgstr "Falha ao iniciar auxiliar privilegiado: {err}"
 
-#: bin/apppilot:7671
+#: bin/apppilot:7936
 msgid "(Configuration file conflict detected; inspect log or choose an action)"
 msgstr "(Conflito de arquivo de configuração detectado; verifique o registro ou escolha uma ação)"
 
-#: bin/apppilot:7679
+#: bin/apppilot:7944
 msgid "Terminal prompt waiting for input — enter response in the log bar below"
 msgstr "O terminal aguarda entrada — responda na barra de registro abaixo"
 
-#: bin/apppilot:7697
+#: bin/apppilot:7962
 msgid "Waiting for package configuration…"
 msgstr "Aguardando configuração do pacote…"
 
-#: bin/apppilot:7701
+#: bin/apppilot:7966
 msgid "Continuing installation…"
 msgstr "Continuando instalação…"
 
-#: bin/apppilot:7713
+#: bin/apppilot:7978
 msgid "Configuration File Conflict"
 msgstr "Conflito de arquivo de configuração"
 
-#: bin/apppilot:7715
+#: bin/apppilot:7980
 #, python-brace-format
 msgid ""
 "The configuration file {path} has been modified locally and differs from the package version.\n"
@@ -1125,96 +1161,96 @@ msgstr ""
 "\n"
 "Recomenda-se manter seu arquivo local ou visualizar as diferenças."
 
-#: bin/apppilot:7719
+#: bin/apppilot:7984
 msgid "Keep Local (N)"
 msgstr "Manter local (N)"
 
-#: bin/apppilot:7720
+#: bin/apppilot:7985
 msgid "View Diff (D)"
 msgstr "Ver diff (D)"
 
-#: bin/apppilot:7721
+#: bin/apppilot:7986
 msgid "Use Package Version (Y)"
 msgstr "Usar versão do pacote (Y)"
 
-#: bin/apppilot:7758
+#: bin/apppilot:8023
 #, python-brace-format
 msgid "Refreshing package sources: {msg}"
 msgstr "Atualizando fontes de pacotes: {msg}"
 
-#: bin/apppilot:7760
+#: bin/apppilot:8025
 msgid "Refreshing package sources…"
 msgstr "Atualizando fontes de pacotes…"
 
-#: bin/apppilot:7767
+#: bin/apppilot:8032
 #, python-brace-format
 msgid "Downloading dependencies: {msg}"
 msgstr "Baixando dependências: {msg}"
 
-#: bin/apppilot:7769
+#: bin/apppilot:8034
 msgid "Downloading dependencies…"
 msgstr "Baixando dependências…"
 
-#: bin/apppilot:7772
+#: bin/apppilot:8037
 #, python-brace-format
 msgid "Downloading: {msg}"
 msgstr "Baixando: {msg}"
 
-#: bin/apppilot:7772
+#: bin/apppilot:8037
 msgid "Downloading…"
 msgstr "Baixando…"
 
-#: bin/apppilot:7780 bin/apppilot:7829
+#: bin/apppilot:8045 bin/apppilot:8094
 msgid "Installing package…"
 msgstr "Instalando pacote…"
 
-#: bin/apppilot:7783
+#: bin/apppilot:8048
 #, python-brace-format
 msgid "[dpkg error] {msg}"
 msgstr "[erro dpkg] {msg}"
 
-#: bin/apppilot:7789
+#: bin/apppilot:8054
 msgid "Previous dpkg installation was interrupted; repair is required before continuing"
 msgstr "A instalação anterior do dpkg foi interrompida; é necessário reparar antes de continuar"
 
-#: bin/apppilot:7798
+#: bin/apppilot:8063
 #, python-brace-format
 msgid "APT/dpkg lock is held by {holders}"
 msgstr "O bloqueio APT/dpkg está em uso por {holders}"
 
-#: bin/apppilot:7799 bin/apppilot:7805
+#: bin/apppilot:8064 bin/apppilot:8070
 msgid "Retry"
 msgstr "Tentar novamente"
 
-#: bin/apppilot:7804
+#: bin/apppilot:8069
 msgid "APT/dpkg lock is held by another process; please wait and retry"
 msgstr "O bloqueio APT/dpkg está em uso por outro processo; aguarde e tente novamente"
 
-#: bin/apppilot:7811
+#: bin/apppilot:8076
 msgid "Package index may be outdated; refresh sources and retry"
 msgstr "O índice de pacotes pode estar desatualizado; atualize as fontes e tente novamente"
 
-#: bin/apppilot:7812 bin/apppilot:7895
+#: bin/apppilot:8077 bin/apppilot:8160
 msgid "Update & Retry"
 msgstr "Atualizar e tentar novamente"
 
-#: bin/apppilot:7879
+#: bin/apppilot:8144
 msgid "Authorization cancelled"
 msgstr "Autorização cancelada"
 
-#: bin/apppilot:7884
+#: bin/apppilot:8149
 msgid "Error occurred; click to view details"
 msgstr "Ocorreu um erro; clique para ver detalhes"
 
-#: bin/apppilot:7894
+#: bin/apppilot:8159
 msgid "Installation failed; try refreshing apt sources and retrying"
 msgstr "Falha na instalação; tente atualizar as fontes apt e tentar novamente"
 
-#: bin/apppilot:7902
+#: bin/apppilot:8169
 msgid "Flatpak installed. Log out and back in once for menu shortcuts."
 msgstr "Flatpak instalado. Entre novamente para atualizar o menu."
 
-#: bin/apppilot:8019
+#: bin/apppilot:8286
 msgid "An apt operation is still running; please wait so package state stays consistent"
 msgstr "Uma operação apt ainda está em execução; aguarde para manter o estado dos pacotes"
 
@@ -1352,23 +1388,40 @@ msgstr "Pacote offline"
 msgid "Cache refresh timed out"
 msgstr "Tempo esgotado ao atualizar o cache"
 
-#: lib/apppilot_updates.py:581
+#: lib/apppilot_updates.py:637
 msgid "1 software update available"
 msgstr "1 atualização de software disponível"
 
-#: lib/apppilot_updates.py:583
+#: lib/apppilot_updates.py:639
 #, python-brace-format
 msgid "{count} software updates available"
 msgstr "{count} atualizações de software disponíveis"
 
-#: lib/apppilot_updates.py:597
+#: lib/apppilot_updates.py:653
 #, python-brace-format
 msgid "Includes {count} security updates"
 msgstr "Inclui {count} atualizações de segurança"
 
-#: lib/apppilot_updates.py:725
+#: lib/apppilot_updates.py:781
 msgid "systemctl is not available on this system"
 msgstr "systemctl não está disponível neste sistema"
+
+#: lib/apppilot_updates.py:932
+msgid "Refusing non-HTTPS update URL"
+msgstr "URL de atualização não-HTTPS recusada"
+
+#: lib/apppilot_updates.py:935
+#, python-brace-format
+msgid "Target AppImage not found: {path}"
+msgstr "AppImage de destino não encontrado: {path}"
+
+#: lib/apppilot_updates.py:955
+msgid "Downloaded file is empty"
+msgstr "O arquivo baixado está vazio"
+
+#: lib/apppilot_updates.py:958
+msgid "Downloaded file is not a valid AppImage"
+msgstr "O arquivo baixado não é um AppImage válido"
 
 #: libexec/apppilot-root-helper:350
 msgid "Unknown process"

@@ -2632,6 +2632,10 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._pulse_timer_id = 0
         self._startup_updates_timer_id = 0
         self._startup_updates_scheduled = False
+        self._appimage_update_checked = False
+        self._appimage_update_url = ""
+        self._appimage_update_html_url = ""
+        self._appimage_update_version = ""
         self._finish_action_seq = 0
         self._uninstall_progress_dialog: Adw.Dialog | None = None
         self._uninstall_progress_label: Gtk.Label | None = None
@@ -3954,6 +3958,9 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self._startup_updates_timer_id = GLib.idle_add(
                 self._on_startup_updates_check, priority=GLib.PRIORITY_LOW
             )
+        if not self._appimage_update_checked and not self._standalone_installer:
+            self._appimage_update_checked = True
+            self._check_appimage_self_update_async()
         if self._initial_focus_cleared:
             return
 
@@ -6800,6 +6807,103 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         elif self.deb_info:
             self._start_privileged_action(action, self.deb_info.path)
 
+    def _check_appimage_self_update_async(self) -> None:
+        appimage = os.environ.get("APPIMAGE", "").strip()
+        if not appimage or not os.path.isfile(appimage):
+            return
+
+        def worker() -> None:
+            info = _get_upd().check_appimage_latest_release(APP_VERSION)
+            if not info:
+                return
+            ver, dl_url, html_url = info
+
+            def show() -> bool:
+                if self.busy:
+                    return False
+                self._appimage_update_version = ver
+                self._appimage_update_url = dl_url
+                self._appimage_update_html_url = html_url
+                writable = bool(dl_url) and os.access(os.path.dirname(appimage) or ".", os.W_OK)
+                if writable:
+                    self._show_banner(
+                        _("AppPilot {version} is available").format(version=ver),
+                        _("Update"),
+                        "self-update-appimage",
+                    )
+                else:
+                    self._show_banner(
+                        _("AppPilot {version} is available").format(version=ver),
+                        _("Download"),
+                        "download-appimage",
+                    )
+                return False
+
+            GLib.idle_add(show)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _run_appimage_self_update(self) -> None:
+        appimage = os.environ.get("APPIMAGE", "").strip()
+        dl_url = self._appimage_update_url
+        if not appimage or not dl_url:
+            return
+
+        def worker(emit_log, emit_progress) -> int:
+            emit_log(f"Downloading {dl_url} -> {appimage}", True)
+            emit_progress(None, _("Downloading AppPilot update…"))
+            ok, err = _get_upd().download_and_replace_appimage(
+                dl_url,
+                appimage,
+                progress_cb=lambda f, t: emit_progress(f, t),
+            )
+            if not ok:
+                emit_log(_("AppImage update failed: {err}").format(err=err), True)
+                return 1
+            return 0
+
+        self._start_unprivileged_task("self-update-appimage", _("Downloading AppPilot update…"), worker)
+
+    def _restart_app(self) -> None:
+        appimage = os.environ.get("APPIMAGE", "").strip()
+        cmd = [appimage] if (appimage and os.path.isfile(appimage)) else [str((_SELF_DIR / "apppilot").resolve())]
+        try:
+            subprocess.Popen(cmd, start_new_session=True)
+        except OSError as exc:
+            self.toast_overlay.add_toast(
+                Adw.Toast(title=_("Failed to restart AppPilot: {err}").format(err=exc))
+            )
+            return
+        app = self.get_application()
+        if app is not None:
+            app.quit()
+
+    def _show_self_updated_restart_banner(self) -> None:
+        self._show_banner(
+            _("AppPilot has been updated. Restart to apply the new version."),
+            _("Restart"),
+            "restart-app",
+        )
+
+    def _is_self_upgrade_action(self) -> bool:
+        if self.last_action == "self-update-appimage":
+            return True
+        if self.last_action in ("apt-upgrade", "update-apt-upgrade"):
+            return "apppilot" in self.last_targets
+        if self.last_action in (
+            "install",
+            "reinstall",
+            "downgrade",
+            "update-install",
+            "update-reinstall",
+            "update-downgrade",
+        ):
+            if self.deb_info is not None and self.deb_info.package == "apppilot":
+                return True
+            if self._is_batch() and any(i.package == "apppilot" for i in self._selected_batch_items()):
+                return True
+        return False
+
     def _on_banner_clicked(self, _banner: Adw.Banner) -> None:
         if self.busy:
             return
@@ -6807,6 +6911,15 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         if kind == "dismiss-banner":
             self.banner.set_revealed(False)
             self.banner_action_kind = ""
+        elif kind == "restart-app":
+            self._restart_app()
+        elif kind == "self-update-appimage":
+            self._run_appimage_self_update()
+        elif kind == "download-appimage" and self._appimage_update_html_url:
+            try:
+                Gio.AppInfo.launch_default_for_uri(self._appimage_update_html_url, None)
+            except GLib.Error:
+                pass
         elif kind == "install-fuse2":
             self._start_privileged_action("install-fuse2", "-")
         elif kind == "setup-flatpak":
@@ -8048,6 +8161,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                     "update-retry",
                 )
 
+        if rc == 0 and self._is_self_upgrade_action():
+            self._show_self_updated_restart_banner()
         if rc == 0 and self.last_action in ("setup-flatpak", "update-setup-flatpak"):
             self._flatpak_setup_done_needs_relogin = True
             self.toast_overlay.add_toast(

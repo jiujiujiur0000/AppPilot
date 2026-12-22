@@ -823,3 +823,147 @@ def set_update_timer_enabled(
         except (OSError, subprocess.SubprocessError):
             pass
     return True, ""
+
+
+APP_RELEASES_API = "https://api.github.com/repos/jiujiujiur0000/AppPilot/releases/latest"
+APP_RELEASES_PAGE = "https://github.com/jiujiujiur0000/AppPilot/releases/latest"
+
+
+def parse_release_version(tag: str) -> str:
+    return tag.strip().lstrip("vV")
+
+
+def _version_tuple(ver: str) -> tuple[int, ...] | None:
+    clean = parse_release_version(ver).split("-", 1)[0].split("+", 1)[0]
+    parts = clean.split(".")
+    if not parts:
+        return None
+    nums: list[int] = []
+    for p in parts:
+        if not p.isdigit():
+            return None
+        nums.append(int(p))
+    return tuple(nums)
+
+
+def is_version_newer(latest: str, current: str) -> bool:
+    lt = _version_tuple(latest)
+    ct = _version_tuple(current)
+    if lt is None or ct is None:
+        return False
+    width = max(len(lt), len(ct))
+    lt_pad = lt + (0,) * (width - len(lt))
+    ct_pad = ct + (0,) * (width - len(ct))
+    return lt_pad > ct_pad
+
+
+def _normalize_appimage_arch(machine: str | None = None) -> str:
+    raw = (machine if machine is not None else os.uname().machine).strip().lower()
+    if raw in ("x86_64", "amd64"):
+        return "x86_64"
+    if raw in ("aarch64", "arm64"):
+        return "aarch64"
+    return raw
+
+
+def check_appimage_latest_release(
+    current_version: str,
+    *,
+    timeout: float = 8.0,
+    arch: str | None = None,
+) -> tuple[str, str, str] | None:
+    """Return (version, download_url, html_url) if a newer GitHub release exists, else None."""
+    import urllib.error
+    import urllib.request
+
+    req = urllib.request.Request(
+        APP_RELEASES_API,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "AppPilot",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            if resp.status != 200:
+                return None
+            data = json.loads(resp.read().decode("utf-8"))
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError, json.JSONDecodeError):
+        return None
+
+    if not isinstance(data, dict):
+        return None
+    latest = parse_release_version(str(data.get("tag_name") or ""))
+    if not latest or not is_version_newer(latest, current_version):
+        return None
+
+    html_url = str(data.get("html_url") or APP_RELEASES_PAGE)
+    target_arch = _normalize_appimage_arch(arch)
+    download_url = ""
+    assets = data.get("assets")
+    if isinstance(assets, list):
+        for asset in assets:
+            if not isinstance(asset, dict):
+                continue
+            name = str(asset.get("name") or "")
+            url = str(asset.get("browser_download_url") or "")
+            if (
+                name.endswith(".AppImage")
+                and target_arch in name
+                and url.startswith("https://")
+            ):
+                download_url = url
+                break
+    return latest, download_url, html_url
+
+
+def download_and_replace_appimage(
+    download_url: str,
+    target_path: str,
+    *,
+    progress_cb: Callable[[float | None, str], None] | None = None,
+    timeout: float = 60.0,
+) -> tuple[bool, str]:
+    """Download an AppImage asset over HTTPS and atomically replace target_path."""
+    import urllib.error
+    import urllib.request
+
+    if not download_url.startswith("https://"):
+        return False, _("Refusing non-HTTPS update URL")
+    target = Path(target_path)
+    if not target.is_file():
+        return False, _("Target AppImage not found: {path}").format(path=target_path)
+    tmp_path = target.with_name(f".{target.name}.update.{os.getpid()}.tmp")
+    req = urllib.request.Request(download_url, headers={"User-Agent": "AppPilot"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            if resp.status != 200:
+                return False, f"HTTP {resp.status}"
+            raw_len = resp.headers.get("Content-Length", "")
+            total = int(raw_len) if raw_len.isdigit() and int(raw_len) > 0 else 0
+            written = 0
+            with open(tmp_path, "wb") as fh:
+                while True:
+                    chunk = resp.read(65536)
+                    if not chunk:
+                        break
+                    fh.write(chunk)
+                    written += len(chunk)
+                    if progress_cb and total > 0:
+                        progress_cb(min(0.99, written / total), _("Downloading AppPilot update…"))
+        if written < 4:
+            raise OSError(_("Downloaded file is empty"))
+        with open(tmp_path, "rb") as fh:
+            if fh.read(4) != b"\x7fELF":
+                raise OSError(_("Downloaded file is not a valid AppImage"))
+        os.chmod(tmp_path, 0o755)
+        os.replace(tmp_path, target)
+        if progress_cb:
+            progress_cb(1.0, _("Completed"))
+        return True, ""
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return False, str(exc)

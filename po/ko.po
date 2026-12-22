@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: AppPilot 0.4.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 19:59+0800\n"
+"POT-Creation-Date: 2026-12-22 20:55+0800\n"
 "PO-Revision-Date: 2026-12-02 16:55+0800\n"
 "Last-Translator: AppPilot Contributors\n"
 "Language-Team: Korean\n"
@@ -16,10 +16,10 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
-#: bin/apppilot:598 bin/apppilot:603 bin/apppilot:1586 bin/apppilot:1587
-#: bin/apppilot:1591 bin/apppilot:1816 bin/apppilot:1959 bin/apppilot:1960
-#: bin/apppilot:2004 bin/apppilot:4918 bin/apppilot:4920 bin/apppilot:5742
-#: bin/apppilot:5934 bin/apppilot:5935 bin/apppilot:7060
+#: bin/apppilot:634 bin/apppilot:639 bin/apppilot:1622 bin/apppilot:1623
+#: bin/apppilot:1627 bin/apppilot:1852 bin/apppilot:1995 bin/apppilot:1996
+#: bin/apppilot:2040 bin/apppilot:5043 bin/apppilot:5045 bin/apppilot:5880
+#: bin/apppilot:6072 bin/apppilot:6073 bin/apppilot:7325
 #: lib/apppilot_formats.py:269 lib/apppilot_formats.py:290
 #: lib/apppilot_formats.py:721 lib/apppilot_formats.py:788
 #: lib/apppilot_formats.py:1161 lib/apppilot_formats.py:1179
@@ -30,883 +30,883 @@ msgstr ""
 msgid "Unknown"
 msgstr "알 수 없음"
 
-#: bin/apppilot:1475 bin/apppilot:1476
+#: bin/apppilot:1511 bin/apppilot:1512
 msgid "No summary"
 msgstr "요약 없음"
 
-#: bin/apppilot:1501
+#: bin/apppilot:1537
 #, python-brace-format
 msgid "Unable to read folder: {err}"
 msgstr "폴더를 읽을 수 없습니다: {err}"
 
-#: bin/apppilot:1538
+#: bin/apppilot:1574
 #, python-brace-format
 msgid "No .deb packages found in folder: {path}"
 msgstr "폴더에서 .deb 패키지를 찾을 수 없습니다: {path}"
 
-#: bin/apppilot:1565
+#: bin/apppilot:1601
 msgid "No .deb package files found in selection"
 msgstr "선택 항목에서 .deb 패키지를 찾을 수 없습니다"
 
-#: bin/apppilot:1572 lib/apppilot_formats.py:622 lib/apppilot_formats.py:1453
+#: bin/apppilot:1608 lib/apppilot_formats.py:622 lib/apppilot_formats.py:1453
 #, python-brace-format
 msgid "File not found: {path}"
 msgstr "파일을 찾을 수 없습니다: {path}"
 
-#: bin/apppilot:1576
+#: bin/apppilot:1612
 msgid "Not a valid .deb package archive"
 msgstr "유효한 .deb 패키지 아카이브가 아닙니다"
 
-#: bin/apppilot:1584
+#: bin/apppilot:1620
 msgid "Unable to read package name (empty Package field)"
 msgstr "패키지 이름을 읽을 수 없습니다 (Package 필드가 비어 있음)"
 
-#: bin/apppilot:1588
+#: bin/apppilot:1624
 msgid "Not provided"
 msgstr "제공되지 않음"
 
-#: bin/apppilot:2382 libexec/apppilot-root-helper:148
+#: bin/apppilot:2418 libexec/apppilot-root-helper:148
 msgid "Package Configuration"
 msgstr "패키지 설정"
 
-#: bin/apppilot:2396
+#: bin/apppilot:2432
 msgid "Back / Cancel"
 msgstr "뒤로 / 취소"
 
-#: bin/apppilot:2400 bin/apppilot:5568
+#: bin/apppilot:2436 bin/apppilot:5693
 msgid "OK"
 msgstr "확인"
 
-#: bin/apppilot:2451
+#: bin/apppilot:2487
 msgid "Yes / Accept"
 msgstr "예 / 동의"
 
-#: bin/apppilot:2452
+#: bin/apppilot:2488
 msgid "No / Decline"
 msgstr "아니요 / 거부"
 
-#: bin/apppilot:2674 bin/apppilot:2723
+#: bin/apppilot:2726 bin/apppilot:2775
 msgid "Follow system"
 msgstr "시스템 설정 따르기"
 
-#: bin/apppilot:2675
+#: bin/apppilot:2727
 msgid "Light"
 msgstr "라이트"
 
-#: bin/apppilot:2676
+#: bin/apppilot:2728
 msgid "Dark"
 msgstr "다크"
 
-#: bin/apppilot:2691
+#: bin/apppilot:2743
 msgid "Appearance & Language"
 msgstr "모양 및 언어"
 
-#: bin/apppilot:2693
+#: bin/apppilot:2745
 msgid "Appearance"
 msgstr "테마"
 
-#: bin/apppilot:2722
+#: bin/apppilot:2774
 msgid "Language"
 msgstr "표시 언어"
 
-#: bin/apppilot:2734
+#: bin/apppilot:2786
 msgid "Updates & Installation"
 msgstr "업데이트 및 설치"
 
-#: bin/apppilot:2736
+#: bin/apppilot:2788
 msgid "Refresh APT sources"
 msgstr "설치 전 APT 소스 새로고침"
 
-#: bin/apppilot:2746
+#: bin/apppilot:2798
 msgid "Update Notifications"
 msgstr "업데이트 알림"
 
-#: bin/apppilot:2756
+#: bin/apppilot:2808
 msgid "Default .deb handler"
 msgstr "기본 .deb 연결 앱"
 
-#: bin/apppilot:2762
+#: bin/apppilot:2814
 msgid "Active"
 msgstr "설정됨"
 
-#: bin/apppilot:2766
+#: bin/apppilot:2818
 msgid "Set Default"
 msgstr "기본 설정"
 
-#: bin/apppilot:2770
+#: bin/apppilot:2822
 msgid "Not registered"
 msgstr "등록되지 않음"
 
-#: bin/apppilot:2792
+#: bin/apppilot:2845
 msgid "About"
 msgstr "정보"
 
-#: bin/apppilot:2793
+#: bin/apppilot:2846
 msgid "About AppPilot"
 msgstr "AppPilot 정보"
 
-#: bin/apppilot:2861 bin/apppilot:3679
+#: bin/apppilot:2914 bin/apppilot:3762
 msgid "Search"
 msgstr "검색"
 
-#: bin/apppilot:2862 bin/apppilot-cli:138
+#: bin/apppilot:2915 bin/apppilot-cli:138
 msgid "Package"
 msgstr "패키지"
 
-#: bin/apppilot:2888 bin/apppilot:4250
+#: bin/apppilot:2941 bin/apppilot:4350
 msgid "Installed"
 msgstr "설치됨"
 
-#: bin/apppilot:2890
+#: bin/apppilot:2943
 msgid "Updates"
 msgstr "업데이트"
 
-#: bin/apppilot:2892
+#: bin/apppilot:2945
 msgid "Settings"
 msgstr "설정"
 
-#: bin/apppilot:3016
+#: bin/apppilot:3097
 msgid "Toggle Sidebar"
 msgstr "사이드바 전환"
 
-#: bin/apppilot:3046
+#: bin/apppilot:3127
 msgid "AppPilot is not currently the default handler for .deb files"
 msgstr "AppPilot이 현재 .deb 파일의 기본 연결 프로그램이 아닙니다"
 
-#: bin/apppilot:3054
+#: bin/apppilot:3135
 msgid "Set as Default"
 msgstr "기본값으로 설정"
 
-#: bin/apppilot:3061
+#: bin/apppilot:3142
 msgid "Do not ask again"
 msgstr "다시 묻지 않기"
 
-#: bin/apppilot:3082
+#: bin/apppilot:3163
 msgid "Choose or drop .deb, .AppImage, .flatpakref, .flatpak files, or a package folder here to install."
 msgstr "설치할 .deb, .AppImage, .flatpakref, .flatpak 파일 또는 폴더를 선택하거나 끌어다 놓으세요."
 
-#: bin/apppilot:3090
+#: bin/apppilot:3171
 msgid "Unable to Read Package"
 msgstr "패키지를 읽을 수 없음"
 
-#: bin/apppilot:3127 bin/apppilot:4255 bin/apppilot:5995
+#: bin/apppilot:3208 bin/apppilot:4355 bin/apppilot:6133
 msgid "Install"
 msgstr "설치"
 
-#: bin/apppilot:3133 bin/apppilot:5134 bin/apppilot:5428 bin/apppilot:5562
-#: bin/apppilot:5999 bin/apppilot:6762
+#: bin/apppilot:3214 bin/apppilot:5259 bin/apppilot:5553 bin/apppilot:5687
+#: bin/apppilot:6137 bin/apppilot:7027
 msgid "Uninstall"
 msgstr "제거"
 
-#: bin/apppilot:3174
+#: bin/apppilot:3255
 msgid "Dismiss"
 msgstr "닫기"
 
-#: bin/apppilot:3192
+#: bin/apppilot:3273
 msgid "Package Information"
 msgstr "패키지 정보"
 
-#: bin/apppilot:3201 bin/apppilot-cli:139
+#: bin/apppilot:3282 bin/apppilot-cli:139
 msgid "Version"
 msgstr "버전"
 
-#: bin/apppilot:3221 bin/apppilot-cli:140
+#: bin/apppilot:3302 bin/apppilot-cli:140
 msgid "Architecture"
 msgstr "아키텍처"
 
-#: bin/apppilot:3222
+#: bin/apppilot:3303
 msgid "Size"
 msgstr "크기"
 
-#: bin/apppilot:3223 bin/apppilot:5652 bin/apppilot:6234 bin/apppilot:6286
+#: bin/apppilot:3304 bin/apppilot:5780 bin/apppilot:6372 bin/apppilot:6424
 msgid "Maintainer"
 msgstr "관리자"
 
-#: bin/apppilot:3224
+#: bin/apppilot:3305
 msgid "Package Path"
 msgstr "패키지 경로"
 
-#: bin/apppilot:3230 bin/apppilot-cli:147
+#: bin/apppilot:3311 bin/apppilot-cli:147
 msgid "Packages"
 msgstr "패키지 목록"
 
-#: bin/apppilot:3231 bin/apppilot:5897
+#: bin/apppilot:3312 bin/apppilot:6035
 msgid "Deselect All"
 msgstr "전체 해제"
 
-#: bin/apppilot:3255
+#: bin/apppilot:3336
 msgid "AppImage Integration Options"
 msgstr "AppImage 통합 옵션"
 
-#: bin/apppilot:3257
+#: bin/apppilot:3338
 msgid "Run without FUSE (compatibility mode)"
 msgstr "FUSE 없이 실행 (호환 모드)"
 
-#: bin/apppilot:3258
+#: bin/apppilot:3339
 msgid "Sets APPIMAGE_EXTRACT_AND_RUN=1 so it launches without libfuse2"
 msgstr "APPIMAGE_EXTRACT_AND_RUN=1을 설정해 libfuse2 없이 실행합니다"
 
-#: bin/apppilot:3261
+#: bin/apppilot:3342
 msgid "Launch with --no-sandbox"
 msgstr "--no-sandbox 옵션으로 실행"
 
-#: bin/apppilot:3262
+#: bin/apppilot:3343
 msgid "Optional workaround for Electron AppImages restricted by AppArmor"
 msgstr "AppArmor 제한을 받는 Electron AppImage용 선택적 우회 옵션"
 
-#: bin/apppilot:3264
+#: bin/apppilot:3345
 msgid "Install Location"
 msgstr "설치 위치"
 
-#: bin/apppilot:3268
+#: bin/apppilot:3349
 msgid "Reset to default folder"
 msgstr "기본 폴더로 복원"
 
-#: bin/apppilot:3277
+#: bin/apppilot:3358
 msgid "Change"
 msgstr "변경"
 
-#: bin/apppilot:3278
+#: bin/apppilot:3359
 msgid "Change install folder…"
 msgstr "설치 폴더 변경…"
 
-#: bin/apppilot:3286
+#: bin/apppilot:3367
 msgid "Desktop Shortcut"
 msgstr "데스크톱 바로가기"
 
-#: bin/apppilot:3295
+#: bin/apppilot:3376
 msgid "APT Dependency Analysis"
 msgstr "APT 의존성 분석"
 
-#: bin/apppilot:3297 bin/apppilot:5664
+#: bin/apppilot:3378 bin/apppilot:5792
 msgid "Analyzing dependencies…"
 msgstr "의존성 분석 중…"
 
-#: bin/apppilot:3298 bin/apppilot:5665
+#: bin/apppilot:3379 bin/apppilot:5793
 msgid "Checking required packages…"
 msgstr "필요한 패키지 확인 중…"
 
-#: bin/apppilot:3316
+#: bin/apppilot:3397
 msgid "Details"
 msgstr "세부 정보"
 
-#: bin/apppilot:3333
+#: bin/apppilot:3414
 msgid "Operation Log"
 msgstr "작업 로그"
 
-#: bin/apppilot:3335
+#: bin/apppilot:3416
 msgid "Output Details"
 msgstr "상세 출력"
 
-#: bin/apppilot:3336
+#: bin/apppilot:3417
 msgid "Click to view log"
 msgstr "클릭하여 로그 보기"
 
-#: bin/apppilot:3360
+#: bin/apppilot:3441
 msgid "Enter response…"
 msgstr "응답 입력…"
 
-#: bin/apppilot:3368
+#: bin/apppilot:3449
 msgid "Enter"
 msgstr "Enter"
 
-#: bin/apppilot:3374
+#: bin/apppilot:3455
 msgid "Send"
 msgstr "전송"
 
-#: bin/apppilot:3399
+#: bin/apppilot:3480
 msgid "Search app name, package name, or summary…"
 msgstr "앱 이름, 패키지 이름 또는 설명 검색…"
 
-#: bin/apppilot:3408
+#: bin/apppilot:3489
 msgid "Refreshing…"
 msgstr "새로고침 중…"
 
-#: bin/apppilot:3423 bin/apppilot:3434
+#: bin/apppilot:3504 bin/apppilot:3515
 msgid "User Installed"
 msgstr "사용자 설치"
 
-#: bin/apppilot:3424 bin/apppilot:3435
+#: bin/apppilot:3505 bin/apppilot:3516
 msgid "System Apps"
 msgstr "시스템 앱"
 
-#: bin/apppilot:3463
+#: bin/apppilot:3544
 msgid "Scanning installed desktop applications…"
 msgstr "설치된 데스크톱 앱을 검색하는 중…"
 
-#: bin/apppilot:3475
+#: bin/apppilot:3556
 msgid "No matching installed desktop apps"
 msgstr "일치하는 설치된 데스크톱 앱이 없습니다"
 
-#: bin/apppilot:3510
+#: bin/apppilot:3591
 msgid "Software Updates"
 msgstr "소프트웨어 업데이트"
 
-#: bin/apppilot:3516
+#: bin/apppilot:3597
 msgid "Checking…"
 msgstr "확인 중…"
 
-#: bin/apppilot:3526
+#: bin/apppilot:3607
 msgid "Check for updates"
 msgstr "업데이트 확인"
 
-#: bin/apppilot:3548
+#: bin/apppilot:3629
 msgid "Refresh with Authorization"
 msgstr "인증하여 새로 고침"
 
-#: bin/apppilot:3563 bin/apppilot:4464
+#: bin/apppilot:3644 bin/apppilot:4587
 msgid "Update All"
 msgstr "모두 업데이트"
 
-#: bin/apppilot:3583
+#: bin/apppilot:3664
 msgid "Checking for available updates…"
 msgstr "사용 가능한 업데이트 확인 중…"
 
-#: bin/apppilot:3599
+#: bin/apppilot:3680
 msgid "Everything is up to date"
 msgstr "모든 소프트웨어가 최신 상태입니다"
 
-#: bin/apppilot:3657
+#: bin/apppilot:3740
 msgid "Search apps…"
 msgstr "앱 검색…"
 
-#: bin/apppilot:3668
+#: bin/apppilot:3751
 msgid "Clear"
 msgstr "지우기"
 
-#: bin/apppilot:3720
+#: bin/apppilot:3803
 msgid "Searching…"
 msgstr "검색 중…"
 
-#: bin/apppilot:3736
+#: bin/apppilot:3819
 msgid "Search for apps to install from APT, Flatpak, or Snap"
 msgstr "APT, Flatpak 또는 Snap에서 설치할 앱을 검색하세요"
 
-#: bin/apppilot:3803
+#: bin/apppilot:3887
 msgid "Choose Package Files…"
 msgstr "패키지 파일 선택…"
 
-#: bin/apppilot:3809
+#: bin/apppilot:3893
 msgid "Open Folder…"
 msgstr "폴더 열기…"
 
-#: bin/apppilot:3817
+#: bin/apppilot:3901
 msgid "Installed Desktop Apps…"
 msgstr "설치된 앱 관리…"
 
-#: bin/apppilot:4195
+#: bin/apppilot:4295
 msgid "No matching apps found"
 msgstr "일치하는 앱이 없습니다"
 
-#: bin/apppilot:4207 bin/apppilot:4518 bin/apppilot:4892 bin/apppilot:4904
-#: bin/apppilot:5582
+#: bin/apppilot:4307 bin/apppilot:4641 bin/apppilot:5017 bin/apppilot:5029
+#: bin/apppilot:5707
 msgid "Flatpak"
 msgstr "Flatpak"
 
-#: bin/apppilot:4208 bin/apppilot:4519 bin/apppilot:4894
+#: bin/apppilot:4308 bin/apppilot:4642 bin/apppilot:5019
 msgid "Snap"
 msgstr "Snap"
 
-#: bin/apppilot:4365 bin/apppilot:4385 bin/apppilot:7450 bin/apppilot:7470
+#: bin/apppilot:4465 bin/apppilot:4485 bin/apppilot:7715 bin/apppilot:7735
 msgid "Installing Flatpak application…"
 msgstr "Flatpak 앱 설치 중…"
 
-#: bin/apppilot:4460
+#: bin/apppilot:4583
 #, python-brace-format
 msgid "Update All ({count})"
 msgstr "모두 업데이트 ({count})"
 
-#: bin/apppilot:4462
+#: bin/apppilot:4585
 #, python-brace-format
 msgid "Update Selected ({count})"
 msgstr "선택 항목 업데이트 ({count})"
 
-#: bin/apppilot:4482
+#: bin/apppilot:4605
 msgid "Automatic APT refresh requires authorization; showing cached updates"
 msgstr "자동 APT 새로 고침에 인증이 필요하여 캐시된 업데이트를 표시합니다"
 
-#: bin/apppilot:4488
+#: bin/apppilot:4611
 #, python-brace-format
 msgid "APT refresh: {err}"
 msgstr "APT 새로 고침 실패: {err}"
 
-#: bin/apppilot:4593
+#: bin/apppilot:4718
 msgid "Security"
 msgstr "보안"
 
-#: bin/apppilot:4636 bin/apppilot:7172 bin/apppilot:7545
+#: bin/apppilot:4761 bin/apppilot:7437 bin/apppilot:7810
 #, python-brace-format
 msgid "{count} apps"
 msgstr "앱 {count}개"
 
-#: bin/apppilot:4647 bin/apppilot:4667
+#: bin/apppilot:4772 bin/apppilot:4792
 msgid "Updating Flatpak packages…"
 msgstr "Flatpak 패키지 업데이트 중…"
 
-#: bin/apppilot:4890
+#: bin/apppilot:5015
 msgid "AppImage"
 msgstr "AppImage"
 
-#: bin/apppilot:4902
+#: bin/apppilot:5027
 msgid "Local"
 msgstr "로컬"
 
-#: bin/apppilot:4906
+#: bin/apppilot:5031
 msgid "Snap Store"
 msgstr "Snap Store"
 
-#: bin/apppilot:4908
+#: bin/apppilot:5033
 msgid "3rd-Party"
 msgstr "서드파티"
 
-#: bin/apppilot:4910
+#: bin/apppilot:5035
 msgid "Official Repo"
 msgstr "공식 저장소"
 
-#: bin/apppilot:4938
+#: bin/apppilot:5063
 #, python-brace-format
 msgid "Shortcuts: {names}"
 msgstr "바로 가기: {names}"
 
-#: bin/apppilot:4942
+#: bin/apppilot:5067
 msgid "Publisher"
 msgstr "게시자"
 
-#: bin/apppilot:4944 bin/apppilot:5439 bin/apppilot:5581
+#: bin/apppilot:5069 bin/apppilot:5564 bin/apppilot:5706
 msgid "Source"
 msgstr "출처"
 
-#: bin/apppilot:4962
+#: bin/apppilot:5087
 #, python-brace-format
 msgid "Uninstall {app}…"
 msgstr "{app} 제거…"
 
-#: bin/apppilot:4984
+#: bin/apppilot:5109
 #, python-brace-format
 msgid "User Installed ({count})"
 msgstr "사용자 설치 ({count})"
 
-#: bin/apppilot:4985
+#: bin/apppilot:5110
 #, python-brace-format
 msgid "System Apps ({count})"
 msgstr "시스템 앱 ({count})"
 
-#: bin/apppilot:5060
+#: bin/apppilot:5185
 #, python-brace-format
 msgid "Uninstall {count} apps?"
 msgstr "앱 {count}개를 제거하시겠습니까?"
 
-#: bin/apppilot:5062 bin/apppilot:6716
+#: bin/apppilot:5187 bin/apppilot:6981
 #, python-brace-format
 msgid "Uninstall {pkg}?"
 msgstr "{pkg}을(를) 제거하시겠습니까?"
 
-#: bin/apppilot:5066 bin/apppilot:6721
+#: bin/apppilot:5191 bin/apppilot:6986
 #, python-brace-format
 msgid "⚠ Warning: Essential system packages are included ({pkgs}). Removing them may break your system."
 msgstr "⚠ 경고: 필수 시스템 패키지({pkgs})가 포함되어 있습니다. 제거하면 시스템이 손상될 수 있습니다."
 
-#: bin/apppilot:5080
+#: bin/apppilot:5205
 msgid "Delete user data & config"
 msgstr "사용자 데이터 및 설정 삭제"
 
-#: bin/apppilot:5083
+#: bin/apppilot:5208
 msgid "Purge app data & snapshot"
 msgstr "앱 데이터 및 스냅샷 삭제"
 
-#: bin/apppilot:5084
+#: bin/apppilot:5209
 msgid "Removes Snap without saving a backup snapshot (snap remove --purge)"
 msgstr "백업 스냅샷을 저장하지 않고 Snap을 제거합니다 (snap remove --purge)"
 
-#: bin/apppilot:5086
+#: bin/apppilot:5211
 msgid "Delete app data & configuration"
 msgstr "앱 데이터 및 설정 삭제"
 
-#: bin/apppilot:5087
+#: bin/apppilot:5212
 msgid "Also remove Flatpak user data (~/.var/app)"
 msgstr "Flatpak 사용자 데이터(~/.var/app)도 함께 삭제"
 
-#: bin/apppilot:5089 bin/apppilot:5092 bin/apppilot:5095
+#: bin/apppilot:5214 bin/apppilot:5217 bin/apppilot:5220
 msgid "Purge configuration files & app data"
 msgstr "설정 파일 및 앱 데이터 완전 삭제"
 
-#: bin/apppilot:5090
+#: bin/apppilot:5215
 msgid "Also remove configs, user data, and detected folders"
 msgstr "설정, 사용자 데이터 및 감지된 폴더도 함께 삭제"
 
-#: bin/apppilot:5093
+#: bin/apppilot:5218
 msgid "Also remove configs, user data, and Snap snapshots"
 msgstr "설정 파일, 사용자 데이터 및 Snap 스냅샷도 함께 삭제"
 
-#: bin/apppilot:5096
+#: bin/apppilot:5221
 msgid "Also remove .deb configs and Flatpak user data"
 msgstr ".deb 설정 및 Flatpak 사용자 데이터도 함께 삭제"
 
-#: bin/apppilot:5103 bin/apppilot:6739
+#: bin/apppilot:5228 bin/apppilot:7004
 msgid "Removal Impact"
 msgstr "제거 영향 확인"
 
-#: bin/apppilot:5117
+#: bin/apppilot:5242
 #, python-brace-format
 msgid "View data folders ({count})"
 msgstr "데이터 폴더 보기 ({count})"
 
-#: bin/apppilot:5133 bin/apppilot:6633 bin/apppilot:6704 bin/apppilot:6761
+#: bin/apppilot:5258 bin/apppilot:6792 bin/apppilot:6969 bin/apppilot:7026
 msgid "Cancel"
 msgstr "취소"
 
-#: bin/apppilot:5211
+#: bin/apppilot:5336
 msgid "An operation is in progress, please wait"
 msgstr "작업이 진행 중입니다. 잠시 기다려 주세요"
 
-#: bin/apppilot:5222 bin/apppilot:5228
+#: bin/apppilot:5347 bin/apppilot:5353
 msgid "Please drop .deb, .AppImage, .flatpakref, .flatpak files, or a folder"
 msgstr ".deb, .AppImage, .flatpakref, .flatpak 파일 또는 폴더를 놓아 주세요"
 
-#: bin/apppilot:5237
+#: bin/apppilot:5362
 msgid "Choose Package Files"
 msgstr "패키지 파일 선택"
 
-#: bin/apppilot:5241
+#: bin/apppilot:5366
 msgid "Supported Packages (*.deb, *.AppImage, *.flatpakref, *.flatpak)"
 msgstr "지원 패키지 (*.deb, *.AppImage, *.flatpakref, *.flatpak)"
 
-#: bin/apppilot:5247
+#: bin/apppilot:5372
 msgid "Debian Packages (*.deb)"
 msgstr "Debian 패키지 (*.deb)"
 
-#: bin/apppilot:5252
+#: bin/apppilot:5377
 msgid "AppImage (*.AppImage)"
 msgstr "AppImage (*.AppImage)"
 
-#: bin/apppilot:5258
+#: bin/apppilot:5383
 msgid "Flatpak (*.flatpakref, *.flatpak)"
 msgstr "Flatpak (*.flatpakref, *.flatpak)"
 
-#: bin/apppilot:5284
+#: bin/apppilot:5409
 msgid "Choose Folder Containing .deb Packages"
 msgstr ".deb 패키지가 들어 있는 폴더 선택"
 
-#: bin/apppilot:5332
+#: bin/apppilot:5457
 #, python-brace-format
 msgid "Extracted package icon: /{path}"
 msgstr "패키지 내부 앱 아이콘 추출됨: /{path}"
 
-#: bin/apppilot:5334
+#: bin/apppilot:5459
 msgid "Extracted application icon from package"
 msgstr "패키지에서 앱 아이콘을 추출했습니다"
 
-#: bin/apppilot:5349
+#: bin/apppilot:5474
 #, python-brace-format
 msgid "Theme icon: {name}"
 msgstr "테마 아이콘: {name}"
 
-#: bin/apppilot:5367
+#: bin/apppilot:5492
 msgid "No standalone application icon found; showing default package icon"
 msgstr "별도 앱 아이콘을 찾을 수 없어 기본 패키지 아이콘을 표시합니다"
 
-#: bin/apppilot:5410
+#: bin/apppilot:5535
 msgid "AppImage portable desktop application"
 msgstr "AppImage 포터블 데스크톱 앱"
 
-#: bin/apppilot:5419 bin/apppilot:5424
+#: bin/apppilot:5544 bin/apppilot:5549
 msgid "Install AppImage"
 msgstr "AppImage 설치"
 
-#: bin/apppilot:5420
+#: bin/apppilot:5545
 msgid "Upgrade AppImage"
 msgstr "AppImage 업그레이드"
 
-#: bin/apppilot:5421
+#: bin/apppilot:5546
 msgid "Reinstall AppImage"
 msgstr "AppImage 재설치"
 
-#: bin/apppilot:5422
+#: bin/apppilot:5547
 msgid "Downgrade AppImage"
 msgstr "AppImage 다운그레이드"
 
-#: bin/apppilot:5440
+#: bin/apppilot:5565
 msgid "Local AppImage file (no root required)"
 msgstr "로컬 AppImage 파일 (관리자 권한 불필요)"
 
-#: bin/apppilot:5446
+#: bin/apppilot:5571
 msgid "Extracted from embedded .desktop"
 msgstr "내장 .desktop에서 추출됨"
 
-#: bin/apppilot:5448
+#: bin/apppilot:5573
 msgid "Auto-generated fallback shortcut"
 msgstr "자동 생성된 기본 바로가기"
 
-#: bin/apppilot:5456
+#: bin/apppilot:5581
 msgid "libfuse2 is not installed; compatibility mode is enabled by default, or install libfuse2"
 msgstr "libfuse2가 설치되어 있지 않아 호환 모드를 기본 활성화했습니다(설치 가능)"
 
-#: bin/apppilot:5457
+#: bin/apppilot:5582
 msgid "Install libfuse2"
 msgstr "libfuse2 설치"
 
-#: bin/apppilot:5490
+#: bin/apppilot:5615
 msgid "Choose AppImage Install Folder"
 msgstr "AppImage 설치 폴더 선택"
 
-#: bin/apppilot:5539
+#: bin/apppilot:5664
 msgid "Flatpak application"
 msgstr "Flatpak 애플리케이션"
 
-#: bin/apppilot:5548
+#: bin/apppilot:5673
 msgid "Install Flatpak Runtime & Flathub"
 msgstr "Flatpak 런타임 및 Flathub 설치"
 
-#: bin/apppilot:5552
+#: bin/apppilot:5677
 msgid "Flatpak runtime is not installed yet"
 msgstr "Flatpak 런타임이 아직 설치되지 않았습니다"
 
-#: bin/apppilot:5553 bin/apppilot:5558
+#: bin/apppilot:5678 bin/apppilot:5683
 msgid "Install Flatpak"
 msgstr "Flatpak 설치"
 
-#: bin/apppilot:5558
+#: bin/apppilot:5683
 msgid "Reinstall Flatpak"
 msgstr "Flatpak 재설치"
 
-#: bin/apppilot:5567
+#: bin/apppilot:5692
 msgid "Flatpak installed. Log out and back in once so your app menu picks up Flatpak shortcuts."
 msgstr "Flatpak이 설치되었습니다. 메뉴에 바로가기가 표시되도록 한 번 로그아웃 후 다시 로그인하세요."
 
-#: bin/apppilot:5576
+#: bin/apppilot:5701
 #, python-brace-format
 msgid "{size} (metadata file)"
 msgstr "{size} (메타데이터 파일)"
 
-#: bin/apppilot:5605
+#: bin/apppilot:5733
 msgid "Not run yet"
 msgstr "아직 실행되지 않음"
 
-#: bin/apppilot:5622
+#: bin/apppilot:5750
 msgid "Cannot mix .deb packages with AppImage or Flatpak files. Please open them separately."
 msgstr ".deb 패키지와 AppImage/Flatpak 파일은 함께 열 수 없습니다. 따로 열어 주세요."
 
-#: bin/apppilot:5667
+#: bin/apppilot:5795
 msgid "Analyzing…"
 msgstr "분석 중…"
 
-#: bin/apppilot:5724
+#: bin/apppilot:5862
 msgid "Batch package bundle"
 msgstr "일괄 패키지 묶음"
 
-#: bin/apppilot:5735
+#: bin/apppilot:5873
 msgid "New Install"
 msgstr "새 설치"
 
-#: bin/apppilot:5736
+#: bin/apppilot:5874
 msgid "Upgrade"
 msgstr "업그레이드"
 
-#: bin/apppilot:5737
+#: bin/apppilot:5875
 msgid "Same Version"
 msgstr "동일 버전"
 
-#: bin/apppilot:5738
+#: bin/apppilot:5876
 msgid "Downgrade"
 msgstr "다운그레이드"
 
-#: bin/apppilot:5739
+#: bin/apppilot:5877
 msgid "Needs Repair"
 msgstr "복구 필요"
 
-#: bin/apppilot:5740
+#: bin/apppilot:5878
 msgid "Residual Config"
 msgstr "설정 남음"
 
-#: bin/apppilot:5841 bin/apppilot:6274
+#: bin/apppilot:5979 bin/apppilot:6412
 #, python-brace-format
 msgid "{count} packages selected"
 msgstr "{count}개 패키지 선택됨"
 
-#: bin/apppilot:5853
+#: bin/apppilot:5991
 #, python-brace-format
 msgid "{count} Selected Packages"
 msgstr "선택된 패키지 {count}개"
 
-#: bin/apppilot:5866
+#: bin/apppilot:6004
 #, python-brace-format
 msgid "No packages selected ({total} available)"
 msgstr "선택 안 됨 (총 {total}개)"
 
-#: bin/apppilot:5869
+#: bin/apppilot:6007
 #, python-brace-format
 msgid "{total} packages"
 msgstr "총 {total}개 패키지"
 
-#: bin/apppilot:5871
+#: bin/apppilot:6009
 #, python-brace-format
 msgid "{selected} / {total} selected"
 msgstr "{selected} / {total}개 선택됨"
 
-#: bin/apppilot:5879
+#: bin/apppilot:6017
 #, python-brace-format
 msgid "{count} new"
 msgstr "신규 {count}"
 
-#: bin/apppilot:5881
+#: bin/apppilot:6019
 #, python-brace-format
 msgid "{count} upgrade"
 msgstr "업그레이드 {count}"
 
-#: bin/apppilot:5883
+#: bin/apppilot:6021
 #, python-brace-format
 msgid "{count} installed"
 msgstr "설치됨 {count}"
 
-#: bin/apppilot:5885
+#: bin/apppilot:6023
 #, python-brace-format
 msgid "{count} downgrade"
 msgstr "다운그레이드 {count}"
 
-#: bin/apppilot:5889
+#: bin/apppilot:6027
 #, python-brace-format
 msgid "{pkg_size} · Installed {inst_size}"
 msgstr "패키지 {pkg_size} · 설치 크기 {inst_size}"
 
-#: bin/apppilot:5895
+#: bin/apppilot:6033
 #, python-brace-format
 msgid "Packages ({selected}/{total})"
 msgstr "패키지 ({selected}/{total})"
 
-#: bin/apppilot:5897
+#: bin/apppilot:6035
 msgid "Select All"
 msgstr "전체 선택"
 
-#: bin/apppilot:5901
+#: bin/apppilot:6039
 msgid "Install Packages"
 msgstr "패키지 설치"
 
-#: bin/apppilot:5908
+#: bin/apppilot:6046
 #, python-brace-format
 msgid "Reinstall ({count})"
 msgstr "재설치 ({count})"
 
-#: bin/apppilot:5910
+#: bin/apppilot:6048
 #, python-brace-format
 msgid "Install / Downgrade ({count})"
 msgstr "설치 / 다운그레이드 ({count})"
 
-#: bin/apppilot:5912
+#: bin/apppilot:6050
 #, python-brace-format
 msgid "Upgrade ({count})"
 msgstr "업그레이드 ({count})"
 
-#: bin/apppilot:5914
+#: bin/apppilot:6052
 #, python-brace-format
 msgid "Install ({count})"
 msgstr "설치 ({count})"
 
-#: bin/apppilot:5921
+#: bin/apppilot:6059
 #, python-brace-format
 msgid "Purge ({count})"
 msgstr "완전 제거 ({count})"
 
-#: bin/apppilot:5923
+#: bin/apppilot:6061
 #, python-brace-format
 msgid "Uninstall ({count})"
 msgstr "제거 ({count})"
 
-#: bin/apppilot:5932
+#: bin/apppilot:6070
 #, python-brace-format
 msgid "~{size}"
 msgstr "약 {size}"
 
-#: bin/apppilot:5940
+#: bin/apppilot:6078
 #, python-brace-format
 msgid "Package {file_size}  /  Installed {inst_size}"
 msgstr "패키지 {file_size}  /  설치 크기 {inst_size}"
 
-#: bin/apppilot:5988 bin/apppilot:5993
+#: bin/apppilot:6126 bin/apppilot:6131
 msgid "Install Package"
 msgstr "패키지 설치"
 
-#: bin/apppilot:5989
+#: bin/apppilot:6127
 msgid "Upgrade Package"
 msgstr "패키지 업그레이드"
 
-#: bin/apppilot:5990
+#: bin/apppilot:6128
 msgid "Reinstall Package"
 msgstr "패키지 재설치"
 
-#: bin/apppilot:5991
+#: bin/apppilot:6129
 msgid "Downgrade Package"
 msgstr "다운그레이드 설치"
 
-#: bin/apppilot:5992
+#: bin/apppilot:6130
 msgid "Repair & Install"
 msgstr "복구 및 설치"
 
-#: bin/apppilot:5999 bin/apppilot:6705
+#: bin/apppilot:6137 bin/apppilot:6970
 msgid "Purge Config"
 msgstr "설정 완전 삭제"
 
-#: bin/apppilot:6005
+#: bin/apppilot:6143
 #, python-brace-format
 msgid "{version} (residual config from {installed})"
 msgstr "{version} ({installed}의 잔여 설정 파일 있음)"
 
-#: bin/apppilot:6009
+#: bin/apppilot:6147
 #, python-brace-format
 msgid "{version} (residual config files present)"
 msgstr "{version} (잔여 설정 파일 있음)"
 
-#: bin/apppilot:6015
+#: bin/apppilot:6153
 #, python-brace-format
 msgid "{version} (installed: {installed})"
 msgstr "{version} (설치됨: {installed})"
 
-#: bin/apppilot:6041
+#: bin/apppilot:6179
 #, python-brace-format
 msgid "Declared dependencies: {deps}"
 msgstr "선언된 의존성: {deps}"
 
-#: bin/apppilot:6041
+#: bin/apppilot:6179
 msgid "None"
 msgstr "없음"
 
-#: bin/apppilot:6056
+#: bin/apppilot:6194
 msgid "Dependency simulation failed"
 msgstr "의존성 시뮬레이션 실패"
 
-#: bin/apppilot:6057
+#: bin/apppilot:6195
 msgid "Expand for details, or try refreshing apt sources"
 msgstr "세부 정보를 펼치거나 apt 소스를 새로고친 후 설치해 보세요"
 
-#: bin/apppilot:6058 bin/apppilot:6802
+#: bin/apppilot:6196 bin/apppilot:7067
 msgid "Unknown simulation error"
 msgstr "알 수 없는 시뮬레이션 오류"
 
-#: bin/apppilot:6062
+#: bin/apppilot:6200
 msgid "Previous dpkg run was interrupted and must be repaired first"
 msgstr "이전 dpkg 작업이 중단되었습니다. 먼저 복구해야 합니다"
 
-#: bin/apppilot:6063 bin/apppilot:7790
+#: bin/apppilot:6201 bin/apppilot:8055
 msgid "Repair dpkg"
 msgstr "dpkg 복구"
 
-#: bin/apppilot:6068
+#: bin/apppilot:6206
 msgid "Dependency resolution failed; package index may be outdated"
 msgstr "의존성 확인 실패: 패키지 인덱스가 오래되었을 수 있습니다"
 
-#: bin/apppilot:6069
+#: bin/apppilot:6207
 msgid "Update & Install"
 msgstr "업데이트 후 설치"
 
-#: bin/apppilot:6077
+#: bin/apppilot:6215
 #, python-brace-format
 msgid "{count} conflicting packages to remove"
 msgstr "제거될 충돌 패키지 {count}개"
 
-#: bin/apppilot:6079
+#: bin/apppilot:6217
 msgid "Click to expand dependency list"
 msgstr "클릭하여 의존성 목록 펼치기"
 
-#: bin/apppilot:6081
+#: bin/apppilot:6219
 msgid ""
 "⚠ Conflicting packages to be removed:\n"
 "  "
@@ -914,60 +914,61 @@ msgstr ""
 "⚠ 제거될 충돌 패키지:\n"
 "  "
 
-#: bin/apppilot:6323 bin/apppilot:7413 lib/apppilot_formats.py:1089
+#: bin/apppilot:6461 bin/apppilot:7678 lib/apppilot_formats.py:1089
+#: lib/apppilot_updates.py:962
 msgid "Completed"
 msgstr "완료됨"
 
-#: bin/apppilot:6325 bin/apppilot:7882
+#: bin/apppilot:6463 bin/apppilot:8147
 #, python-brace-format
 msgid "Failed (exit code: {code})"
 msgstr "실패 (종료 코드: {code})"
 
-#: bin/apppilot:6388
+#: bin/apppilot:6526
 #, python-brace-format
 msgid "Failed to update background timer: {err}"
 msgstr "백그라운드 타이머 업데이트 실패: {err}"
 
-#: bin/apppilot:6388
+#: bin/apppilot:6526
 msgid "Unknown error"
 msgstr "알 수 없는 오류"
 
-#: bin/apppilot:6451
+#: bin/apppilot:6610
 msgid "Enabling Flathub repository…"
 msgstr "Flathub 저장소 활성화 중…"
 
-#: bin/apppilot:6457
+#: bin/apppilot:6616
 msgid "Adding Flathub repository…"
 msgstr "Flathub 저장소 추가 중…"
 
-#: bin/apppilot:6468
+#: bin/apppilot:6627
 msgid "Disabling Flathub repository…"
 msgstr "Flathub 저장소 비활성화 중…"
 
-#: bin/apppilot:6510
+#: bin/apppilot:6669
 msgid "Modern GTK4/Libadwaita GUI installer for local .deb, AppImage, and Flatpak packages."
 msgstr "로컬 .deb, AppImage, Flatpak을 지원하는 모던 GTK4/Libadwaita 설치 관리자."
 
-#: bin/apppilot:6538
+#: bin/apppilot:6697
 msgid "Failed to set default handler; please set it via file manager"
 msgstr "기본 연결 설정에 실패했습니다. 파일 관리자에서 수동으로 설정하세요"
 
-#: bin/apppilot:6602 bin/apppilot:6808
+#: bin/apppilot:6761 bin/apppilot:7073
 #, python-brace-format
 msgid ", and {more} more"
 msgstr " 외 {more}개"
 
-#: bin/apppilot:6603
+#: bin/apppilot:6762
 #, python-brace-format
 msgid "Continuing will downgrade: {pkgs}."
 msgstr "계속하면 다음 패키지가 다운그레이드됩니다: {pkgs}."
 
-#: bin/apppilot:6610
+#: bin/apppilot:6769
 #, python-brace-format
 msgid "{pkg} {installed} is currently installed. Continuing will downgrade it to {version}."
 msgstr "현재 {pkg} {installed} 버전이 설치되어 있습니다. 계속하면 {version} 버전으로 다운그레이드됩니다."
 
-#: bin/apppilot:6621
+#: bin/apppilot:6780
 msgid ""
 "Due to dependency conflicts, the following packages will be removed:\n"
 "• "
@@ -975,146 +976,181 @@ msgstr ""
 "의존성 충돌로 인해 다음 패키지가 제거됩니다:\n"
 "• "
 
-#: bin/apppilot:6630
+#: bin/apppilot:6789
 msgid "Continue Installation?"
 msgstr "설치를 계속하시겠습니까?"
 
-#: bin/apppilot:6634
+#: bin/apppilot:6793
 msgid "Continue"
 msgstr "계속"
 
-#: bin/apppilot:6696
+#: bin/apppilot:6830 bin/apppilot:6836
+#, python-brace-format
+msgid "AppPilot {version} is available"
+msgstr "AppPilot {version} 버전을 사용할 수 있습니다"
+
+#: bin/apppilot:6831
+msgid "Update"
+msgstr "업데이트"
+
+#: bin/apppilot:6837
+msgid "Download"
+msgstr "다운로드"
+
+#: bin/apppilot:6854 bin/apppilot:6865 lib/apppilot_updates.py:953
+msgid "Downloading AppPilot update…"
+msgstr "AppPilot 업데이트 다운로드 중…"
+
+#: bin/apppilot:6861
+#, python-brace-format
+msgid "AppImage update failed: {err}"
+msgstr "AppImage 업데이트 실패: {err}"
+
+#: bin/apppilot:6874
+#, python-brace-format
+msgid "Failed to restart AppPilot: {err}"
+msgstr "AppPilot 다시 시작 실패: {err}"
+
+#: bin/apppilot:6883
+msgid "AppPilot has been updated. Restart to apply the new version."
+msgstr "AppPilot이 업데이트되었습니다. 새 버전을 적용하려면 다시 시작하세요."
+
+#: bin/apppilot:6884
+msgid "Restart"
+msgstr "다시 시작"
+
+#: bin/apppilot:6961
 #, python-brace-format
 msgid "Purge residual config for {count} packages?"
 msgstr "{count}개 패키지의 잔여 설정을 완전히 삭제할까요?"
 
-#: bin/apppilot:6698
+#: bin/apppilot:6963
 #, python-brace-format
 msgid "Purge residual config for {pkg}?"
 msgstr "{pkg}의 잔여 설정을 완전 삭제하시겠습니까?"
 
-#: bin/apppilot:6702
+#: bin/apppilot:6967
 msgid "This package is removed, but configuration files remain. Purging will delete them completely."
 msgstr "패키지는 제거되었지만 설정 파일이 남아 있습니다. 완전 제거하면 모두 삭제됩니다."
 
-#: bin/apppilot:6714
+#: bin/apppilot:6979
 #, python-brace-format
 msgid "Uninstall {count} packages?"
 msgstr "{count}개 패키지를 제거할까요?"
 
-#: bin/apppilot:6729
+#: bin/apppilot:6994
 msgid "Purge configuration files"
 msgstr "설정 파일 완전 삭제"
 
-#: bin/apppilot:6730
+#: bin/apppilot:6995
 msgid "Also remove configuration and state data"
 msgstr "설정 및 상태 데이터도 함께 삭제"
 
-#: bin/apppilot:6747
+#: bin/apppilot:7012
 msgid "View related packages"
 msgstr "관련 패키지 보기"
 
-#: bin/apppilot:6801
+#: bin/apppilot:7066
 msgid "Unable to simulate removal"
 msgstr "제거 시뮬레이션 실패"
 
-#: bin/apppilot:6810
+#: bin/apppilot:7075
 #, python-brace-format
 msgid "⚠ Also removes {count} dependent packages"
 msgstr "⚠ 종속 패키지 {count}개도 함께 제거됩니다"
 
-#: bin/apppilot:6918
+#: bin/apppilot:7183
 #, python-brace-format
 msgid "{count} packages · ~{size}"
 msgstr "{count}개 패키지 · 약 {size}"
 
-#: bin/apppilot:6923
+#: bin/apppilot:7188
 #, python-brace-format
 msgid "{count} packages"
 msgstr "{count}개 패키지"
 
-#: bin/apppilot:6925
+#: bin/apppilot:7190
 msgid "Include related packages"
 msgstr "관련 패키지 포함"
 
-#: bin/apppilot:6929
+#: bin/apppilot:7194
 #, python-brace-format
 msgid "View related packages ({count})"
 msgstr "관련 패키지 보기 ({count})"
 
-#: bin/apppilot:7082
+#: bin/apppilot:7347
 #, python-brace-format
 msgid "Uninstalling {name}…"
 msgstr "{name} 제거 중…"
 
-#: bin/apppilot:7083
+#: bin/apppilot:7348
 msgid "Uninstalling…"
 msgstr "제거 중…"
 
-#: bin/apppilot:7105 bin/apppilot:7341
+#: bin/apppilot:7370 bin/apppilot:7606
 msgid "Waiting for administrator authorization…"
 msgstr "관리자 인증 대기 중…"
 
-#: bin/apppilot:7346
+#: bin/apppilot:7611
 msgid "Running…"
 msgstr "실행 중…"
 
-#: bin/apppilot:7367
+#: bin/apppilot:7632
 #, python-brace-format
 msgid "Operation failed: {err}"
 msgstr "작업 실패: {err}"
 
-#: bin/apppilot:7390
+#: bin/apppilot:7655
 msgid "Installing AppImage…"
 msgstr "AppImage 설치 중…"
 
-#: bin/apppilot:7402 bin/apppilot:7416
+#: bin/apppilot:7667 bin/apppilot:7681
 msgid "Removing AppImage…"
 msgstr "AppImage 제거 중…"
 
-#: bin/apppilot:7412
+#: bin/apppilot:7677
 #, python-brace-format
 msgid "Error removing AppImage: {err}"
 msgstr "AppImage 제거 오류: {err}"
 
-#: bin/apppilot:7413
+#: bin/apppilot:7678
 msgid "Failed"
 msgstr "실패"
 
-#: bin/apppilot:7427
+#: bin/apppilot:7692
 msgid "Adding Flathub repository (user)…"
 msgstr "Flathub 사용자 저장소 추가 중…"
 
-#: bin/apppilot:7483 bin/apppilot:7503
+#: bin/apppilot:7748 bin/apppilot:7768
 msgid "Removing Flatpak application…"
 msgstr "Flatpak 앱 제거 중…"
 
-#: bin/apppilot:7636
+#: bin/apppilot:7901
 #, python-brace-format
 msgid "Failed to start privileged helper: {err}"
 msgstr "권한 도우미를 시작하지 못했습니다: {err}"
 
-#: bin/apppilot:7671
+#: bin/apppilot:7936
 msgid "(Configuration file conflict detected; inspect log or choose an action)"
 msgstr "(설정 파일 충돌이 감지되었습니다. 로그를 확인하거나 작업을 선택하세요)"
 
-#: bin/apppilot:7679
+#: bin/apppilot:7944
 msgid "Terminal prompt waiting for input — enter response in the log bar below"
 msgstr "터미널이 입력을 기다리고 있습니다. 아래 로그 표시줄에 입력하세요"
 
-#: bin/apppilot:7697
+#: bin/apppilot:7962
 msgid "Waiting for package configuration…"
 msgstr "패키지 설정 완료 대기 중…"
 
-#: bin/apppilot:7701
+#: bin/apppilot:7966
 msgid "Continuing installation…"
 msgstr "설치 계속 진행 중…"
 
-#: bin/apppilot:7713
+#: bin/apppilot:7978
 msgid "Configuration File Conflict"
 msgstr "설정 파일 충돌"
 
-#: bin/apppilot:7715
+#: bin/apppilot:7980
 #, python-brace-format
 msgid ""
 "The configuration file {path} has been modified locally and differs from the package version.\n"
@@ -1125,96 +1161,96 @@ msgstr ""
 "\n"
 "로컬 파일을 유지하거나 차이점을 먼저 확인하는 것을 권장합니다."
 
-#: bin/apppilot:7719
+#: bin/apppilot:7984
 msgid "Keep Local (N)"
 msgstr "로컬 유지 (N)"
 
-#: bin/apppilot:7720
+#: bin/apppilot:7985
 msgid "View Diff (D)"
 msgstr "차이 보기 (D)"
 
-#: bin/apppilot:7721
+#: bin/apppilot:7986
 msgid "Use Package Version (Y)"
 msgstr "패키지 버전 사용 (Y)"
 
-#: bin/apppilot:7758
+#: bin/apppilot:8023
 #, python-brace-format
 msgid "Refreshing package sources: {msg}"
 msgstr "패키지 소스 새로고침 중: {msg}"
 
-#: bin/apppilot:7760
+#: bin/apppilot:8025
 msgid "Refreshing package sources…"
 msgstr "패키지 소스 새로고침 중…"
 
-#: bin/apppilot:7767
+#: bin/apppilot:8032
 #, python-brace-format
 msgid "Downloading dependencies: {msg}"
 msgstr "종속성 다운로드 중: {msg}"
 
-#: bin/apppilot:7769
+#: bin/apppilot:8034
 msgid "Downloading dependencies…"
 msgstr "종속성 다운로드 중…"
 
-#: bin/apppilot:7772
+#: bin/apppilot:8037
 #, python-brace-format
 msgid "Downloading: {msg}"
 msgstr "다운로드 중: {msg}"
 
-#: bin/apppilot:7772
+#: bin/apppilot:8037
 msgid "Downloading…"
 msgstr "다운로드 중…"
 
-#: bin/apppilot:7780 bin/apppilot:7829
+#: bin/apppilot:8045 bin/apppilot:8094
 msgid "Installing package…"
 msgstr "패키지 설치 중…"
 
-#: bin/apppilot:7783
+#: bin/apppilot:8048
 #, python-brace-format
 msgid "[dpkg error] {msg}"
 msgstr "[dpkg 오류] {msg}"
 
-#: bin/apppilot:7789
+#: bin/apppilot:8054
 msgid "Previous dpkg installation was interrupted; repair is required before continuing"
 msgstr "이전 dpkg 설치가 중단되어 계속하려면 먼저 복구해야 합니다"
 
-#: bin/apppilot:7798
+#: bin/apppilot:8063
 #, python-brace-format
 msgid "APT/dpkg lock is held by {holders}"
 msgstr "APT/dpkg 잠금이 {holders}에 의해 사용 중입니다"
 
-#: bin/apppilot:7799 bin/apppilot:7805
+#: bin/apppilot:8064 bin/apppilot:8070
 msgid "Retry"
 msgstr "재시도"
 
-#: bin/apppilot:7804
+#: bin/apppilot:8069
 msgid "APT/dpkg lock is held by another process; please wait and retry"
 msgstr "다른 프로세스가 APT/dpkg 잠금을 사용 중입니다. 잠시 후 다시 시도하세요"
 
-#: bin/apppilot:7811
+#: bin/apppilot:8076
 msgid "Package index may be outdated; refresh sources and retry"
 msgstr "패키지 인덱스가 오래되었을 수 있습니다. 소스를 새로고친 후 다시 시도하세요"
 
-#: bin/apppilot:7812 bin/apppilot:7895
+#: bin/apppilot:8077 bin/apppilot:8160
 msgid "Update & Retry"
 msgstr "업데이트 후 재시도"
 
-#: bin/apppilot:7879
+#: bin/apppilot:8144
 msgid "Authorization cancelled"
 msgstr "인증이 취소되었습니다"
 
-#: bin/apppilot:7884
+#: bin/apppilot:8149
 msgid "Error occurred; click to view details"
 msgstr "오류가 발생했습니다. 클릭하여 세부 정보를 확인하세요"
 
-#: bin/apppilot:7894
+#: bin/apppilot:8159
 msgid "Installation failed; try refreshing apt sources and retrying"
 msgstr "설치에 실패했습니다. apt 소스를 새로고친 후 다시 시도해 보세요"
 
-#: bin/apppilot:7902
+#: bin/apppilot:8169
 msgid "Flatpak installed. Log out and back in once for menu shortcuts."
 msgstr "Flatpak이 설치되었습니다. 메뉴 표시를 위해 다시 로그인하세요."
 
-#: bin/apppilot:8019
+#: bin/apppilot:8286
 msgid "An apt operation is still running; please wait so package state stays consistent"
 msgstr "apt 작업이 아직 실행 중입니다. 패키지 상태 일관성을 위해 기다려 주세요"
 
@@ -1352,23 +1388,40 @@ msgstr "오프라인 번들"
 msgid "Cache refresh timed out"
 msgstr "캐시 새로 고침 시간이 초과되었습니다"
 
-#: lib/apppilot_updates.py:581
+#: lib/apppilot_updates.py:637
 msgid "1 software update available"
 msgstr "1개의 소프트웨어 업데이트 사용 가능"
 
-#: lib/apppilot_updates.py:583
+#: lib/apppilot_updates.py:639
 #, python-brace-format
 msgid "{count} software updates available"
 msgstr "{count}개의 소프트웨어 업데이트 사용 가능"
 
-#: lib/apppilot_updates.py:597
+#: lib/apppilot_updates.py:653
 #, python-brace-format
 msgid "Includes {count} security updates"
 msgstr "보안 업데이트 {count}개 포함"
 
-#: lib/apppilot_updates.py:725
+#: lib/apppilot_updates.py:781
 msgid "systemctl is not available on this system"
 msgstr "이 시스템에서 systemctl을 사용할 수 없습니다"
+
+#: lib/apppilot_updates.py:932
+msgid "Refusing non-HTTPS update URL"
+msgstr "HTTPS가 아닌 업데이트 URL이 거부되었습니다"
+
+#: lib/apppilot_updates.py:935
+#, python-brace-format
+msgid "Target AppImage not found: {path}"
+msgstr "대상 AppImage를 찾을 수 없음: {path}"
+
+#: lib/apppilot_updates.py:955
+msgid "Downloaded file is empty"
+msgstr "다운로드한 파일이 비어 있습니다"
+
+#: lib/apppilot_updates.py:958
+msgid "Downloaded file is not a valid AppImage"
+msgstr "다운로드한 파일이 올바른 AppImage가 아닙니다"
 
 #: libexec/apppilot-root-helper:350
 msgid "Unknown process"

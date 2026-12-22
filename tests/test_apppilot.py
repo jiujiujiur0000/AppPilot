@@ -3616,6 +3616,72 @@ class TestSoftwareUpdater(unittest.TestCase):
             cached_loaded = upd.load_cached_update_items()
             self.assertEqual([it.package for it in cached_loaded], [it.package for it in items])
 
+            # AppImage self-update version comparison and atomic ELF replacement
+            self.assertEqual(upd.parse_release_version("v0.7.2"), "0.7.2")
+            self.assertTrue(upd.is_version_newer("0.7.2", "0.7.1"))
+            self.assertFalse(upd.is_version_newer("0.7.1", "0.7.1"))
+            self.assertFalse(upd.is_version_newer("0.7.0", "0.7.1"))
+
+            import io, json as _json, urllib.request
+            fake_release = _json.dumps(
+                {
+                    "tag_name": "v0.8.0",
+                    "html_url": "https://github.com/jiujiujiur0000/AppPilot/releases/tag/v0.8.0",
+                    "assets": [
+                        {
+                            "name": "AppPilot-0.8.0-x86_64.AppImage",
+                            "browser_download_url": "https://example.com/AppPilot-0.8.0-x86_64.AppImage",
+                        },
+                        {
+                            "name": "AppPilot-0.8.0-aarch64.AppImage",
+                            "browser_download_url": "https://example.com/AppPilot-0.8.0-aarch64.AppImage",
+                        },
+                    ],
+                }
+            ).encode("utf-8")
+
+            class _FakeResp:
+                def __init__(self, data: bytes, status: int = 200) -> None:
+                    self._bio = io.BytesIO(data)
+                    self.status = status
+                    self.headers = {"Content-Length": str(len(data))}
+
+                def read(self, n: int = -1) -> bytes:
+                    return self._bio.read(n)
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *exc):
+                    return False
+
+            with mock.patch.object(urllib.request, "urlopen", return_value=_FakeResp(fake_release)):
+                info = upd.check_appimage_latest_release("0.7.1", arch="aarch64")
+                self.assertEqual(
+                    info,
+                    (
+                        "0.8.0",
+                        "https://example.com/AppPilot-0.8.0-aarch64.AppImage",
+                        "https://github.com/jiujiujiur0000/AppPilot/releases/tag/v0.8.0",
+                    ),
+                )
+                self.assertIsNone(upd.check_appimage_latest_release("0.8.0", arch="aarch64"))
+
+            target_ai = root / "AppPilot.AppImage"
+            target_ai.write_bytes(b"\x7fELF-old")
+            ok_http, _err_http = upd.download_and_replace_appimage("http://example.com/bad.AppImage", str(target_ai))
+            self.assertFalse(ok_http)
+            self.assertEqual(target_ai.read_bytes(), b"\x7fELF-old")
+            with mock.patch.object(urllib.request, "urlopen", return_value=_FakeResp(b"not-elf-data")):
+                ok_bad, _err_bad = upd.download_and_replace_appimage("https://example.com/bad.AppImage", str(target_ai))
+                self.assertFalse(ok_bad)
+                self.assertEqual(target_ai.read_bytes(), b"\x7fELF-old")
+            with mock.patch.object(urllib.request, "urlopen", return_value=_FakeResp(b"\x7fELF-new-payload")):
+                ok_good, err_good = upd.download_and_replace_appimage("https://example.com/new.AppImage", str(target_ai))
+                self.assertTrue(ok_good, err_good)
+                self.assertEqual(target_ai.read_bytes(), b"\x7fELF-new-payload")
+                self.assertTrue(os.access(target_ai, os.X_OK))
+
             fake_appimage = root / "My Apps" / "AppPilot.AppImage"
             fake_appimage.parent.mkdir(parents=True, exist_ok=True)
             fake_appimage.write_bytes(b"app")
