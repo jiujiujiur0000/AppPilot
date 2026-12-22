@@ -106,7 +106,7 @@ except (ImportError, ValueError):
     GioUnix = None
 
 
-APP_VERSION = "0.7.3"
+APP_VERSION = "0.7.4"
 APP_ID = "dev.apppilot.AppPilot"
 DESKTOP_ID = f"{APP_ID}.desktop"
 DEB_MIME_TYPES = ("application/vnd.debian.binary-package", "application/x-deb")
