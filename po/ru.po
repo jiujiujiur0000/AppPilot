@@ -1696,6 +1696,19 @@ msgstr "Готово!"
 msgid "Finished (exit code: %s)"
 msgstr "Завершено (код выхода: %s)"
 
+msgid "By Type"
+msgstr "По типу"
+
+msgid "By Name (A–Z)"
+msgstr "По имени (A–Z)"
+
+msgid "By Size (Largest First)"
+msgstr "По размеру (сначала большие)"
+
+#, python-brace-format
+msgid "Sort: {mode}"
+msgstr "Сортировка: {mode}"
+
 #~ msgid "Checking dependent .deb packages affected by removal…"
 #~ msgstr "Проверка зависимых пакетов .deb…"
 

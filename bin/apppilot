@@ -563,6 +563,46 @@ button.hero-search-go.ready:hover {
 .impact-warn-row .subtitle {
     color: @error_color;
 }
+button.updates-toolbar-btn {
+    min-height: 38px;
+    padding: 6px 18px;
+    border-radius: 10px;
+    font-weight: 500;
+    box-shadow: none;
+}
+button.updates-check-btn {
+    background: @card_bg_color;
+    border: 1px solid alpha(currentColor, 0.20);
+}
+button.updates-check-btn:hover {
+    background: alpha(currentColor, 0.06);
+    border-color: alpha(currentColor, 0.28);
+}
+button.updates-check-btn:active {
+    background: alpha(currentColor, 0.12);
+}
+button.updates-apply-btn {
+    border: 1px solid transparent;
+}
+menubutton.installed-sort-btn > button {
+    min-width: 34px;
+    min-height: 34px;
+    padding: 0;
+}
+.sort-icon-bar {
+    min-height: 2px;
+    border-radius: 9999px;
+    background-color: currentColor;
+}
+.sort-bar-1 {
+    min-width: 13px;
+}
+.sort-bar-2 {
+    min-width: 9px;
+}
+.sort-bar-3 {
+    min-width: 5px;
+}
 """
 
 
@@ -734,6 +774,8 @@ class InstalledDesktopApp:
 
 LOCAL_THIRD_ORIGINS = ("local", "third_party", "appimage", "flatpak")
 PKG_KIND_RANK = {"deb": 0, "appimage": 1, "flatpak": 2, "snap": 3}
+DEB_ORIGIN_RANK = {"local": 0, "third_party": 1, "system": 2}
+INSTALLED_SORT_MODES = ("type", "name", "size")
 INSTALLED_CACHE_SCHEMA = 4
 
 
@@ -741,13 +783,37 @@ def _is_user_installed_app(app: InstalledDesktopApp) -> bool:
     return app.origin_kind in LOCAL_THIRD_ORIGINS or app.is_manual
 
 
-def _installed_app_sort_key(app: InstalledDesktopApp) -> tuple[int, int, str, str]:
-    return (
-        0 if _is_user_installed_app(app) else 1,
-        PKG_KIND_RANK.get(app.pkg_kind, 4),
-        app.app_name.lower(),
-        app.package,
-    )
+def _normalize_installed_sort_mode(mode: object) -> str:
+    return mode if isinstance(mode, str) and mode in INSTALLED_SORT_MODES else "type"
+
+
+def _installed_app_source_sort_key(app: InstalledDesktopApp) -> tuple[int, str]:
+    if app.pkg_kind == "deb":
+        return (DEB_ORIGIN_RANK.get(app.origin_kind, 3), "")
+    if app.pkg_kind == "flatpak":
+        remote = (app.origin_detail or "").strip().lower()
+        return (0 if remote == "flathub" else (1 if remote else 2), remote)
+    return (0, "")
+
+
+def _installed_app_sort_key_for_mode(
+    app: InstalledDesktopApp,
+    sort_mode: str = "type",
+) -> tuple[int, int, int, str, str, str]:
+    user_rank = 0 if _is_user_installed_app(app) else 1
+    name_key = app.app_name.lower()
+    if sort_mode == "name":
+        return (user_rank, 0, 0, "", name_key, app.package)
+    if sort_mode == "size":
+        has_size = 0 if app.installed_size_bytes is not None else 1
+        size_neg = -(app.installed_size_bytes or 0)
+        return (user_rank, has_size, size_neg, "", name_key, app.package)
+    src_rank, src_key = _installed_app_source_sort_key(app)
+    return (user_rank, PKG_KIND_RANK.get(app.pkg_kind, 4), src_rank, src_key, name_key, app.package)
+
+
+def _installed_app_sort_key(app: InstalledDesktopApp) -> tuple[int, int, int, str, str, str]:
+    return _installed_app_sort_key_for_mode(app, "type")
 
 
 def _app_uid(app: InstalledDesktopApp) -> str:
@@ -2709,6 +2775,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._pending_remove_pkgs: list[str] = []
         self.appimage_install_dir = resolve_appimage_install_dir(settings)
         self.auto_update_before_install = bool(settings.get("auto_update_before_install", False))
+        self.installed_sort_mode = _normalize_installed_sort_mode(settings.get("installed_sort_mode"))
         self.update_notify_enabled = bool(settings.get("update_notify_enabled", True))
         self._update_notify_guard = False
         self._update_notify_busy = False
@@ -2751,6 +2818,14 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             "system": _("Follow system"),
             "light": _("Light"),
             "dark": _("Dark"),
+        }
+
+    @staticmethod
+    def _installed_sort_labels() -> dict[str, str]:
+        return {
+            "type": _("By Type"),
+            "name": _("By Name (A–Z)"),
+            "size": _("By Size (Largest First)"),
         }
 
     def _build_settings_page(self) -> Gtk.ScrolledWindow:
@@ -3552,6 +3627,33 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self.installed_filter_widget = filter_pills
         filter_row.append(self.installed_filter_widget)
 
+        sort_menu = Gio.Menu()
+        sort_labels = self._installed_sort_labels()
+        for sort_key in INSTALLED_SORT_MODES:
+            item = Gio.MenuItem.new(sort_labels[sort_key], None)
+            item.set_action_and_target_value("win.installed-sort", GLib.Variant.new_string(sort_key))
+            sort_menu.append_item(item)
+        sort_icon = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            spacing=3,
+            halign=Gtk.Align.CENTER,
+            valign=Gtk.Align.CENTER,
+        )
+        for cls in ("sort-bar-1", "sort-bar-2", "sort-bar-3"):
+            bar = Gtk.Box(halign=Gtk.Align.START)
+            bar.add_css_class("sort-icon-bar")
+            bar.add_css_class(cls)
+            sort_icon.append(bar)
+        self.installed_sort_btn = Gtk.MenuButton(
+            child=sort_icon,
+            menu_model=sort_menu,
+            valign=Gtk.Align.CENTER,
+        )
+        self.installed_sort_btn.add_css_class("installed-sort-btn")
+        self.installed_sort_btn.set_sensitive(not self.busy)
+        self._sync_installed_sort_tooltip()
+        filter_row.append(self.installed_sort_btn)
+
         inst_controls = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         inst_controls.append(filter_row)
         inst_content.append(inst_controls)
@@ -3606,17 +3708,39 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         upd_scroll = Gtk.ScrolledWindow(vexpand=True)
         upd_clamp = Adw.Clamp(
             maximum_size=CONTENT_MAX_WIDTH,
-            margin_top=18,
+            margin_top=14,
             margin_bottom=24,
             margin_start=18,
             margin_end=18,
         )
         upd_content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
 
-        upd_hdr_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        upd_title = Gtk.Label(label=_("Software Updates"), xalign=0, hexpand=True)
-        upd_title.add_css_class("title-2")
-        upd_hdr_row.append(upd_title)
+        upd_actions_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+
+        self.updates_refresh_content = Adw.ButtonContent(
+            icon_name="view-refresh-symbolic",
+            label=_("Check for updates"),
+        )
+        self.updates_refresh_btn = Gtk.Button(valign=Gtk.Align.CENTER)
+        self.updates_refresh_btn.set_child(self.updates_refresh_content)
+        self.updates_refresh_btn.add_css_class("updates-toolbar-btn")
+        self.updates_refresh_btn.add_css_class("updates-check-btn")
+        self.updates_refresh_btn.connect("clicked", self._on_updates_refresh_clicked)
+        upd_actions_row.append(self.updates_refresh_btn)
+
+        self.updates_apply_content = Adw.ButtonContent(
+            icon_name="folder-download-symbolic",
+            label=_("Update All"),
+        )
+        self.updates_apply_btn = Gtk.Button(valign=Gtk.Align.CENTER)
+        self.updates_apply_btn.set_child(self.updates_apply_content)
+        self.updates_apply_btn.add_css_class("updates-toolbar-btn")
+        self.updates_apply_btn.add_css_class("updates-apply-btn")
+        self.updates_apply_btn.set_sensitive(False)
+        self.updates_apply_btn.connect("clicked", self._on_updates_apply_clicked)
+        upd_actions_row.append(self.updates_apply_btn)
+
+        upd_actions_row.append(Gtk.Box(hexpand=True))
 
         self.updates_sync_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, valign=Gtk.Align.CENTER)
         self.updates_sync_spinner = Gtk.Spinner()
@@ -3626,18 +3750,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.updates_sync_box.append(self.updates_sync_spinner)
         self.updates_sync_box.append(self.updates_sync_label)
         self.updates_sync_box.set_visible(False)
-        upd_hdr_row.append(self.updates_sync_box)
-
-        self.updates_refresh_btn = Gtk.Button(
-            icon_name="view-refresh-symbolic",
-            tooltip_text=_("Check for updates"),
-            valign=Gtk.Align.CENTER,
-        )
-        self.updates_refresh_btn.add_css_class("flat")
-        self.updates_refresh_btn.add_css_class("circular")
-        self.updates_refresh_btn.connect("clicked", self._on_updates_refresh_clicked)
-        upd_hdr_row.append(self.updates_refresh_btn)
-        upd_content.append(upd_hdr_row)
+        upd_actions_row.append(self.updates_sync_box)
+        upd_content.append(upd_actions_row)
 
         self.updates_notice_card = Gtk.Box(
             orientation=Gtk.Orientation.HORIZONTAL,
@@ -3661,20 +3775,6 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.updates_notice_card.append(self.updates_auth_refresh_btn)
         self.updates_notice_card.set_visible(False)
         upd_content.append(self.updates_notice_card)
-
-        self.updates_actions_revealer = Gtk.Revealer(
-            transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN,
-            reveal_child=False,
-        )
-        upd_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        self.updates_apply_btn = Gtk.Button(label=_("Update All"), hexpand=True)
-        self.updates_apply_btn.add_css_class("pill")
-        self.updates_apply_btn.add_css_class("suggested-action")
-        self.updates_apply_btn.set_sensitive(False)
-        self.updates_apply_btn.connect("clicked", self._on_updates_apply_clicked)
-        upd_actions.append(self.updates_apply_btn)
-        self.updates_actions_revealer.set_child(upd_actions)
-        upd_content.append(self.updates_actions_revealer)
 
         self.updates_progress_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
 
@@ -4151,7 +4251,6 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self.updates_spinner.start()
             self.updates_empty_card.set_visible(False)
             self.updates_list.set_visible(False)
-            self.updates_actions_revealer.set_reveal_child(False)
         else:
             self.updates_spinner.stop()
         self.updates_sync_box.set_visible(bg_sync)
@@ -4161,6 +4260,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self.updates_sync_spinner.stop()
         self.updates_refresh_btn.set_sensitive((not self.busy) and (not self.updates_loading))
         self.updates_auth_refresh_btn.set_sensitive((not self.busy) and (not self.updates_loading))
+        self._update_updates_action_bar()
 
     def _enrich_update_items(self, items: list[upd.UpdateItem]) -> list[upd.UpdateItem]:
         apps = self.installed_apps
@@ -4557,7 +4657,6 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 self.updates_selected = {_get_upd().update_item_uid(it) for it in cached_items}
                 self.updates_loaded = True
                 self._updates_show_sync = self.updates_loading
-        self._switch_to_page("updates")
         if not self.updates_loaded and not self.updates_loading:
             self._reload_updates(refresh_apt=True, force_refresh=False)
         elif not self._updates_fresh_checked and not self.updates_loading:
@@ -4565,6 +4664,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self._reload_updates(refresh_apt=True, force_refresh=False, show_sync_indicator=True)
         else:
             self._render_updates_list()
+        self._switch_to_page("updates")
 
     def _on_updates_refresh_clicked(self, _btn: Gtk.Button) -> None:
         if self.busy or self.updates_loading:
@@ -4635,16 +4735,24 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         return False
 
     def _update_updates_action_bar(self) -> None:
-        total = len(self.updates_items)
-        sel_count = sum(1 for it in self.updates_items if _get_upd().update_item_uid(it) in self.updates_selected)
-        self.updates_actions_revealer.set_reveal_child(self.updates_loaded and total > 0)
+        total = len(self.updates_items) if self.updates_loaded else 0
+        sel_count = (
+            sum(1 for it in self.updates_items if _get_upd().update_item_uid(it) in self.updates_selected)
+            if self.updates_loaded
+            else 0
+        )
         if sel_count == total and total > 0:
-            self.updates_apply_btn.set_label(_("Update All ({count})").format(count=total))
+            self.updates_apply_content.set_label(_("Update All ({count})").format(count=total))
         elif sel_count > 0:
-            self.updates_apply_btn.set_label(_("Update Selected ({count})").format(count=sel_count))
+            self.updates_apply_content.set_label(_("Update Selected ({count})").format(count=sel_count))
         else:
-            self.updates_apply_btn.set_label(_("Update All"))
-        self.updates_apply_btn.set_sensitive((not self.busy) and sel_count > 0)
+            self.updates_apply_content.set_label(_("Update All"))
+        has_selection = self.updates_loaded and sel_count > 0
+        if has_selection:
+            self.updates_apply_btn.add_css_class("suggested-action")
+        else:
+            self.updates_apply_btn.remove_css_class("suggested-action")
+        self.updates_apply_btn.set_sensitive((not self.busy) and has_selection)
 
     def _on_update_check_toggled(self, chk: Gtk.CheckButton, uid: str) -> None:
         if chk.get_active():
@@ -4949,8 +5057,13 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             out.append(app)
         return out
 
-    @staticmethod
-    def _installed_row_sort(row1: Gtk.ListBoxRow, row2: Gtk.ListBoxRow) -> int:
+    def _installed_row_sort(self, row1: Gtk.ListBoxRow, row2: Gtk.ListBoxRow) -> int:
+        app1: InstalledDesktopApp | None = getattr(row1, "_apppilot_app", None)
+        app2: InstalledDesktopApp | None = getattr(row2, "_apppilot_app", None)
+        if app1 is not None and app2 is not None:
+            k1 = _installed_app_sort_key_for_mode(app1, self.installed_sort_mode)
+            k2 = _installed_app_sort_key_for_mode(app2, self.installed_sort_mode)
+            return -1 if k1 < k2 else (1 if k1 > k2 else 0)
         i1 = getattr(row1, "_apppilot_order_idx", 0)
         i2 = getattr(row2, "_apppilot_order_idx", 0)
         return -1 if i1 < i2 else (1 if i1 > i2 else 0)
@@ -5171,7 +5284,11 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         deferred_visible: list[tuple[int, InstalledDesktopApp]] = []
         deferred_hidden: list[tuple[int, InstalledDesktopApp]] = []
         built_visible = 0
-        for idx, app in enumerate(self.installed_apps):
+        ordered_apps = sorted(
+            self.installed_apps,
+            key=lambda a: _installed_app_sort_key_for_mode(a, self.installed_sort_mode),
+        )
+        for idx, app in enumerate(ordered_apps):
             if self._app_matches_current_filter(app):
                 if built_visible < 12:
                     self._append_installed_app_row(idx, app)
@@ -6323,9 +6440,37 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.language_action.connect("change-state", self._on_language_action_changed)
         self.add_action(self.language_action)
 
+        self.installed_sort_action = Gio.SimpleAction.new_stateful(
+            "installed-sort",
+            GLib.VariantType.new("s"),
+            GLib.Variant.new_string(self.installed_sort_mode),
+        )
+        self.installed_sort_action.connect("change-state", self._on_installed_sort_action_changed)
+        self.add_action(self.installed_sort_action)
+
         about_action = Gio.SimpleAction.new("about", None)
         about_action.connect("activate", self._on_about_activated)
         self.add_action(about_action)
+
+    def _sync_installed_sort_tooltip(self) -> None:
+        if hasattr(self, "installed_sort_btn"):
+            label = self._installed_sort_labels().get(self.installed_sort_mode, _("By Type"))
+            self.installed_sort_btn.set_tooltip_text(_("Sort: {mode}").format(mode=label))
+
+    def _on_installed_sort_action_changed(self, action: Gio.SimpleAction, value: GLib.Variant) -> None:
+        mode = _normalize_installed_sort_mode(value.get_string())
+        action.set_state(GLib.Variant.new_string(mode))
+        if mode == self.installed_sort_mode:
+            return
+        self.installed_sort_mode = mode
+        settings = load_settings()
+        settings["installed_sort_mode"] = mode
+        save_settings(settings)
+        self._sync_installed_sort_tooltip()
+        if self.installed_loaded:
+            if self._deferred_installed_apps:
+                self._flush_deferred_installed_rows()
+            self.installed_list.invalidate_sort()
 
     def _on_language_dropdown_changed(self, dropdown: Gtk.DropDown, _pspec) -> None:
         idx = int(dropdown.get_selected())
@@ -7700,6 +7845,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.installed_list.set_sensitive(not busy)
         self.installed_search_entry.set_sensitive(not busy)
         self.installed_filter_widget.set_sensitive(not busy)
+        self.installed_sort_btn.set_sensitive(not busy)
         self.repo_search_entry.set_sensitive(not busy)
         self._sync_search_submit_btn()
         self.search_results_list.set_sensitive(not busy)

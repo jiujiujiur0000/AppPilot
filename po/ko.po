@@ -1696,6 +1696,19 @@ msgstr "완료!"
 msgid "Finished (exit code: %s)"
 msgstr "종료됨 (종료 코드: %s)"
 
+msgid "By Type"
+msgstr "유형순"
+
+msgid "By Name (A–Z)"
+msgstr "이름순 (A–Z)"
+
+msgid "By Size (Largest First)"
+msgstr "크기순 (큰 순서)"
+
+#, python-brace-format
+msgid "Sort: {mode}"
+msgstr "정렬: {mode}"
+
 #~ msgid "Checking dependent .deb packages affected by removal…"
 #~ msgstr "영향을 받는 .deb 의존성 패키지 확인 중…"
 

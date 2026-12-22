@@ -773,11 +773,11 @@ print "PERL_OK:$cap:$go_ret:$gval\n";
 
             with mock.patch.object(gui.subprocess, "run", side_effect=fake_run):
                 apps = gui.discover_installed_desktop_apps(lang="zh_CN", desktop_dirs=[str(apps_dir)])
-                self.assertEqual([a.package for a in apps], ["code", "local-editor-pkg", "nautilus"])
-                self.assertEqual(apps[0].origin_kind, "third_party")
-                self.assertEqual(apps[0].origin_detail, "packages.microsoft.com")
-                self.assertEqual(apps[1].origin_kind, "local")
-                self.assertEqual(apps[1].app_name, "本地编辑器")
+                self.assertEqual([a.package for a in apps], ["local-editor-pkg", "code", "nautilus"])
+                self.assertEqual(apps[0].origin_kind, "local")
+                self.assertEqual(apps[0].app_name, "本地编辑器")
+                self.assertEqual(apps[1].origin_kind, "third_party")
+                self.assertEqual(apps[1].origin_detail, "packages.microsoft.com")
                 self.assertEqual(apps[2].origin_kind, "system")
                 self.assertEqual(apps[2].app_name, "Files")
                 self.assertEqual(len(apps[2].desktop_names), 2)
@@ -948,6 +948,136 @@ print "PERL_OK:$cap:$go_ret:$gval\n";
             idx = (repo_dir / "index.html").read_text(encoding="utf-8")
             self.assertIn("AppPilot APT Repository", idx)
             self.assertIn(built.name, idx)
+
+    def test_installed_app_sort_modes(self) -> None:
+        self.assertEqual(gui._normalize_installed_sort_mode("type"), "type")
+        self.assertEqual(gui._normalize_installed_sort_mode("name"), "name")
+        self.assertEqual(gui._normalize_installed_sort_mode("size"), "size")
+        self.assertEqual(gui._normalize_installed_sort_mode("unknown"), "type")
+        self.assertEqual(gui._normalize_installed_sort_mode(None), "type")
+
+        apps = [
+            gui.InstalledDesktopApp(
+                package="z-deb",
+                app_name="Zed",
+                desktop_names=["Zed"],
+                icon_value="",
+                version="1.0",
+                arch="amd64",
+                summary="",
+                installed_size_bytes=2048,
+                installed_size="2.0 KB",
+                origin_kind="local",
+                origin_detail="",
+                is_manual=True,
+                pkg_kind="deb",
+            ),
+            gui.InstalledDesktopApp(
+                package="a-snap",
+                app_name="Alpha",
+                desktop_names=["Alpha"],
+                icon_value="",
+                version="1.0",
+                arch="amd64",
+                summary="",
+                installed_size_bytes=0,
+                installed_size="0 B",
+                origin_kind="snap",
+                origin_detail="pub",
+                is_manual=True,
+                pkg_kind="snap",
+            ),
+            gui.InstalledDesktopApp(
+                package="m-flatpak",
+                app_name="Mid",
+                desktop_names=["Mid"],
+                icon_value="",
+                version="1.0",
+                arch="x86_64",
+                summary="",
+                installed_size_bytes=None,
+                installed_size="Unknown",
+                origin_kind="flatpak",
+                origin_detail="flathub",
+                is_manual=True,
+                pkg_kind="flatpak",
+                install_scope="user",
+            ),
+            gui.InstalledDesktopApp(
+                package="b-appimage",
+                app_name="Beta",
+                desktop_names=["Beta"],
+                icon_value="",
+                version="1.0",
+                arch="x86_64",
+                summary="",
+                installed_size_bytes=4096,
+                installed_size="4.0 KB",
+                origin_kind="appimage",
+                origin_detail="",
+                is_manual=True,
+                pkg_kind="appimage",
+                install_scope="user",
+            ),
+            gui.InstalledDesktopApp(
+                package="tp-deb",
+                app_name="Acme",
+                desktop_names=["Acme"],
+                icon_value="",
+                version="1.0",
+                arch="amd64",
+                summary="",
+                installed_size_bytes=1024,
+                installed_size="1.0 KB",
+                origin_kind="third_party",
+                origin_detail="example-ppa",
+                is_manual=True,
+                pkg_kind="deb",
+            ),
+            gui.InstalledDesktopApp(
+                package="sys-deb",
+                app_name="AlphaDeb",
+                desktop_names=["AlphaDeb"],
+                icon_value="",
+                version="1.0",
+                arch="amd64",
+                summary="",
+                installed_size_bytes=512,
+                installed_size="512 B",
+                origin_kind="system",
+                origin_detail="ubuntu",
+                is_manual=True,
+                pkg_kind="deb",
+            ),
+            gui.InstalledDesktopApp(
+                package="other-flatpak",
+                app_name="Aardvark",
+                desktop_names=["Aardvark"],
+                icon_value="",
+                version="1.0",
+                arch="x86_64",
+                summary="",
+                installed_size_bytes=8192,
+                installed_size="8.0 KB",
+                origin_kind="flatpak",
+                origin_detail="custom-remote",
+                is_manual=True,
+                pkg_kind="flatpak",
+                install_scope="user",
+            ),
+        ]
+        self.assertEqual(
+            [a.package for a in sorted(apps, key=lambda a: gui._installed_app_sort_key_for_mode(a, "type"))],
+            ["z-deb", "tp-deb", "sys-deb", "b-appimage", "m-flatpak", "other-flatpak", "a-snap"],
+        )
+        self.assertEqual(
+            [a.package for a in sorted(apps, key=lambda a: gui._installed_app_sort_key_for_mode(a, "name"))],
+            ["other-flatpak", "tp-deb", "a-snap", "sys-deb", "b-appimage", "m-flatpak", "z-deb"],
+        )
+        self.assertEqual(
+            [a.package for a in sorted(apps, key=lambda a: gui._installed_app_sort_key_for_mode(a, "size"))],
+            ["other-flatpak", "b-appimage", "z-deb", "tp-deb", "sys-deb", "a-snap", "m-flatpak"],
+        )
 
 
 @unittest.skipUnless(
@@ -2739,19 +2869,22 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                 self.assertEqual(win._get_installed_filter_labels(), ("User Installed (5)", "System Apps (2)"))
 
                 def visible_uids() -> list[str]:
-                    return [
-                        uid
-                        for uid, row in win._installed_rows.items()
-                        if row.get_child_visible()
-                    ]
+                    out: list[str] = []
+                    row = win.installed_list.get_first_child()
+                    while row is not None:
+                        app = getattr(row, "_apppilot_app", None)
+                        if app is not None and row.get_child_visible():
+                            out.append(gui._app_uid(app))
+                        row = row.get_next_sibling()
+                    return out
 
                 self.assertEqual(
                     visible_uids(),
                     [
                         "local-demo",
+                        "celluloid",
                         "appimage:gui-demo",
                         "flatpak:user:org.example.Gui",
-                        "celluloid",
                         "snap:mission-center",
                     ],
                 )
@@ -2806,8 +2939,8 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                 self.assertEqual(
                     [gui._app_uid(a) for a in sorted(mixed, key=gui._installed_app_sort_key)],
                     [
-                        "celluloid",
                         "local-demo",
+                        "celluloid",
                         "appimage:gui-demo",
                         "flatpak:user:org.example.Gui",
                         "snap:mission-center",
@@ -2826,6 +2959,48 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                 self.assertEqual(visible_uids(), ["snap:mission-center"])
                 win.installed_search_entry.set_text("")
                 win._on_installed_search_changed(win.installed_search_entry)
+
+                # Verify custom sort selector switches order live and persists to settings
+                win.installed_sort_action.change_state(GLib.Variant.new_string("name"))
+                self.assertEqual(
+                    visible_uids(),
+                    [
+                        "celluloid",
+                        "appimage:gui-demo",
+                        "flatpak:user:org.example.Gui",
+                        "local-demo",
+                        "snap:mission-center",
+                    ],
+                )
+                self.assertEqual(gui.load_settings().get("installed_sort_mode"), "name")
+                self.assertIn("By Name (A–Z)", win.installed_sort_btn.get_tooltip_text() or "")
+
+                win.installed_sort_action.change_state(GLib.Variant.new_string("size"))
+                self.assertEqual(
+                    visible_uids(),
+                    [
+                        "flatpak:user:org.example.Gui",
+                        "snap:mission-center",
+                        "celluloid",
+                        "appimage:gui-demo",
+                        "local-demo",
+                    ],
+                )
+                self.assertEqual(gui.load_settings().get("installed_sort_mode"), "size")
+                self.assertIn("By Size (Largest First)", win.installed_sort_btn.get_tooltip_text() or "")
+
+                win.installed_sort_action.change_state(GLib.Variant.new_string("type"))
+                self.assertEqual(
+                    visible_uids(),
+                    [
+                        "local-demo",
+                        "celluloid",
+                        "appimage:gui-demo",
+                        "flatpak:user:org.example.Gui",
+                        "snap:mission-center",
+                    ],
+                )
+                self.assertEqual(gui.load_settings().get("installed_sort_mode"), "type")
 
                 # Verify mixed uninstall queue ordering
                 sys_fp = gui.InstalledDesktopApp(**{**vars(mixed[2]), "install_scope": "system"})
@@ -3519,7 +3694,9 @@ class TestSoftwareUpdater(unittest.TestCase):
                 self.assertEqual(win.updates_badge_label.get_text(), "3")
                 self.assertTrue(win.updates_auth_refresh_btn.get_visible())
                 self.assertEqual(len(win._updates_checks), 3)
-                self.assertIn("3", win.updates_apply_btn.get_label() or "")
+                self.assertIn("3", win.updates_apply_content.get_label() or "")
+                self.assertTrue(win.updates_apply_btn.get_sensitive())
+                self.assertTrue(win.updates_apply_btn.has_css_class("suggested-action"))
                 # Revision-only APT updates must preserve full raw versions instead of collapsing to "8.18.0 → 8.18.0"
                 first_row_texts: list[str] = []
                 stack_walk = [win.updates_list.get_first_child()]
@@ -3577,7 +3754,9 @@ class TestSoftwareUpdater(unittest.TestCase):
                 win._on_updates_loaded(win._updates_load_seq, [], {})
                 self.assertFalse(win.updates_badge_label.get_visible())
                 self.assertTrue(win.updates_empty_card.get_visible())
-                self.assertFalse(win.updates_actions_revealer.get_reveal_child())
+                self.assertFalse(win.updates_apply_btn.get_sensitive())
+                self.assertFalse(win.updates_apply_btn.has_css_class("suggested-action"))
+                self.assertEqual(win.updates_apply_content.get_label(), gui._("Update All"))
 
                 # Terminal input bar stays hidden by default and on snap prompts, appears only on APT TTY prompts
                 win.last_action = "snap-update"

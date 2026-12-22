@@ -1696,6 +1696,19 @@ msgstr "Terminé !"
 msgid "Finished (exit code: %s)"
 msgstr "Terminé (code de sortie : %s)"
 
+msgid "By Type"
+msgstr "Par type"
+
+msgid "By Name (A–Z)"
+msgstr "Par nom (A–Z)"
+
+msgid "By Size (Largest First)"
+msgstr "Par taille (décroissant)"
+
+#, python-brace-format
+msgid "Sort: {mode}"
+msgstr "Tri : {mode}"
+
 #~ msgid "Checking dependent .deb packages affected by removal…"
 #~ msgstr "Vérification des paquets .deb dépendants…"
 

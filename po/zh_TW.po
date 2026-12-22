@@ -1696,6 +1696,19 @@ msgstr "完成！"
 msgid "Finished (exit code: %s)"
 msgstr "已結束（結束代碼: %s）"
 
+msgid "By Type"
+msgstr "依類型"
+
+msgid "By Name (A–Z)"
+msgstr "依名稱 (A–Z)"
+
+msgid "By Size (Largest First)"
+msgstr "依大小 (大→小)"
+
+#, python-brace-format
+msgid "Sort: {mode}"
+msgstr "排序：{mode}"
+
 #~ msgid "Checking dependent .deb packages affected by removal…"
 #~ msgstr "正在檢查受影響的 .deb 關聯套件…"
 

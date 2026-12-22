@@ -1696,6 +1696,19 @@ msgstr "Fertig!"
 msgid "Finished (exit code: %s)"
 msgstr "Beendet (Exit-Code: %s)"
 
+msgid "By Type"
+msgstr "Nach Typ"
+
+msgid "By Name (A–Z)"
+msgstr "Nach Name (A–Z)"
+
+msgid "By Size (Largest First)"
+msgstr "Nach Größe (absteigend)"
+
+#, python-brace-format
+msgid "Sort: {mode}"
+msgstr "Sortierung: {mode}"
+
 #~ msgid "Checking dependent .deb packages affected by removal…"
 #~ msgstr "Abhängige .deb-Pakete werden geprüft…"
 
