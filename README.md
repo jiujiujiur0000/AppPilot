@@ -29,7 +29,7 @@
 
 ## Install
 
-> Requires Ubuntu 24.04+, Debian 12+, or similar APT desktop.
+> Requires Ubuntu 24.04+, Debian 13+, or similar APT desktop (Libadwaita 1.5+).
 
 ### Option 1: APT Repository (Recommended)
 

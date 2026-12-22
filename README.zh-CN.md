@@ -29,7 +29,7 @@
 
 ## 安装
 
-> 支持 Ubuntu 24.04+、Debian 12+ 等 APT 桌面系统。
+> 支持 Ubuntu 24.04+、Debian 13+ 等 APT 桌面系统（需 Libadwaita 1.5+）。
 
 ### 方式一：APT 源（推荐）
 

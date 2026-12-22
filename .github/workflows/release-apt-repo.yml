@@ -55,10 +55,36 @@ jobs:
             bash scripts/build-apt-repo.sh dist apt-repo
           fi
 
+      - name: Generate release notes from debian/changelog
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          python3 - <<'PY'
+          import re, subprocess
+          raw = subprocess.check_output(["dpkg-parsechangelog", "-S", "Changes"], text=True)
+          bullets, cur = [], []
+          for line in raw.splitlines():
+              s = line.strip()
+              if not s or re.match(r"^\S+ \([^)]+\) ", s):
+                  continue
+              if s.startswith("* "):
+                  if cur:
+                      bullets.append("- " + " ".join(cur))
+                  cur = [s[2:].strip()]
+              elif cur:
+                  cur.append(s)
+          if cur:
+              bullets.append("- " + " ".join(cur))
+          with open("dist/release-notes.md", "w", encoding="utf-8") as fh:
+              fh.write("## What's Changed\n\n" + "\n".join(bullets) + "\n")
+          PY
+          cat dist/release-notes.md
+
       - name: Upload GitHub Release assets
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v3
         with:
+          body_path: dist/release-notes.md
+          generate_release_notes: true
           files: |
             dist/apppilot_*.deb
             dist/AppPilot-*.AppImage
