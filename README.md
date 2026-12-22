@@ -31,7 +31,7 @@
 
 > Requires Ubuntu 24.04+, Debian 12+, or similar APT desktop.
 
-### APT Repository (Recommended)
+### Option 1: APT Repository (Recommended)
 
 ```bash
 sudo install -d -m 0755 /etc/apt/keyrings
@@ -46,7 +46,7 @@ Signed-By: /etc/apt/keyrings/apppilot.gpg" | sudo tee /etc/apt/sources.list.d/ap
 sudo apt update && sudo apt install apppilot
 ```
 
-### `.deb` Package
+### Option 2: `.deb` Package
 
 Download `apppilot_*_all.deb` from [Releases](https://github.com/jiujiujiur0000/AppPilot/releases):
 
@@ -54,7 +54,7 @@ Download `apppilot_*_all.deb` from [Releases](https://github.com/jiujiujiur0000/
 sudo apt install ./apppilot_*_all.deb
 ```
 
-### AppImage (`x86_64` / `aarch64`)
+### Option 3: AppImage (`x86_64` / `aarch64`)
 
 Download an AppImage from [Releases](https://github.com/jiujiujiur0000/AppPilot/releases):
 
@@ -67,14 +67,9 @@ chmod +x AppPilot-*-x86_64.AppImage
 
 ## Usage
 
-- **GUI**: Run `apppilot`, double-click a package, or drag files into the window.
-- **CLI**: `apppilot-cli [-s|--simulate] [--no-pause] <FILE.deb>`
-- **Nautilus Menu** (from source checkout):
-
-  ```bash
-  mkdir -p ~/.local/share/nautilus/scripts
-  ln -sf "$(pwd)/scripts/nautilus-open-apppilot" "$HOME/.local/share/nautilus/scripts/Install with AppPilot"
-  ```
+- **Single package**: Double-click a `.deb` (or `.AppImage` / `.flatpakref` / `.flatpak`) to install.
+- **Multiple `.deb`s**: Right-click the folder → **Open With** → **AppPilot** (or drag it into the window).
+- **GUI / CLI**: Run `apppilot`, or `apppilot-cli [-s|--simulate] [--no-pause] <FILE.deb>`.
 
 ---
 

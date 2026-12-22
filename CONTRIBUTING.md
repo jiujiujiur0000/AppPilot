@@ -28,8 +28,7 @@ AppPilot/
 ├── debian/                   # Debian packaging metadata (control / rules / templates / manpages)
 ├── scripts/
 │   ├── build-appimage.sh     # Portable AppImage builder (x86_64 / aarch64)
-│   ├── build-apt-repo.sh     # Static APT repository & GPG signature builder
-│   └── nautilus-open-apppilot # Nautilus right-click install script
+│   └── build-apt-repo.sh     # Static APT repository & GPG signature builder
 ├── .github/workflows/
 │   └── release-apt-repo.yml  # GitHub Actions CI for test, .deb/AppImage build, Release, and Pages
 └── tests/

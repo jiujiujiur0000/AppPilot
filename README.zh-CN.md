@@ -31,7 +31,7 @@
 
 > 支持 Ubuntu 24.04+、Debian 12+ 等 APT 桌面系统。
 
-### APT 源（推荐）
+### 方式一：APT 源（推荐）
 
 ```bash
 sudo install -d -m 0755 /etc/apt/keyrings
@@ -46,7 +46,7 @@ Signed-By: /etc/apt/keyrings/apppilot.gpg" | sudo tee /etc/apt/sources.list.d/ap
 sudo apt update && sudo apt install apppilot
 ```
 
-### `.deb` 包
+### 方式二：`.deb` 包
 
 前往 [Releases](https://github.com/jiujiujiur0000/AppPilot/releases) 下载 `apppilot_*_all.deb`：
 
@@ -54,7 +54,7 @@ sudo apt update && sudo apt install apppilot
 sudo apt install ./apppilot_*_all.deb
 ```
 
-### AppImage（`x86_64` / `aarch64`）
+### 方式三：AppImage（`x86_64` / `aarch64`）
 
 前往 [Releases](https://github.com/jiujiujiur0000/AppPilot/releases) 下载对应架构文件：
 
@@ -67,14 +67,9 @@ chmod +x AppPilot-*-x86_64.AppImage
 
 ## 使用
 
-- **图形界面**：运行 `apppilot`，或双击、拖拽安装包到窗口。
-- **命令行**：`apppilot-cli [-s|--simulate] [--no-pause] <FILE.deb>`
-- **Nautilus 右键菜单**（源码目录）：
-
-  ```bash
-  mkdir -p ~/.local/share/nautilus/scripts
-  ln -sf "$(pwd)/scripts/nautilus-open-apppilot" "$HOME/.local/share/nautilus/scripts/使用 AppPilot 安装"
-  ```
+- **单个 `.deb`**：直接双击即可安装（`.AppImage` / `.flatpakref` / `.flatpak` 同理）。
+- **多个 `.deb`**：右键文件夹 → **打开方式** → **AppPilot**（也可直接拖入窗口）。
+- **命令启动**：运行 `apppilot`，或 `apppilot-cli [-s|--simulate] [--no-pause] <FILE.deb>`。
 
 ---
 

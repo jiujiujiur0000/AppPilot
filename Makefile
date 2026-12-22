@@ -20,7 +20,7 @@ USER_ICONDIR ?= $(USER_ICON_THEME)/scalable/apps
 
 all: locales
 	python3 -m py_compile bin/apppilot lib/apppilot_formats.py lib/apppilot_updates.py lib/apppilot_search.py libexec/apppilot-root-helper
-	bash -n bin/apppilot-cli scripts/build-apt-repo.sh scripts/build-appimage.sh scripts/nautilus-open-apppilot
+	bash -n bin/apppilot-cli scripts/build-apt-repo.sh scripts/build-appimage.sh
 
 locales: $(MO_FILES)
 
