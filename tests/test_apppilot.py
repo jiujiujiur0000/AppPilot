@@ -3272,6 +3272,7 @@ class TestAppImageAndFlatpak(unittest.TestCase):
         app.connect("activate", on_activate)
         try:
             with (
+                mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(tmp / "cache")}),
                 mock.patch.object(gui, "_settings_path", return_value=tmp / "settings.json"),
                 mock.patch.object(gui, "_default_prompt_skip_path", return_value=tmp / "skip"),
                 mock.patch.object(gui, "_installed_apps_cache_path", return_value=tmp / "cache.json"),
@@ -3548,6 +3549,7 @@ class TestSoftwareUpdater(unittest.TestCase):
         app.connect("activate", on_activate)
         try:
             with (
+                mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(tmp / "cache")}),
                 mock.patch.object(gui, "_settings_path", return_value=tmp / "settings.json"),
                 mock.patch.object(gui, "_default_prompt_skip_path", return_value=tmp / "skip"),
                 mock.patch.object(gui, "_installed_apps_cache_path", return_value=tmp / "cache.json"),
@@ -3611,10 +3613,11 @@ class TestSoftwareUpdater(unittest.TestCase):
                 self.assertEqual(upd.load_notified_fingerprint(), "")
                 self.assertEqual(upd.load_cached_update_count(), 0)
 
-            upd.save_notified_fingerprint("deb:curl=2\nsnap:core24=3", count=2, items=items)
-            self.assertEqual(upd.load_cached_update_count(), 2)
-            cached_loaded = upd.load_cached_update_items()
-            self.assertEqual([it.package for it in cached_loaded], [it.package for it in items])
+            with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(cache_dir)}):
+                upd.save_notified_fingerprint("deb:curl=2\nsnap:core24=3", count=2, items=items)
+                self.assertEqual(upd.load_cached_update_count(), 2)
+                cached_loaded = upd.load_cached_update_items()
+                self.assertEqual([it.package for it in cached_loaded], [it.package for it in items])
 
             # AppImage self-update version comparison and atomic ELF replacement
             self.assertEqual(upd.parse_release_version("v0.7.2"), "0.7.2")
@@ -3692,6 +3695,46 @@ class TestSoftwareUpdater(unittest.TestCase):
             timer_txt = (unit_dir / f"{upd.SYSTEMD_UNIT_NAME}.timer").read_text(encoding="utf-8")
             self.assertIn(f'ExecStart="{fake_appimage}" --check-updates-notify', service_txt)
             self.assertIn("OnUnitActiveSec=12h", timer_txt)
+
+            # PackageKit refresh timeout attaches to the private MainContext (never global default) and is destroyed
+            try:
+                from gi.repository import Gio, GLib
+            except Exception:
+                Gio = GLib = None
+            if Gio is not None and GLib is not None:
+                captured_src: list[object] = []
+                real_new_sec = GLib.timeout_source_new_seconds
+
+                def _spy_timeout_source(sec: int):
+                    src = real_new_sec(sec)
+                    captured_src.append(src)
+                    return src
+
+                class _FakeBus:
+                    def call_sync(self, _dest, _path, _iface, method, *_args):
+                        if method == "CreateTransaction":
+                            return GLib.Variant("(o)", ("/tx/1",))
+                        if method == "RefreshCache":
+                            raise RuntimeError("boom")
+                        raise AssertionError(method)
+
+                    def signal_subscribe(self, *_args):
+                        return 42
+
+                    def signal_unsubscribe(self, _sid):
+                        return None
+
+                with (
+                    mock.patch.object(upd, "check_packagekit_refresh_allowed", return_value=(True, "")),
+                    mock.patch.object(Gio, "bus_get_sync", return_value=_FakeBus()),
+                    mock.patch.object(GLib, "timeout_source_new_seconds", side_effect=_spy_timeout_source),
+                    mock.patch.object(GLib, "timeout_add_seconds", side_effect=AssertionError("must not attach to global context")),
+                ):
+                    ok_pk, err_pk = upd.refresh_apt_cache_packagekit(timeout_sec=10.0)
+                self.assertFalse(ok_pk)
+                self.assertIn("boom", err_pk)
+                self.assertEqual(len(captured_src), 1)
+                self.assertTrue(captured_src[0].is_destroyed())
             self.assertTrue(upd.is_update_timer_enabled(unit_dir=unit_dir))
 
             ok, err = upd.set_update_timer_enabled(False, "/usr/bin/apppilot", unit_dir=unit_dir)
@@ -3915,6 +3958,7 @@ class TestRepoSearch(unittest.TestCase):
         app.connect("activate", on_activate)
         try:
             with (
+                mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(tmp / "cache")}),
                 mock.patch.object(gui, "_settings_path", return_value=tmp / "settings.json"),
                 mock.patch.object(gui, "_default_prompt_skip_path", return_value=tmp / "skip"),
                 mock.patch.object(gui, "_installed_apps_cache_path", return_value=tmp / "cache.json"),

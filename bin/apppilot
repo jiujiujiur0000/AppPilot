@@ -4753,13 +4753,6 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             queue.append(("apt-upgrade", deb_pkgs))
         if not queue:
             return
-        if self.stack.get_visible_child_name() == "installed":
-            if len(apps) == 1:
-                self._open_uninstall_progress_dialog(self._uninstall_dialog_title(apps[0].app_name))
-            else:
-                self._open_uninstall_progress_dialog(
-                    self._uninstall_dialog_title(_("{count} apps").format(count=len(apps)))
-                )
         self._action_queue = queue
         self._dispatch_next_queued_action()
 

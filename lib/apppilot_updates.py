@@ -355,7 +355,7 @@ def refresh_apt_cache_packagekit(*, force: bool = False, timeout_sec: float = 45
         return False
 
     ctx.push_thread_default()
-    timeout_id = 0
+    timeout_source = None
     try:
         for sig in ("Finished", "ErrorCode"):
             subs.append(
@@ -369,7 +369,9 @@ def refresh_apt_cache_packagekit(*, force: bool = False, timeout_sec: float = 45
                     _on_signal,
                 )
             )
-        timeout_id = GLib.timeout_add_seconds(max(5, int(timeout_sec)), _on_timeout)
+        timeout_source = GLib.timeout_source_new_seconds(max(5, int(timeout_sec)))
+        timeout_source.set_callback(_on_timeout)
+        timeout_source.attach(ctx)
         bus.call_sync(
             PK_DEST,
             tx_path,
@@ -385,10 +387,8 @@ def refresh_apt_cache_packagekit(*, force: bool = False, timeout_sec: float = 45
     except Exception as exc:
         _finish(False, str(exc))
     finally:
-        if timeout_id:
-            source = ctx.find_source_by_id(timeout_id)
-            if source is not None:
-                source.destroy()
+        if timeout_source is not None:
+            timeout_source.destroy()
         for sid in subs:
             try:
                 bus.signal_unsubscribe(sid)
