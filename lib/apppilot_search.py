@@ -218,6 +218,28 @@ def parse_flatpak_search(stdout: str) -> list[SearchResult]:
     return results
 
 
+def _starts_with_word(text: str, q: str) -> bool:
+    return bool(q) and text.startswith(q) and (len(text) == len(q) or not text[len(q)].isalnum())
+
+
+def _has_word_match(text: str, q: str) -> bool:
+    if not text or not q:
+        return False
+    start = 0
+    qlen = len(q)
+    tlen = len(text)
+    while True:
+        pos = text.find(q, start)
+        if pos < 0:
+            return False
+        end = pos + qlen
+        left_ok = pos == 0 or not text[pos - 1].isalnum()
+        right_ok = end == tlen or not text[end].isalnum()
+        if left_ok and right_ok:
+            return True
+        start = pos + 1
+
+
 def sort_search_results(items: list[SearchResult], query: str) -> list[SearchResult]:
     q = (query or "").strip().lower()
     kind_order = {"deb": 0, "flatpak": 1, "snap": 2}
@@ -225,10 +247,25 @@ def sort_search_results(items: list[SearchResult], query: str) -> list[SearchRes
     def key(item: SearchResult) -> tuple[int, int, int, int, str]:
         name_l = item.name.lower()
         pkg_l = item.package.lower()
-        exact = 0 if (q and (pkg_l == q or name_l == q)) else 1
+        summary_l = item.summary.lower()
+        pkg_short = pkg_l.rsplit(".", 1)[-1] if item.pkg_kind == "flatpak" and "." in pkg_l else pkg_l
+        if not q or name_l == q or pkg_short == q or ("." in q and pkg_l == q):
+            match_tier = 0
+        elif _starts_with_word(name_l, q) or _starts_with_word(pkg_short, q):
+            match_tier = 1
+        elif _has_word_match(name_l, q) or _has_word_match(pkg_short, q):
+            match_tier = 2
+        elif name_l.startswith(q) or pkg_short.startswith(q):
+            match_tier = 3
+        elif q in name_l or q in pkg_short:
+            match_tier = 4
+        elif q in summary_l:
+            match_tier = 5
+        else:
+            match_tier = 6
+        exact = 0 if (q and match_tier == 0) else 1
         app_rank = 0 if item.is_desktop_app else 1
-        prefix = 0 if (q and (name_l.startswith(q) or pkg_l.startswith(q))) else (1 if q and (q in name_l or q in pkg_l) else 2)
-        return (exact, app_rank, prefix, kind_order.get(item.pkg_kind, 9), name_l)
+        return (exact, app_rank, match_tier, kind_order.get(item.pkg_kind, 9), name_l)
 
     return sorted(items, key=key)[:MAX_SEARCH_RESULTS]
 

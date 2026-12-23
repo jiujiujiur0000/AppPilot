@@ -4151,6 +4151,38 @@ class TestRepoSearch(unittest.TestCase):
         self.assertTrue(ordered[0].is_desktop_app)
         self.assertEqual(ordered[-1].package, "vlc-bin")
 
+        # Reverse-DNS domain prefixes (e.g. codes.merritt.*) must not beat true name/leaf-ID matches
+        code_pool = [
+            srch.SearchResult(pkg_kind="flatpak", package="codes.merritt.Nyrna", name="Nyrna", summary="Suspend games and applications", is_desktop_app=True),
+            srch.SearchResult(pkg_kind="flatpak", package="codes.merritt.adventurelist", name="Adventure List", summary="Todo list that syncs", is_desktop_app=True),
+            srch.SearchResult(pkg_kind="flatpak", package="com.sublimehq.SublimeText", name="Sublime Text", summary="Sophisticated text editor for code", is_desktop_app=True),
+            srch.SearchResult(pkg_kind="flatpak", package="org.freedesktop.Platform.ffmpeg-full", name="Codecs Extra Extension", summary="Codec extension", is_desktop_app=True),
+            srch.SearchResult(pkg_kind="flatpak", package="com.oyajun.ColorCode", name="Color Code", summary="Color picker", is_desktop_app=True),
+            srch.SearchResult(pkg_kind="snap", package="code-insiders", name="code-insiders", summary="Code editing. Redefined.", is_desktop_app=True),
+            srch.SearchResult(pkg_kind="flatpak", package="com.visualstudio.code-oss", name="Code - OSS", summary="Visual Studio Code", is_desktop_app=True),
+            srch.SearchResult(pkg_kind="deb", package="codeblocks", name="Code::Blocks IDE", summary="Configurable IDE", is_desktop_app=True),
+            srch.SearchResult(pkg_kind="snap", package="code", name="code", summary="Code editing. Redefined.", is_desktop_app=True),
+            srch.SearchResult(pkg_kind="flatpak", package="com.visualstudio.code", name="Visual Studio Code", summary="Code editing. Redefined.", is_desktop_app=True),
+        ]
+        code_ranked = srch.sort_search_results(code_pool, "code")
+        self.assertEqual(
+            [it.package for it in code_ranked],
+            [
+                "com.visualstudio.code",
+                "code",
+                "codeblocks",
+                "com.visualstudio.code-oss",
+                "code-insiders",
+                "com.oyajun.ColorCode",
+                "org.freedesktop.Platform.ffmpeg-full",
+                "com.sublimehq.SublimeText",
+                "codes.merritt.adventurelist",
+                "codes.merritt.Nyrna",
+            ],
+        )
+        dotted_ranked = srch.sort_search_results(code_pool, "com.visualstudio.code")
+        self.assertEqual(dotted_ranked[0].package, "com.visualstudio.code")
+
     def test_search_dep11_and_snapd_icons(self) -> None:
         import io
         import tarfile
