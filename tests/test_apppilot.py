@@ -3576,18 +3576,31 @@ class TestSoftwareUpdater(unittest.TestCase):
         self.assertEqual(fp_items[0].current_version, "134.0")
         self.assertEqual(fp_items[0].new_version, "135.0")
         self.assertEqual(fp_items[0].install_scope, "user")
+        self.assertTrue(fp_items[0].is_app)
         self.assertEqual(fp_items[1].new_version, "47")
+        self.assertFalse(fp_items[1].is_app)
+        self.assertFalse(upd.is_runtime_or_system_update(fp_items[0]))
+        self.assertTrue(upd.is_runtime_or_system_update(fp_items[1]))
+        self.assertTrue(upd.is_runtime_or_system_update(apt_items[0]))
 
         snap_inst = upd.parse_snap_installed_versions(
             "Name    Version   Rev  Tracking\n"
             "firefox 161.0-1   9300 latest/stable\n"
         )
         snap_items = upd.parse_snap_updates(
-            "Name     Version    Rev   Size   Publisher   Notes\n"
-            "firefox  162.0.1-1  9372  301MB  mozilla**   -\n",
+            "Name            Version    Rev   Size   Publisher     Notes\n"
+            "firefox         162.0.1-1  9372  301MB  mozilla**     -\n"
+            "core24          20261201   2400  70MB   canonical**   base\n"
+            "mesa-2404       25.2.9     1900  210MB  canonical**   -\n"
+            "gnome-46-2404   0+git.1    199   450MB  canonical**   -\n"
+            "snapd           2.79       28400 50MB   canonical**   snapd\n",
             snap_inst,
         )
-        self.assertEqual(len(snap_items), 1)
+        self.assertEqual(len(snap_items), 5)
+        self.assertTrue(snap_items[0].is_app)
+        self.assertTrue(all(not it.is_app for it in snap_items[1:]))
+        self.assertFalse(upd.is_runtime_or_system_update(snap_items[0]))
+        self.assertTrue(all(upd.is_runtime_or_system_update(it) for it in snap_items[1:]))
         self.assertEqual(snap_items[0].current_version, "161.0-1")
         self.assertEqual(snap_items[0].new_version, "162.0.1-1")
         self.assertEqual(snap_items[0].size_text, "301MB")
@@ -3732,8 +3745,23 @@ class TestSoftwareUpdater(unittest.TestCase):
                 self.assertTrue(win.updates_apply_btn.get_sensitive())
                 self.assertTrue(win.updates_apply_btn.has_css_class("suggested-action"))
                 # Revision-only APT updates must preserve full raw versions instead of collapsing to "8.18.0 → 8.18.0"
+                # and Updates view splits desktop apps from system/dependency updates
+                def _row_count(lb: Gtk.ListBox) -> int:
+                    cnt = 0
+                    ch = lb.get_first_child()
+                    while ch is not None:
+                        cnt += 1
+                        ch = ch.get_next_sibling()
+                    return cnt
+
+                self.assertTrue(win.updates_sections_box.get_visible())
+                self.assertTrue(win.updates_apps_box.get_visible())
+                self.assertTrue(win.updates_deps_box.get_visible())
+                self.assertEqual(_row_count(win.updates_apps_list), 1)
+                self.assertEqual(_row_count(win.updates_deps_list), 2)
+
                 first_row_texts: list[str] = []
-                stack_walk = [win.updates_list.get_first_child()]
+                stack_walk = [win.updates_deps_list.get_first_child()]
                 while stack_walk:
                     w = stack_walk.pop()
                     if w is None:
@@ -3752,6 +3780,33 @@ class TestSoftwareUpdater(unittest.TestCase):
                     any("resolute-security" in t for t in first_row_texts),
                     f"origin should live in tooltip only, got {first_row_texts!r}",
                 )
+
+                # Matching a desktop .deb in installed_apps promotes it from Dependencies to Applications
+                win._apply_installed_apps(
+                    [
+                        gui.InstalledDesktopApp(
+                            package="curl",
+                            app_name="cURL Desktop",
+                            desktop_names=["cURL Desktop"],
+                            icon_value="",
+                            version="8.18.0-1",
+                            arch="amd64",
+                            summary="Transfer tool",
+                            installed_size_bytes=1024,
+                            installed_size="1 KB",
+                            origin_kind="system",
+                            origin_detail="ubuntu",
+                            is_manual=True,
+                            pkg_kind="deb",
+                        )
+                    ],
+                    lang_key=gui._installed_cache_lang_key("en"),
+                )
+                self.assertEqual(_row_count(win.updates_apps_list), 2)
+                self.assertEqual(_row_count(win.updates_deps_list), 1)
+                win._apply_installed_apps([], lang_key=gui._installed_cache_lang_key("en"))
+                self.assertEqual(_row_count(win.updates_apps_list), 1)
+                self.assertEqual(_row_count(win.updates_deps_list), 2)
 
                 # Deselecting snap keeps deselection on refresh
                 win._updates_checks["snap:core24"].set_active(False)
@@ -3806,6 +3861,9 @@ class TestSoftwareUpdater(unittest.TestCase):
                 win._on_updates_loaded(win._updates_load_seq, [], {})
                 self.assertFalse(win.updates_badge_label.get_visible())
                 self.assertTrue(win.updates_empty_card.get_visible())
+                self.assertFalse(win.updates_sections_box.get_visible())
+                self.assertFalse(win.updates_apps_box.get_visible())
+                self.assertFalse(win.updates_deps_box.get_visible())
                 self.assertFalse(win.updates_apply_btn.get_sensitive())
                 self.assertFalse(win.updates_apply_btn.has_css_class("suggested-action"))
                 self.assertEqual(win.updates_apply_content.get_label(), gui._("Update All"))

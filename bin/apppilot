@@ -3822,10 +3822,31 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.updates_empty_card.set_visible(False)
         upd_content.append(self.updates_empty_card)
 
-        self.updates_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
-        self.updates_list.add_css_class("boxed-list")
+        self.updates_sections_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        self.updates_sections_box.set_visible(False)
+
+        self.updates_apps_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.updates_apps_heading = Gtk.Label(label="", xalign=0)
+        self.updates_apps_heading.add_css_class("heading")
+        self.updates_apps_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        self.updates_apps_list.add_css_class("boxed-list")
+        self.updates_apps_box.append(self.updates_apps_heading)
+        self.updates_apps_box.append(self.updates_apps_list)
+        self.updates_apps_box.set_visible(False)
+        self.updates_sections_box.append(self.updates_apps_box)
+
+        self.updates_deps_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.updates_deps_heading = Gtk.Label(label="", xalign=0)
+        self.updates_deps_heading.add_css_class("heading")
+        self.updates_deps_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        self.updates_deps_list.add_css_class("boxed-list")
+        self.updates_deps_box.append(self.updates_deps_heading)
+        self.updates_deps_box.append(self.updates_deps_list)
+        self.updates_deps_box.set_visible(False)
+        self.updates_sections_box.append(self.updates_deps_box)
+
         self._updates_checks = {}
-        upd_content.append(self.updates_list)
+        upd_content.append(self.updates_sections_box)
 
         self.updates_log_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         upd_content.append(self.updates_log_slot)
@@ -4214,6 +4235,9 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self.installed_filter_mode = "system"
             self._set_installed_filter_mode("system")
         self._render_installed_apps()
+        if self.updates_loaded and self.updates_items:
+            self.updates_items = self._enrich_update_items(self.updates_items)
+            self._render_updates_list()
 
     def _on_open_installed_clicked(self, _btn: Gtk.Button | None) -> None:
         if self.busy:
@@ -4260,7 +4284,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         if first_loading:
             self.updates_spinner.start()
             self.updates_empty_card.set_visible(False)
-            self.updates_list.set_visible(False)
+            self.updates_sections_box.set_visible(False)
         else:
             self.updates_spinner.stop()
         self.updates_sync_box.set_visible(bg_sync)
@@ -4290,6 +4314,9 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                     item.icon_value = matched.icon_value
                 if matched.summary:
                     item.summary = matched.summary
+                item.is_app = True
+            else:
+                item.is_app = (item.pkg_kind != "deb") and (not _get_upd().is_runtime_or_system_update(item))
         return items
 
     def _on_open_search_clicked(self, _btn: Gtk.Button | None) -> None:
@@ -4664,6 +4691,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         if not self.updates_loaded:
             cached_items = _get_upd().load_cached_update_items()
             if cached_items:
+                cached_items = self._enrich_update_items(cached_items)
                 self.updates_items = cached_items
                 self._cached_update_count = len(cached_items)
                 self.updates_selected = {_get_upd().update_item_uid(it) for it in cached_items}
@@ -4801,8 +4829,9 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             else:
                 self.updates_notice_card.set_visible(False)
 
-        while (child := self.updates_list.get_first_child()) is not None:
-            self.updates_list.remove(child)
+        for list_w in (self.updates_apps_list, self.updates_deps_list):
+            while (child := list_w.get_first_child()) is not None:
+                list_w.remove(child)
         self._updates_checks = {}
 
         if not self.updates_loaded:
@@ -4810,12 +4839,13 @@ class DebInstallerWindow(Adw.ApplicationWindow):
 
         if not self.updates_items:
             self.updates_empty_card.set_visible(True)
-            self.updates_list.set_visible(False)
+            self.updates_apps_box.set_visible(False)
+            self.updates_deps_box.set_visible(False)
+            self.updates_sections_box.set_visible(False)
             self._update_updates_action_bar()
             return
 
         self.updates_empty_card.set_visible(False)
-        self.updates_list.set_visible(True)
 
         kind_badges = {
             "deb": ("deb", "tag-neutral"),
@@ -4823,94 +4853,118 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             "snap": (_("Snap"), "tag-snap"),
         }
 
-        for item in self.updates_items:
-            uid = _get_upd().update_item_uid(item)
-            row = Gtk.ListBoxRow()
-            row.set_activatable(False)
-            hbox = Gtk.Box(
-                orientation=Gtk.Orientation.HORIZONTAL,
-                spacing=12,
-                margin_top=10,
-                margin_bottom=10,
-                margin_start=12,
-                margin_end=12,
-            )
+        app_items = [it for it in self.updates_items if it.is_app]
+        dep_items = [it for it in self.updates_items if not it.is_app]
 
-            chk = Gtk.CheckButton(valign=Gtk.Align.CENTER)
-            chk.set_active(uid in self.updates_selected)
-            chk.connect("toggled", self._on_update_check_toggled, uid)
-            self._updates_checks[uid] = chk
-            hbox.append(chk)
+        if app_items:
+            self.updates_apps_heading.set_text(_("Applications ({count})").format(count=len(app_items)))
+            for item in app_items:
+                self.updates_apps_list.append(self._build_update_row(item, kind_badges))
+            self.updates_apps_box.set_visible(True)
+        else:
+            self.updates_apps_box.set_visible(False)
 
-            if item.icon_value:
-                icon_w = self._resolve_app_icon_widget(item.icon_value)
-            else:
-                fallback = "package-x-generic" if item.pkg_kind == "deb" else "application-x-executable"
-                icon_w = Gtk.Image(pixel_size=36, valign=Gtk.Align.CENTER)
-                icon_w.set_from_icon_name(fallback if self._has_theme_icon(fallback) else "package-x-generic")
-                icon_w.add_css_class("installed-row-icon")
-            hbox.append(icon_w)
+        if dep_items:
+            self.updates_deps_heading.set_text(_("System & Dependencies ({count})").format(count=len(dep_items)))
+            for item in dep_items:
+                self.updates_deps_list.append(self._build_update_row(item, kind_badges))
+            self.updates_deps_box.set_visible(True)
+        else:
+            self.updates_deps_box.set_visible(False)
 
-            text_col = Gtk.Box(
-                orientation=Gtk.Orientation.VERTICAL,
-                spacing=2,
-                hexpand=True,
-                valign=Gtk.Align.CENTER,
-            )
-            title_lbl = Gtk.Label(
-                label=item.name,
-                xalign=0,
-                ellipsize=Pango.EllipsizeMode.END,
-            )
-            title_lbl.add_css_class("heading")
-            text_col.append(title_lbl)
-
-            sub_parts: list[str] = []
-            if item.size_text:
-                sub_parts.append(item.size_text)
-            if item.current_version and item.new_version:
-                cur_disp = _format_display_version(item.current_version)
-                new_disp = _format_display_version(item.new_version)
-                if cur_disp == new_disp and item.current_version != item.new_version:
-                    cur_disp, new_disp = item.current_version, item.new_version
-                sub_parts.append(f"{cur_disp} → {new_disp}")
-            elif item.new_version:
-                sub_parts.append(_format_display_version(item.new_version))
-            sub_lbl = Gtk.Label(
-                label="  ·  ".join(sub_parts),
-                xalign=0,
-                ellipsize=Pango.EllipsizeMode.END,
-            )
-            sub_lbl.add_css_class("caption")
-            sub_lbl.add_css_class("dim-label")
-            raw_tip = (
-                f"{item.package}: {item.current_version} → {item.new_version}"
-                if item.current_version
-                else f"{item.package}: {item.new_version}"
-            )
-            if item.origin:
-                raw_tip = f"{raw_tip} · {item.origin}"
-            sub_lbl.set_tooltip_text(raw_tip)
-            text_col.append(sub_lbl)
-            hbox.append(text_col)
-
-            badges_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, valign=Gtk.Align.CENTER)
-            if item.is_security:
-                sec_lbl = Gtk.Label(label=_("Security"), valign=Gtk.Align.CENTER)
-                sec_lbl.add_css_class("status-tag")
-                sec_lbl.add_css_class("tag-warning")
-                badges_box.append(sec_lbl)
-            b_text, b_cls = kind_badges.get(item.pkg_kind, (item.pkg_kind, "tag-neutral"))
-            tag_lbl = Gtk.Label(label=b_text, valign=Gtk.Align.CENTER)
-            tag_lbl.add_css_class("status-tag")
-            tag_lbl.add_css_class(b_cls)
-            badges_box.append(tag_lbl)
-            hbox.append(badges_box)
-
-            row.set_child(hbox)
-            self.updates_list.append(row)
-
+        self.updates_sections_box.set_visible(bool(app_items or dep_items))
         self._update_updates_action_bar()
+
+    def _build_update_row(
+        self,
+        item: upd.UpdateItem,
+        kind_badges: dict[str, tuple[str, str]],
+    ) -> Gtk.ListBoxRow:
+        uid = _get_upd().update_item_uid(item)
+        row = Gtk.ListBoxRow()
+        row.set_activatable(False)
+        hbox = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL,
+            spacing=12,
+            margin_top=10,
+            margin_bottom=10,
+            margin_start=12,
+            margin_end=12,
+        )
+
+        chk = Gtk.CheckButton(valign=Gtk.Align.CENTER)
+        chk.set_active(uid in self.updates_selected)
+        chk.connect("toggled", self._on_update_check_toggled, uid)
+        self._updates_checks[uid] = chk
+        hbox.append(chk)
+
+        if item.icon_value:
+            icon_w = self._resolve_app_icon_widget(item.icon_value)
+        else:
+            fallback = "package-x-generic" if item.pkg_kind == "deb" else "application-x-executable"
+            icon_w = Gtk.Image(pixel_size=36, valign=Gtk.Align.CENTER)
+            icon_w.set_from_icon_name(fallback if self._has_theme_icon(fallback) else "package-x-generic")
+            icon_w.add_css_class("installed-row-icon")
+        hbox.append(icon_w)
+
+        text_col = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            spacing=2,
+            hexpand=True,
+            valign=Gtk.Align.CENTER,
+        )
+        title_lbl = Gtk.Label(
+            label=item.name,
+            xalign=0,
+            ellipsize=Pango.EllipsizeMode.END,
+        )
+        title_lbl.add_css_class("heading")
+        text_col.append(title_lbl)
+
+        sub_parts: list[str] = []
+        if item.size_text:
+            sub_parts.append(item.size_text)
+        if item.current_version and item.new_version:
+            cur_disp = _format_display_version(item.current_version)
+            new_disp = _format_display_version(item.new_version)
+            if cur_disp == new_disp and item.current_version != item.new_version:
+                cur_disp, new_disp = item.current_version, item.new_version
+            sub_parts.append(f"{cur_disp} → {new_disp}")
+        elif item.new_version:
+            sub_parts.append(_format_display_version(item.new_version))
+        sub_lbl = Gtk.Label(
+            label="  ·  ".join(sub_parts),
+            xalign=0,
+            ellipsize=Pango.EllipsizeMode.END,
+        )
+        sub_lbl.add_css_class("caption")
+        sub_lbl.add_css_class("dim-label")
+        raw_tip = (
+            f"{item.package}: {item.current_version} → {item.new_version}"
+            if item.current_version
+            else f"{item.package}: {item.new_version}"
+        )
+        if item.origin:
+            raw_tip = f"{raw_tip} · {item.origin}"
+        sub_lbl.set_tooltip_text(raw_tip)
+        text_col.append(sub_lbl)
+        hbox.append(text_col)
+
+        badges_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, valign=Gtk.Align.CENTER)
+        if item.is_security:
+            sec_lbl = Gtk.Label(label=_("Security"), valign=Gtk.Align.CENTER)
+            sec_lbl.add_css_class("status-tag")
+            sec_lbl.add_css_class("tag-warning")
+            badges_box.append(sec_lbl)
+        b_text, b_cls = kind_badges.get(item.pkg_kind, (item.pkg_kind, "tag-neutral"))
+        tag_lbl = Gtk.Label(label=b_text, valign=Gtk.Align.CENTER)
+        tag_lbl.add_css_class("status-tag")
+        tag_lbl.add_css_class(b_cls)
+        badges_box.append(tag_lbl)
+        hbox.append(badges_box)
+
+        row.set_child(hbox)
+        return row
 
     def _on_updates_apply_clicked(self, _btn: Gtk.Button) -> None:
         if self.busy:
@@ -7927,7 +7981,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self.flathub_switch.set_sensitive((not busy) and (self._flathub_status_cache is not None))
         self._sync_installed_loading_ui()
         self._sync_updates_loading_ui()
-        self.updates_list.set_sensitive(not busy)
+        self.updates_sections_box.set_sensitive(not busy)
         if self.updates_loaded:
             self._update_updates_action_bar()
         self.installed_list.set_sensitive(not busy)

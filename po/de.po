@@ -1723,6 +1723,14 @@ msgstr "{name} wird aktualisiert…"
 msgid "Updating…"
 msgstr "Wird aktualisiert…"
 
+#, python-brace-format
+msgid "Applications ({count})"
+msgstr "Anwendungen ({count})"
+
+#, python-brace-format
+msgid "System & Dependencies ({count})"
+msgstr "System & Abhängigkeiten ({count})"
+
 #~ msgid "Checking dependent .deb packages affected by removal…"
 #~ msgstr "Abhängige .deb-Pakete werden geprüft…"
 

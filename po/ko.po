@@ -1723,6 +1723,14 @@ msgstr "{name} 업데이트 중…"
 msgid "Updating…"
 msgstr "업데이트 중…"
 
+#, python-brace-format
+msgid "Applications ({count})"
+msgstr "애플리케이션 ({count})"
+
+#, python-brace-format
+msgid "System & Dependencies ({count})"
+msgstr "시스템 및 종속성 ({count})"
+
 #~ msgid "Checking dependent .deb packages affected by removal…"
 #~ msgstr "영향을 받는 .deb 의존성 패키지 확인 중…"
 

@@ -1723,6 +1723,14 @@ msgstr "正在更新 {name}…"
 msgid "Updating…"
 msgstr "正在更新…"
 
+#, python-brace-format
+msgid "Applications ({count})"
+msgstr "应用程序 ({count})"
+
+#, python-brace-format
+msgid "System & Dependencies ({count})"
+msgstr "系统与依赖组件 ({count})"
+
 #~ msgid "Checking dependent .deb packages affected by removal…"
 #~ msgstr "正在检查受影响的 .deb 关联软件包…"
 

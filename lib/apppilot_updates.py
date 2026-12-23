@@ -58,6 +58,65 @@ class UpdateItem:
     branch: str = ""
     icon_value: str = ""
     summary: str = ""
+    is_app: bool = False
+
+
+_FLATPAK_RUNTIME_PREFIXES = (
+    "org.freedesktop.platform",
+    "org.freedesktop.sdk",
+    "org.freedesktop.linuxaudio.",
+    "org.gnome.platform",
+    "org.gnome.sdk",
+    "org.kde.platform",
+    "org.kde.sdk",
+    "org.kde.kstyle.",
+    "org.kde.waylanddecoration.",
+    "org.kde.platformtheme.",
+    "org.gtk.gtk3theme.",
+    "org.fcitx.fcitx5.addon.",
+)
+_FLATPAK_RUNTIME_SUFFIXES = (".locale", ".debug", ".docs", ".sources", ".codecs", ".baseapp", ".runtime")
+_SNAP_RUNTIME_NAMES = frozenset(
+    {
+        "bare",
+        "core",
+        "snapd",
+        "snapd-desktop-integration",
+        "gtk-common-themes",
+        "gtk2-common-themes",
+        "icon-themes",
+        "sound-themes",
+        "cups",
+        "pc",
+        "pc-kernel",
+    }
+)
+_SNAP_RUNTIME_RE = re.compile(r"^(core\d+|gnome-\d+-\d+|kf\d+-\d+|kde-frameworks-\d+.*|mesa-\d+|ffmpeg-\d+|qt-\d+.*)$")
+
+
+def _is_flatpak_runtime_id(app_id: str) -> bool:
+    low = (app_id or "").strip().lower()
+    if not low:
+        return True
+    if any(low == p or low.startswith(p if p.endswith(".") else f"{p}.") for p in _FLATPAK_RUNTIME_PREFIXES):
+        return True
+    return any(low.endswith(s) for s in _FLATPAK_RUNTIME_SUFFIXES)
+
+
+def _is_snap_runtime_name(name: str) -> bool:
+    low = (name or "").strip().lower()
+    if not low:
+        return True
+    return low in _SNAP_RUNTIME_NAMES or bool(_SNAP_RUNTIME_RE.match(low))
+
+
+def is_runtime_or_system_update(item: UpdateItem) -> bool:
+    """Return True when an update is a runtime/base/library component rather than a desktop app."""
+    if item.pkg_kind == "flatpak":
+        return _is_flatpak_runtime_id(item.package)
+    if item.pkg_kind == "snap":
+        return _is_snap_runtime_name(item.package)
+    return True
 
 
 def update_item_uid(item: UpdateItem) -> str:
@@ -185,6 +244,7 @@ def parse_flatpak_updates(
                 origin=origin,
                 install_scope=scope,
                 branch=branch,
+                is_app=not _is_flatpak_runtime_id(app_id),
             )
         )
     return items
@@ -243,6 +303,7 @@ def parse_snap_updates(
                 origin=publisher,
                 size_text=size_text,
                 install_scope="system",
+                is_app=not _is_snap_runtime_name(snap_name),
             )
         )
     return items
