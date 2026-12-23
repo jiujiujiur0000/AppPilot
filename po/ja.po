@@ -1709,6 +1709,20 @@ msgstr "サイズ順 (大きい順)"
 msgid "Sort: {mode}"
 msgstr "並び替え: {mode}"
 
+#, python-brace-format
+msgid "Installing {name}…"
+msgstr "{name} をインストールしています…"
+
+msgid "Installing…"
+msgstr "インストールしています…"
+
+#, python-brace-format
+msgid "Updating {name}…"
+msgstr "{name} を更新しています…"
+
+msgid "Updating…"
+msgstr "更新しています…"
+
 #~ msgid "Checking dependent .deb packages affected by removal…"
 #~ msgstr "影響を受ける .deb パッケージを確認中…"
 

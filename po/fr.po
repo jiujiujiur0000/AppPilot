@@ -1709,6 +1709,20 @@ msgstr "Par taille (décroissant)"
 msgid "Sort: {mode}"
 msgstr "Tri : {mode}"
 
+#, python-brace-format
+msgid "Installing {name}…"
+msgstr "Installation de {name}…"
+
+msgid "Installing…"
+msgstr "Installation…"
+
+#, python-brace-format
+msgid "Updating {name}…"
+msgstr "Mise à jour de {name}…"
+
+msgid "Updating…"
+msgstr "Mise à jour…"
+
 #~ msgid "Checking dependent .deb packages affected by removal…"
 #~ msgstr "Vérification des paquets .deb dépendants…"
 

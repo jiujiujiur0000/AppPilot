@@ -2726,11 +2726,12 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._active_debconf_dialog: Adw.Dialog | None = None
         self._active_conffile_dialog: Adw.AlertDialog | None = None
         self._log_end_mark: Gtk.TextMark | None = None
-        self._uninstall_progress_dialog: Adw.Dialog | None = None
-        self._uninstall_progress_label: Gtk.Label | None = None
-        self._uninstall_progress_bar: Gtk.ProgressBar | None = None
-        self._uninstall_progress_pct: Gtk.Label | None = None
-        self._uninstall_progress_spinner: Gtk.Spinner | None = None
+        self._progress_dialog: Adw.Dialog | None = None
+        self._progress_dialog_heading: Gtk.Label | None = None
+        self._progress_dialog_label: Gtk.Label | None = None
+        self._progress_dialog_bar: Gtk.ProgressBar | None = None
+        self._progress_dialog_pct: Gtk.Label | None = None
+        self._progress_dialog_spinner: Gtk.Spinner | None = None
         self.banner_action_kind = ""
         self.conffile_prompt_open = False
         self._load_seq = 0
@@ -2781,6 +2782,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._update_notify_busy = False
         self._update_notify_pending: bool | None = None
         self._flathub_guard = False
+        self._flathub_inline_busy = False
         self._flathub_status_cache: bool | None = None
         self._flathub_refresh_seq = 0
         self._flathub_toggle_seq = 0
@@ -2929,9 +2931,17 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         grp_sys.add(default_row)
 
         flathub_row = Adw.ActionRow(title=esc("Flathub (Flatpak)"))
+        flathub_suffix = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, valign=Gtk.Align.CENTER)
+        self.flathub_spinner = Gtk.Spinner(
+            spinning=self._flathub_inline_busy,
+            visible=self._flathub_inline_busy,
+            valign=Gtk.Align.CENTER,
+        )
         self.flathub_switch = Gtk.Switch(valign=Gtk.Align.CENTER)
         self.flathub_switch.connect("notify::active", self._on_flathub_switch_toggled)
-        flathub_row.add_suffix(self.flathub_switch)
+        flathub_suffix.append(self.flathub_spinner)
+        flathub_suffix.append(self.flathub_switch)
+        flathub_row.add_suffix(flathub_suffix)
         flathub_row.set_activatable_widget(self.flathub_switch)
         grp_sys.add(flathub_row)
         if self._flathub_status_cache is not None:
@@ -2940,9 +2950,6 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self.flathub_switch.set_sensitive(False)
         content.append(grp_sys)
 
-        self.settings_progress_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        content.append(self.settings_progress_slot)
-
         # Group 3: About
         grp_about = Adw.PreferencesGroup(title=esc(_("About")))
         about_row = Adw.ActionRow(title=esc(_("About AppPilot")), activatable=True)
@@ -2950,6 +2957,9 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         about_row.connect("activated", lambda _r: self._on_about_activated(None, None))
         grp_about.add(about_row)
         content.append(grp_about)
+
+        self.settings_progress_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        content.append(self.settings_progress_slot)
 
         self.settings_log_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         content.append(self.settings_log_slot)
@@ -4032,7 +4042,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
 
     def _sync_shared_exec_visibility(self, target_slot: str) -> None:
         is_owner = self.busy or (self._exec_owner_page == target_slot)
-        modal_up = self._uninstall_progress_dialog is not None
+        modal_up = self._suppress_inline_exec_ui()
         self.progress_box.set_visible(is_owner and (not modal_up) and self.progress_mode != "hidden")
         self.log_group.set_visible(
             is_owner and (not modal_up) and (self.busy or self.log_buffer.get_char_count() > 0)
@@ -4575,14 +4585,16 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         threading.Thread(target=worker, daemon=True).start()
 
     def _on_search_install_clicked(self, item: srch.SearchResult) -> None:
-        if self.busy:
+        if self.busy or item.pkg_kind not in ("deb", "snap", "flatpak"):
             return
+        if self.stack.get_visible_child_name() == "search":
+            self._open_progress_dialog(self._install_dialog_title(item.name or item.package))
         if item.pkg_kind == "deb":
             self._start_privileged_action("apt-install", [item.package])
         elif item.pkg_kind == "snap":
             action = "snap-install-classic" if item.snap_classic else "snap-install"
             self._start_privileged_action(action, [item.package])
-        elif item.pkg_kind == "flatpak":
+        else:
             self._run_flatpak_remote_install(item)
 
     def _run_flatpak_remote_install(self, item: srch.SearchResult) -> None:
@@ -4674,6 +4686,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
     def _on_updates_auth_refresh_clicked(self, _btn: Gtk.Button) -> None:
         if self.busy or self.updates_loading:
             return
+        if self.stack.get_visible_child_name() == "updates":
+            self._open_progress_dialog(_("Refreshing package sources…"))
         self._start_privileged_action("apt-refresh", ["cache"])
 
     def _on_startup_updates_check(self) -> bool:
@@ -4920,8 +4934,15 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             queue.append(("apt-upgrade", deb_pkgs))
         if not queue:
             return
+        if self.stack.get_visible_child_name() == "updates":
+            if len(selected) == 1:
+                self._open_progress_dialog(self._update_dialog_title(selected[0].name or selected[0].package))
+            else:
+                self._open_progress_dialog(
+                    self._update_dialog_title(_("{count} apps").format(count=len(selected)))
+                )
         self._action_queue = queue
-        self._dispatch_next_queued_action()
+        self._dispatch_next_queued_action(clear_log=True)
 
     def _run_flatpak_user_update(self, app_ids: list[str]) -> None:
         def worker(emit_log, emit_progress) -> int:
@@ -6745,6 +6766,18 @@ class DebInstallerWindow(Adw.ApplicationWindow):
     def _on_menu_set_default_clicked(self, _btn: Gtk.Button) -> None:
         self._on_set_default_clicked(None)
 
+    def _set_flathub_inline_busy(self, active: bool) -> None:
+        self._flathub_inline_busy = active
+        if hasattr(self, "flathub_spinner"):
+            self.flathub_spinner.set_visible(active)
+            if active:
+                self.flathub_spinner.start()
+            else:
+                self.flathub_spinner.stop()
+
+    def _suppress_inline_exec_ui(self) -> bool:
+        return self._progress_dialog is not None or self._flathub_inline_busy
+
     def _apply_flathub_switch(self, ready: bool) -> None:
         if not hasattr(self, "flathub_switch"):
             return
@@ -6801,6 +6834,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._flathub_toggle_seq += 1
         seq = self._flathub_toggle_seq
         switch.set_sensitive(False)
+        self._set_flathub_inline_busy(True)
 
         def worker() -> None:
             if desired:
@@ -6837,15 +6871,21 @@ class DebInstallerWindow(Adw.ApplicationWindow):
 
             def apply_decision() -> bool:
                 if seq != self._flathub_toggle_seq or self.busy:
+                    self._set_flathub_inline_busy(False)
                     if hasattr(self, "flathub_switch"):
                         self.flathub_switch.set_sensitive((not self.busy) and (self._flathub_status_cache is not None))
                     return False
                 mode, act, payload, phase = decision
                 if mode == "priv":
+                    if act == "setup-flatpak":
+                        self._set_flathub_inline_busy(False)
+                        if self.stack.get_visible_child_name() == "settings":
+                            self._open_progress_dialog(self._install_dialog_title("Flatpak"))
                     self._start_privileged_action(act, payload)
                 elif mode == "user":
                     self._run_user_flatpak_remote_cmd(act, payload, phase)
                 else:
+                    self._set_flathub_inline_busy(False)
                     self._refresh_flathub_status()
                 return False
 
@@ -7162,16 +7202,29 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         elif kind == "install-fuse2":
             self._start_privileged_action("install-fuse2", "-")
         elif kind == "setup-flatpak":
+            if self.stack.get_visible_child_name() == "settings":
+                self._open_progress_dialog(self._install_dialog_title("Flatpak"))
             self._start_privileged_action("setup-flatpak", "-")
         elif kind == "repair-dpkg":
             self._start_privileged_action("repair-dpkg", "-")
         elif kind == "retry-last" and self.last_action and self.last_targets:
+            cur_page = self.stack.get_visible_child_name()
+            if cur_page in ("installed", "updates", "search") or (
+                cur_page == "settings" and self.last_action in ("setup-flatpak", "update-setup-flatpak")
+            ):
+                title = self._retry_progress_dialog_title(self.last_action, self.last_targets)
+                if title:
+                    self._open_progress_dialog(title)
             retry_arg: str | list[str] = self.last_targets[0] if len(self.last_targets) == 1 else self.last_targets
             self._start_privileged_action(self.last_action, retry_arg)
         elif kind == "update-retry":
             if self.last_action in ("install-fuse2", "setup-flatpak"):
+                if self.last_action == "setup-flatpak" and self.stack.get_visible_child_name() == "settings":
+                    self._open_progress_dialog(self._install_dialog_title("Flatpak"))
                 self._start_privileged_action(f"update-{self.last_action}", "-")
             elif self.last_action == "apt-install" and self.last_targets:
+                if self.stack.get_visible_child_name() == "search":
+                    self._open_progress_dialog(self._install_dialog_title(self.last_targets[0]))
                 self._start_privileged_action("update-apt-install", self.last_targets)
             elif self.last_action in (
                 "install",
@@ -7597,9 +7650,41 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             return _("Uninstalling {name}…").format(name=clean)
         return _("Uninstalling…")
 
-    def _open_uninstall_progress_dialog(self, title: str) -> None:
-        if self._uninstall_progress_dialog is not None:
-            self._uninstall_progress_dialog.set_title(title)
+    def _install_dialog_title(self, label: str = "") -> str:
+        clean = label.strip()
+        if clean:
+            return _("Installing {name}…").format(name=clean)
+        return _("Installing…")
+
+    def _update_dialog_title(self, label: str = "") -> str:
+        clean = label.strip()
+        if clean:
+            return _("Updating {name}…").format(name=clean)
+        return _("Updating…")
+
+    def _retry_progress_dialog_title(self, action: str, targets: list[str]) -> str:
+        if action == "apt-refresh":
+            return _("Refreshing package sources…")
+        label = ""
+        if len(targets) == 1 and targets[0] not in ("--all", "-"):
+            label = targets[0]
+        elif len(targets) > 1:
+            label = _("{count} apps").format(count=len(targets))
+        if action in ("remove", "purge", "snap-remove", "snap-purge", "flatpak-remove", "flatpak-purge"):
+            return self._uninstall_dialog_title(label)
+        if action in ("apt-upgrade", "update-apt-upgrade", "snap-update", "flatpak-update"):
+            return self._update_dialog_title(label)
+        if action in ("apt-install", "update-apt-install", "snap-install", "snap-install-classic"):
+            return self._install_dialog_title(label)
+        if action in ("setup-flatpak", "update-setup-flatpak"):
+            return self._install_dialog_title("Flatpak")
+        return ""
+
+    def _open_progress_dialog(self, title: str) -> None:
+        if self._progress_dialog is not None:
+            self._progress_dialog.set_title(title)
+            if self._progress_dialog_heading is not None:
+                self._progress_dialog_heading.set_text(title)
             return
         dlg = Adw.Dialog(title=title, can_close=False, content_width=380)
         box = Gtk.Box(
@@ -7636,32 +7721,35 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         box.append(bar)
 
         dlg.set_child(box)
-        self._uninstall_progress_dialog = dlg
-        self._uninstall_progress_label = status_lbl
-        self._uninstall_progress_bar = bar
-        self._uninstall_progress_pct = pct_lbl
-        self._uninstall_progress_spinner = spinner
+        self._progress_dialog = dlg
+        self._progress_dialog_heading = heading_lbl
+        self._progress_dialog_label = status_lbl
+        self._progress_dialog_bar = bar
+        self._progress_dialog_pct = pct_lbl
+        self._progress_dialog_spinner = spinner
         self.progress_box.set_visible(False)
         self.log_group.set_visible(False)
         dlg.present(self)
 
-    def _close_uninstall_progress_dialog(self) -> None:
-        dlg = self._uninstall_progress_dialog
+    def _close_progress_dialog(self) -> None:
+        dlg = self._progress_dialog
         if dlg is None:
             return
-        if self._uninstall_progress_spinner is not None:
-            self._uninstall_progress_spinner.stop()
-        self._uninstall_progress_dialog = None
-        self._uninstall_progress_label = None
-        self._uninstall_progress_bar = None
-        self._uninstall_progress_pct = None
-        self._uninstall_progress_spinner = None
+        if self._progress_dialog_spinner is not None:
+            self._progress_dialog_spinner.stop()
+        self._progress_dialog = None
+        self._progress_dialog_heading = None
+        self._progress_dialog_label = None
+        self._progress_dialog_bar = None
+        self._progress_dialog_pct = None
+        self._progress_dialog_spinner = None
         dlg.force_close()
 
-    def _fallback_from_uninstall_dialog(self) -> None:
-        if self._uninstall_progress_dialog is None:
+    def _fallback_from_progress_dialog(self) -> None:
+        if not self._suppress_inline_exec_ui():
             return
-        self._close_uninstall_progress_dialog()
+        self._close_progress_dialog()
+        self._set_flathub_inline_busy(False)
         if self.progress_mode != "hidden":
             self.progress_box.set_visible(True)
         if self.busy or self.log_buffer.get_char_count() > 0:
@@ -7681,9 +7769,9 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             if self.stack.get_visible_child_name() == "installed":
                 if len(pkgs) == 1:
                     match = next((a.app_name for a in self.installed_apps if a.package == pkgs[0]), pkgs[0])
-                    self._open_uninstall_progress_dialog(self._uninstall_dialog_title(match))
+                    self._open_progress_dialog(self._uninstall_dialog_title(match))
                 else:
-                    self._open_uninstall_progress_dialog(
+                    self._open_progress_dialog(
                         self._uninstall_dialog_title(_("{count} apps").format(count=len(pkgs)))
                     )
             target_arg: str | list[str] = pkgs[0] if len(pkgs) == 1 else pkgs
@@ -7722,7 +7810,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self.progress_box.set_visible(False)
             return
 
-        modal_up = self._uninstall_progress_dialog is not None and mode in ("running", "finishing")
+        modal_up = self._suppress_inline_exec_ui() and mode in ("running", "finishing")
         self.progress_box.set_visible(not modal_up)
         for cls in ("status-success", "status-error"):
             self.progress_box.remove_css_class(cls)
@@ -7730,8 +7818,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self.progress_icon.remove_css_class(cls)
 
         self.progress_label.set_text(self.progress_text)
-        if self._uninstall_progress_label is not None:
-            self._uninstall_progress_label.set_text(self.progress_text)
+        if self._progress_dialog_label is not None:
+            self._progress_dialog_label.set_text(self.progress_text)
 
         if mode in ("running", "finishing"):
             self.progress_spinner.set_visible(True)
@@ -7746,39 +7834,39 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 self.progress_bar.set_fraction(clamped)
                 self.progress_pct_label.set_text(pct_str)
                 self.progress_pct_label.set_visible(True)
-                if self._uninstall_progress_bar is not None:
-                    self._uninstall_progress_bar.set_fraction(clamped)
-                if self._uninstall_progress_pct is not None:
-                    self._uninstall_progress_pct.set_text(pct_str)
-                    self._uninstall_progress_pct.set_visible(True)
+                if self._progress_dialog_bar is not None:
+                    self._progress_dialog_bar.set_fraction(clamped)
+                if self._progress_dialog_pct is not None:
+                    self._progress_dialog_pct.set_text(pct_str)
+                    self._progress_dialog_pct.set_visible(True)
             else:
                 self.progress_pct_label.set_visible(False)
-                if self._uninstall_progress_pct is not None:
-                    self._uninstall_progress_pct.set_visible(False)
+                if self._progress_dialog_pct is not None:
+                    self._progress_dialog_pct.set_visible(False)
                 if mode == "running":
                     if not self._pulse_timer_id:
                         self.progress_bar.set_pulse_step(0.12)
                         self.progress_bar.pulse()
-                        if self._uninstall_progress_bar is not None:
-                            self._uninstall_progress_bar.set_pulse_step(0.12)
-                            self._uninstall_progress_bar.pulse()
+                        if self._progress_dialog_bar is not None:
+                            self._progress_dialog_bar.set_pulse_step(0.12)
+                            self._progress_dialog_bar.pulse()
 
                         def _pulse_tick() -> bool:
                             if self.progress_mode != "running" or self.progress_fraction is not None:
                                 self._pulse_timer_id = 0
                                 return False
                             self.progress_bar.pulse()
-                            if self._uninstall_progress_bar is not None:
-                                self._uninstall_progress_bar.set_pulse_step(0.12)
-                                self._uninstall_progress_bar.pulse()
+                            if self._progress_dialog_bar is not None:
+                                self._progress_dialog_bar.set_pulse_step(0.12)
+                                self._progress_dialog_bar.pulse()
                             return True
 
                         self._pulse_timer_id = GLib.timeout_add(90, _pulse_tick)
                 else:
                     self._stop_progress_pulse()
                     self.progress_bar.set_fraction(0.0)
-                    if self._uninstall_progress_bar is not None:
-                        self._uninstall_progress_bar.set_fraction(0.0)
+                    if self._progress_dialog_bar is not None:
+                        self._progress_dialog_bar.set_fraction(0.0)
             return
 
         self._stop_progress_pulse()
@@ -7862,7 +7950,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self._set_progress_state(
                 "running", wait_message or _("Waiting for administrator authorization…"), None
             )
-            self.log_group.set_visible(self._uninstall_progress_dialog is None)
+            self.log_group.set_visible(not self._suppress_inline_exec_ui())
             if clear_log and not self._preserve_next_log:
                 self.log_buffer.set_text("")
             self._preserve_next_log = False
@@ -8080,9 +8168,9 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             return
         if self.stack.get_visible_child_name() == "installed":
             if len(apps) == 1:
-                self._open_uninstall_progress_dialog(self._uninstall_dialog_title(apps[0].app_name))
+                self._open_progress_dialog(self._uninstall_dialog_title(apps[0].app_name))
             else:
-                self._open_uninstall_progress_dialog(
+                self._open_progress_dialog(
                     self._uninstall_dialog_title(_("{count} apps").format(count=len(apps)))
                 )
         self._action_queue = queue
@@ -8228,7 +8316,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 if CONFFILE_PROMPT_RE.search(text):
                     self._show_conffile_dialog(_("(Configuration file conflict detected; inspect log or choose an action)"))
                 elif TTY_PROMPT_RE.search(text) and not self.last_action.startswith(("appimage-", "flatpak-", "snap-")):
-                    self._fallback_from_uninstall_dialog()
+                    self._fallback_from_progress_dialog()
                     self.log_expander.set_expanded(True)
                     self.pty_bar.set_visible(True)
                     self.pty_entry.grab_focus()
@@ -8251,7 +8339,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         return False
 
     def _open_debconf_dialog(self, payload: dict) -> None:
-        self._fallback_from_uninstall_dialog()
+        self._fallback_from_progress_dialog()
         self._set_progress_state("running", _("Waiting for package configuration…"), self.progress_fraction)
         action_seq = self._active_action_seq
 
@@ -8270,7 +8358,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
     def _show_conffile_dialog(self, conffile: str) -> None:
         if self.conffile_prompt_open:
             return
-        self._fallback_from_uninstall_dialog()
+        self._fallback_from_progress_dialog()
         self.conffile_prompt_open = True
         action_seq = self._active_action_seq
         self.log_expander.set_expanded(True)
@@ -8388,7 +8476,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
 
     def _finalize_completion_success(self) -> None:
         self._cancel_finish_animation()
-        self._close_uninstall_progress_dialog()
+        self._close_progress_dialog()
+        self._set_flathub_inline_busy(False)
         self._set_progress_state("hidden")
         self._exec_owner_page = ""
         self.log_buffer.set_text("")
@@ -8464,13 +8553,15 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             "self-update-appimage",
         )
         if rc in (126, 127) and not is_unpriv:
-            self._close_uninstall_progress_dialog()
+            self._close_progress_dialog()
+            self._set_flathub_inline_busy(False)
             self._set_progress_state("hidden")
             if self.log_buffer.get_char_count() == 0:
                 self.log_group.set_visible(False)
             self.log_expander.set_subtitle(esc(_("Authorization cancelled")))
         elif rc != 0:
-            self._close_uninstall_progress_dialog()
+            self._close_progress_dialog()
+            self._set_flathub_inline_busy(False)
             self._set_progress_state("error", _("Failed (exit code: {code})").format(code=rc), self.progress_fraction)
             self.log_group.set_visible(True)
             self.log_expander.set_subtitle(esc(_("Error occurred; click to view details")))
@@ -8530,6 +8621,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         if is_unpriv or rc not in (126, 127):
             search_installed_act = self.last_action in (
                 "apt-install",
+                "update-apt-install",
                 "snap-install",
                 "snap-install-classic",
                 "flatpak-remote-install",
@@ -8607,7 +8699,10 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             if restart_banner_active:
                 self._show_self_updated_restart_banner()
         if rc == 0:
-            self._start_completion_sweep()
+            if self._flathub_inline_busy:
+                self._finalize_completion_success()
+            else:
+                self._start_completion_sweep()
         return False
 
     def _save_window_size(self) -> None:

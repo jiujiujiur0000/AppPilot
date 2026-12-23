@@ -1709,6 +1709,20 @@ msgstr "依大小 (大→小)"
 msgid "Sort: {mode}"
 msgstr "排序：{mode}"
 
+#, python-brace-format
+msgid "Installing {name}…"
+msgstr "正在安裝 {name}…"
+
+msgid "Installing…"
+msgstr "正在安裝…"
+
+#, python-brace-format
+msgid "Updating {name}…"
+msgstr "正在更新 {name}…"
+
+msgid "Updating…"
+msgstr "正在更新…"
+
 #~ msgid "Checking dependent .deb packages affected by removal…"
 #~ msgstr "正在檢查受影響的 .deb 關聯套件…"
 

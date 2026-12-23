@@ -1709,6 +1709,20 @@ msgstr "Por tamanho (maior primeiro)"
 msgid "Sort: {mode}"
 msgstr "Ordenar: {mode}"
 
+#, python-brace-format
+msgid "Installing {name}…"
+msgstr "Instalando {name}…"
+
+msgid "Installing…"
+msgstr "Instalando…"
+
+#, python-brace-format
+msgid "Updating {name}…"
+msgstr "Atualizando {name}…"
+
+msgid "Updating…"
+msgstr "Atualizando…"
+
 #~ msgid "Checking dependent .deb packages affected by removal…"
 #~ msgstr "Verificando pacotes .deb dependentes…"
 

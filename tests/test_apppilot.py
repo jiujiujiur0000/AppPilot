@@ -3342,6 +3342,15 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                         win._flathub_guard = False
                         win.flathub_switch.set_active(True)
                         _pump_flathub(1)
+                    assert win._progress_dialog is not None
+                    self.assertEqual(
+                        win._progress_dialog.get_title(),
+                        gui._("Installing {name}…").format(name="Flatpak"),
+                    )
+                    self.assertFalse(win._flathub_inline_busy)
+                    win._finalize_completion_success()
+                    self.assertIsNone(win._progress_dialog)
+
                     with (
                         mock.patch.object(fmt, "is_flatpak_installed", return_value=True),
                         mock.patch.object(fmt, "has_flathub_remote", side_effect=lambda scope, include_disabled=False: scope == "system" and include_disabled),
@@ -3351,6 +3360,30 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                         win._flathub_guard = False
                         win.flathub_switch.set_active(True)
                         _pump_flathub(2)
+                    self.assertIsNone(win._progress_dialog)
+                    self.assertTrue(win._flathub_inline_busy)
+                    self.assertTrue(win.flathub_spinner.get_visible())
+                    win._set_busy(True)
+                    self.assertFalse(win.progress_box.get_visible())
+                    self.assertFalse(win.log_group.get_visible())
+                    win.last_action = "flatpak-enable-flathub"
+                    win._on_action_finished(0)
+                    self.assertFalse(win._flathub_inline_busy)
+                    self.assertFalse(win.flathub_spinner.get_visible())
+                    self.assertFalse(win.progress_box.get_visible())
+                    self.assertFalse(win.log_group.get_visible())
+
+                    win._set_flathub_inline_busy(True)
+                    win._set_busy(True)
+                    win._append_log("enable failed", True)
+                    win.last_action = "flatpak-enable-flathub"
+                    win._on_action_finished(1)
+                    self.assertFalse(win._flathub_inline_busy)
+                    self.assertFalse(win.flathub_spinner.get_visible())
+                    self.assertTrue(win.progress_box.get_visible())
+                    self.assertTrue(win.log_group.get_visible())
+                    win._finalize_completion_success()
+
                     with (
                         mock.patch.object(fmt, "is_flatpak_installed", return_value=True),
                         mock.patch.object(fmt, "has_flathub_remote", side_effect=lambda scope, include_disabled=False: scope == "user" and include_disabled),
@@ -3378,6 +3411,7 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                         win._flathub_guard = False
                         win.flathub_switch.set_active(False)
                         _pump_flathub(5)
+                    win._finalize_completion_success()
 
                 self.assertEqual(
                     priv_calls,
@@ -3440,26 +3474,26 @@ class TestAppImageAndFlatpak(unittest.TestCase):
 
                 # Uninstall from Installed page uses a modal progress dialog, falling back to page card/log on error
                 win._switch_to_page("installed")
-                win._open_uninstall_progress_dialog("Uninstalling Demo…")
-                self.assertIsNotNone(win._uninstall_progress_dialog)
+                win._open_progress_dialog("Uninstalling Demo…")
+                self.assertIsNotNone(win._progress_dialog)
                 win._set_busy(True, wait_message="Removing…")
                 self.assertFalse(win.progress_box.get_visible())
                 self.assertFalse(win.log_group.get_visible())
                 win._set_progress_state("running", "Removing…", 0.4)
                 self.assertFalse(win.progress_box.get_visible())
-                assert win._uninstall_progress_bar is not None
-                assert win._uninstall_progress_pct is not None
-                self.assertAlmostEqual(win._uninstall_progress_bar.get_fraction(), 0.4, places=3)
-                self.assertEqual(win._uninstall_progress_pct.get_text(), "40%")
+                assert win._progress_dialog_bar is not None
+                assert win._progress_dialog_pct is not None
+                self.assertAlmostEqual(win._progress_dialog_bar.get_fraction(), 0.4, places=3)
+                self.assertEqual(win._progress_dialog_pct.get_text(), "40%")
                 win._finalize_completion_success()
-                self.assertIsNone(win._uninstall_progress_dialog)
+                self.assertIsNone(win._progress_dialog)
                 self.assertFalse(win.progress_box.get_visible())
                 self.assertFalse(win.log_group.get_visible())
 
-                win._open_uninstall_progress_dialog("Uninstalling Demo…")
+                win._open_progress_dialog("Uninstalling Demo…")
                 win._set_busy(True, wait_message="Removing…")
                 win._on_action_finished(1)
-                self.assertIsNone(win._uninstall_progress_dialog)
+                self.assertIsNone(win._progress_dialog)
                 self.assertTrue(win.progress_box.get_visible())
                 self.assertTrue(win.log_group.get_visible())
                 self.assertTrue(win.log_expander.get_expanded())
@@ -3735,10 +3769,14 @@ class TestSoftwareUpdater(unittest.TestCase):
                 self.assertNotIn("snap:core24", win.updates_selected)
                 self.assertIn("deb:curl", win.updates_selected)
 
-                # Apply queues unprivileged flatpak user update before privileged apt-upgrade
+                # Apply queues unprivileged flatpak user update before privileged apt-upgrade and opens modal dialog
                 win._updates_checks["snap:core24"].set_active(True)
                 dispatched: list[tuple[str, object]] = []
-                with mock.patch.object(win, "_dispatch_next_queued_action", side_effect=lambda: dispatched.extend(win._action_queue)):
+                with mock.patch.object(
+                    win,
+                    "_dispatch_next_queued_action",
+                    side_effect=lambda **_kw: dispatched.extend(win._action_queue),
+                ):
                     win._on_updates_apply_clicked(None)
                 self.assertEqual(
                     dispatched,
@@ -3748,6 +3786,20 @@ class TestSoftwareUpdater(unittest.TestCase):
                         ("apt-upgrade", ["curl"]),
                     ],
                 )
+                assert win._progress_dialog is not None
+                self.assertEqual(
+                    win._progress_dialog.get_title(),
+                    gui._("Updating {name}…").format(name=gui._("{count} apps").format(count=3)),
+                )
+                win._finalize_completion_success()
+                self.assertIsNone(win._progress_dialog)
+
+                with mock.patch.object(win, "_start_privileged_action"):
+                    win._on_updates_auth_refresh_clicked(win.updates_auth_refresh_btn)
+                assert win._progress_dialog is not None
+                self.assertEqual(win._progress_dialog.get_title(), gui._("Refreshing package sources…"))
+                win._finalize_completion_success()
+                self.assertIsNone(win._progress_dialog)
 
                 # Empty list hides badge and reveals up-to-date card
                 win._updates_load_seq += 1
@@ -3758,14 +3810,18 @@ class TestSoftwareUpdater(unittest.TestCase):
                 self.assertFalse(win.updates_apply_btn.has_css_class("suggested-action"))
                 self.assertEqual(win.updates_apply_content.get_label(), gui._("Update All"))
 
-                # Terminal input bar stays hidden by default and on snap prompts, appears only on APT TTY prompts
+                # Terminal input bar stays hidden by default and on snap prompts; closes modal & appears on APT TTY prompts
                 win.last_action = "snap-update"
                 win._set_busy(True)
                 self.assertFalse(win.pty_bar.get_visible())
                 win._handle_helper_msg({"type": "log", "text": "Continue? [y/N]", "newline": False})
                 self.assertFalse(win.pty_bar.get_visible())
+                win._open_progress_dialog(win._update_dialog_title("curl"))
+                assert win._progress_dialog is not None
                 win.last_action = "apt-upgrade"
                 win._handle_helper_msg({"type": "log", "text": "Continue? [y/N]", "newline": False})
+                self.assertIsNone(win._progress_dialog)
+                self.assertTrue(win.log_group.get_visible())
                 self.assertTrue(win.pty_bar.get_visible())
                 win._send_tty_input("y\n")
                 self.assertFalse(win.pty_bar.get_visible())
@@ -4241,6 +4297,10 @@ class TestRepoSearch(unittest.TestCase):
                 with mock.patch.object(win, "_start_privileged_action", side_effect=lambda a, t: called.append((a, list(t)))):
                     win._on_search_install_clicked(results[1])
                 self.assertEqual(called, [("snap-install-classic", ["code"])])
+                assert win._progress_dialog is not None
+                self.assertEqual(win._progress_dialog.get_title(), gui._("Installing {name}…").format(name="code"))
+                win._finalize_completion_success()
+                self.assertIsNone(win._progress_dialog)
 
                 # Language switch keeps search page and results
                 win._rebuild_ui_preserving_state()

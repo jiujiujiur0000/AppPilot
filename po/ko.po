@@ -1709,6 +1709,20 @@ msgstr "크기순 (큰 순서)"
 msgid "Sort: {mode}"
 msgstr "정렬: {mode}"
 
+#, python-brace-format
+msgid "Installing {name}…"
+msgstr "{name} 설치 중…"
+
+msgid "Installing…"
+msgstr "설치 중…"
+
+#, python-brace-format
+msgid "Updating {name}…"
+msgstr "{name} 업데이트 중…"
+
+msgid "Updating…"
+msgstr "업데이트 중…"
+
 #~ msgid "Checking dependent .deb packages affected by removal…"
 #~ msgstr "영향을 받는 .deb 의존성 패키지 확인 중…"
 
