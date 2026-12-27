@@ -422,6 +422,31 @@ def markdown_to_pango(md_text: str) -> str:
     return "\n".join(out)
 
 
+_HOST_DISTRO_NAME_CACHE: str | None = None
+
+
+def _host_distro_name() -> str:
+    """Return a concise host distro name from /etc/os-release (cached), or ''."""
+    global _HOST_DISTRO_NAME_CACHE
+    if _HOST_DISTRO_NAME_CACHE is not None:
+        return _HOST_DISTRO_NAME_CACHE
+    name = ""
+    distro_id = ""
+    try:
+        text = Path("/etc/os-release").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        text = ""
+    for line in text.splitlines():
+        if line.startswith("NAME="):
+            name = line.split("=", 1)[1].strip().strip('"').strip("'")
+        elif line.startswith("ID="):
+            distro_id = line.split("=", 1)[1].strip().strip('"').strip("'")
+    if name.endswith(" GNU/Linux"):
+        name = name.removesuffix(" GNU/Linux").strip()
+    _HOST_DISTRO_NAME_CACHE = name or (distro_id.capitalize() if distro_id else "")
+    return _HOST_DISTRO_NAME_CACHE
+
+
 def _get_desktop_app_info(desktop_id: str):
     cls = getattr(GioUnix, "DesktopAppInfo", None) if GioUnix is not None else None
     if cls is None:
@@ -693,6 +718,13 @@ button.menu-flat-item:active {
 }
 .installed-row-icon {
     border-radius: 6px;
+}
+.installed-meta-row {
+    font-feature-settings: "tnum";
+}
+.installed-source-label {
+    font-size: 0.85em;
+    opacity: 0.6;
 }
 .hero-icon-placeholder {
     border-radius: 14px;
@@ -4289,6 +4321,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.installed_list.set_filter_func(self._installed_row_matches)
         self.installed_list.set_sort_func(self._installed_row_sort)
         self._installed_rows: dict[str, Adw.ActionRow] = {}
+        self._installed_col_size_sg = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)
         inst_content.append(self.installed_list)
 
         self.installed_log_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -7140,7 +7173,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         if app.origin_kind == "third_party":
             return _("3rd-Party")
         if app.origin_kind == "system":
-            return _("Official Repo")
+            return _host_distro_name() or _("Official Repo")
         return ""
 
     def _append_installed_app_row(
@@ -7153,17 +7186,15 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         uid = _app_uid(app)
         extra_count = len(app.desktop_names) - 1
         title_text = f"{app.app_name} (+{extra_count})" if extra_count > 0 else app.app_name
-        sub_parts: list[str] = []
-        if app.installed_size and app.installed_size != _("Unknown"):
-            sub_parts.append(app.installed_size)
-        if app.version and app.version != _("Unknown"):
-            sub_parts.append(_format_display_version(app.version))
+        size_text = app.installed_size if (app.installed_size and app.installed_size != _("Unknown")) else ""
+        ver_text = (
+            _format_display_version(app.version) if (app.version and app.version != _("Unknown")) else ""
+        )
         source_lbl = self._installed_app_source_label(app)
         gh_binding = self._github_bindings_by_app.get((app.pkg_kind, app.package))
         if gh_binding is not None:
             source_lbl = "GitHub"
-        if source_lbl:
-            sub_parts.append(source_lbl)
+        sub_parts = [p for p in (size_text, ver_text, source_lbl) if p]
         if not sub_parts:
             sub_parts.append(app.package)
         row = Adw.ActionRow(
@@ -7191,15 +7222,75 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         row.set_tooltip_text("\n".join(tip_lines))
 
         self._installed_rows[uid] = row
-        row.add_prefix(self._resolve_app_icon_widget(app.icon_value, async_queue=async_icons))
 
+        # Use Adw.ActionRow's native header box structure: left subtitle aligns size & version
+        # in two compact columns, while source sits beside the format badge on the right.
+        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        hdr.add_css_class("header")
+
+        pref_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, valign=Gtk.Align.CENTER)
+        pref_box.add_css_class("prefixes")
+        pref_box.append(self._resolve_app_icon_widget(app.icon_value, async_queue=async_icons))
+        hdr.append(pref_box)
+
+        title_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True, valign=Gtk.Align.CENTER)
+        title_box.add_css_class("title")
+        title_lbl = Gtk.Label(
+            label=title_text,
+            xalign=0,
+            ellipsize=Pango.EllipsizeMode.END,
+            single_line_mode=True,
+        )
+        title_lbl.add_css_class("title")
+        title_box.append(title_lbl)
+
+        if size_text or ver_text:
+            meta_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
+            meta_box.add_css_class("installed-meta-row")
+            sz_lbl = Gtk.Label(label=size_text, xalign=0, single_line_mode=True)
+            sz_lbl.add_css_class("subtitle")
+            self._installed_col_size_sg.add_widget(sz_lbl)
+            meta_box.append(sz_lbl)
+            if ver_text:
+                ver_lbl = Gtk.Label(
+                    label=ver_text,
+                    xalign=0,
+                    single_line_mode=True,
+                    ellipsize=Pango.EllipsizeMode.END,
+                )
+                ver_lbl.add_css_class("subtitle")
+                meta_box.append(ver_lbl)
+            title_box.append(meta_box)
+        elif not source_lbl:
+            fallback_lbl = Gtk.Label(
+                label=app.package,
+                xalign=0,
+                single_line_mode=True,
+                ellipsize=Pango.EllipsizeMode.END,
+            )
+            fallback_lbl.add_css_class("subtitle")
+            title_box.append(fallback_lbl)
+        hdr.append(title_box)
+
+        suf_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, valign=Gtk.Align.CENTER)
+        suf_box.add_css_class("suffixes")
+        if source_lbl:
+            src_lbl = Gtk.Label(
+                label=source_lbl,
+                valign=Gtk.Align.CENTER,
+                margin_end=6,
+                single_line_mode=True,
+                ellipsize=Pango.EllipsizeMode.END,
+            )
+            src_lbl.add_css_class("installed-source-label")
+            suf_box.append(src_lbl)
         badge_text, css_cls = self._origin_badge(app)
         if badge_text:
             tag = Gtk.Label(label=badge_text, valign=Gtk.Align.CENTER)
             tag.add_css_class("status-tag")
             tag.add_css_class(css_cls)
             tag.set_single_line_mode(True)
-            row.add_suffix(tag)
+            suf_box.append(tag)
 
         rm_btn = Gtk.Button(
             icon_name="user-trash-symbolic",
@@ -7210,7 +7301,10 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         rm_btn.add_css_class("circular")
         rm_btn.set_sensitive(not self.busy)
         rm_btn.connect("clicked", lambda _b, a=app: self._open_installed_remove_dialog([a]))
-        row.add_suffix(rm_btn)
+        suf_box.append(rm_btn)
+        hdr.append(suf_box)
+
+        row.set_child(hdr)
         self.installed_list.append(row)
 
     def _render_installed_apps(self) -> None:
@@ -7225,6 +7319,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         while (child := self.installed_list.get_first_child()) is not None:
             self.installed_list.remove(child)
         self._installed_rows = {}
+        self._installed_col_size_sg = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)
 
         user_cnt = sum(1 for a in self.installed_apps if _is_user_installed_app(a))
         sys_cnt = len(self.installed_apps) - user_cnt

@@ -460,7 +460,7 @@ msgstr "Snap Store"
 
 #: bin/apppilot:5033
 msgid "3rd-Party"
-msgstr "Dépôt tiers"
+msgstr "Tiers"
 
 #: bin/apppilot:5035
 msgid "Official Repo"

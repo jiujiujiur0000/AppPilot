@@ -3226,10 +3226,25 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                     win._installed_rows["local-demo"].get_subtitle(),
                     "1.0 KB  ·  1.0  ·  Local",
                 )
+                expected_sys_src = gui._host_distro_name() or "Official Repo"
                 self.assertEqual(
                     win._installed_rows["celluloid"].get_subtitle(),
-                    "2.0 KB  ·  0.27  ·  Official Repo",
+                    f"2.0 KB  ·  0.27  ·  {expected_sys_src}",
                 )
+                sys_app = win._installed_rows["celluloid"]._apppilot_app  # type: ignore[attr-defined]
+                with mock.patch.object(gui, "_host_distro_name", return_value="Ubuntu"):
+                    self.assertEqual(win._installed_app_source_label(sys_app), "Ubuntu")
+                with mock.patch.object(gui, "_host_distro_name", return_value=""):
+                    self.assertEqual(win._installed_app_source_label(sys_app), "Official Repo")
+                with (
+                    mock.patch.object(gui, "_HOST_DISTRO_NAME_CACHE", None),
+                    mock.patch.object(
+                        gui.Path,
+                        "read_text",
+                        return_value='NAME="Debian GNU/Linux"\nID=debian\n',
+                    ),
+                ):
+                    self.assertEqual(gui._host_distro_name(), "Debian")
                 self.assertEqual(
                     win._installed_rows["appimage:gui-demo"].get_subtitle(),
                     "2.0 KB  ·  1.0.0  ·  Local",
@@ -3248,6 +3263,32 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                 )
                 self.assertEqual(tags_for("snap:snap-store"), [])
                 win._set_installed_filter_mode("user")
+                # Size column stays aligned via shared SizeGroup; source sits in suffixes before badge
+                def meta_col_widths(uid: str) -> list[int]:
+                    hdr = win._installed_rows[uid].get_child()
+                    assert hdr is not None
+                    tbox = hdr.get_first_child().get_next_sibling()
+                    assert tbox is not None
+                    meta = tbox.get_last_child()
+                    assert meta is not None
+                    widths: list[int] = []
+                    col = meta.get_first_child()
+                    while col is not None:
+                        widths.append(col.measure(Gtk.Orientation.HORIZONTAL, -1).natural)
+                        col = col.get_next_sibling()
+                    return widths
+
+                w_local = meta_col_widths("local-demo")
+                w_cell = meta_col_widths("celluloid")
+                w_snap = meta_col_widths("snap:mission-center")
+                self.assertEqual(len(w_local), 2)
+                self.assertEqual(w_local[0], w_cell[0])
+                self.assertEqual(w_local[0], w_snap[0])
+                snap_hdr = win._installed_rows["snap:mission-center"].get_child()
+                assert snap_hdr is not None
+                snap_suf = snap_hdr.get_last_child()
+                assert snap_suf is not None
+                self.assertEqual(snap_suf.get_first_child().get_text(), "Snap Store")
                 self.assertEqual(
                     [gui._app_uid(a) for a in sorted(mixed, key=gui._installed_app_sort_key)],
                     [

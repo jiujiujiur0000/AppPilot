@@ -460,7 +460,7 @@ msgstr "Snap 商店"
 
 #: bin/apppilot:5033
 msgid "3rd-Party"
-msgstr "第三方源"
+msgstr "第三方"
 
 #: bin/apppilot:5035
 msgid "Official Repo"
