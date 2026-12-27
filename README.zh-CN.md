@@ -5,7 +5,8 @@
 <h1 align="center">AppPilot</h1>
 
 <p align="center">
-  <a href="README.md">English</a> · <strong>简体中文</strong>
+  <a href="README.md">English</a> · <strong>简体中文</strong> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a><br />
+  <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.es.md">Español</a> · <a href="README.ru.md">Русский</a> · <a href="README.pt-BR.md">Português (Brasil)</a>
 </p>
 
 <p align="center">
@@ -17,14 +18,11 @@
 
 ## 功能
 
-- **搜索安装**：统一搜索并安装 APT、Snap 与 Flatpak 应用，也支持输入 GitHub 仓库（`owner/repo`、HTTPS 或 SSH 链接）并一键关联本地应用更新。
-- **应用详情**：支持 Flatpak / Snap 截图轮播与大图预览、上游发布日期，以及 GitHub Releases 的 Markdown 更新日志。
-- **本地安装包**：安装 `.deb`、`.AppImage`、`.flatpakref` 和 `.flatpak`，自动预览图标。
-- **更新提醒**：集中更新 APT、Flatpak、Snap 与 GitHub Releases，按「应用程序 / 系统与依赖」分组，支持点击查看详情与单项更新，默认开启定时通知。
-- **图形化交互**：支持 `debconf` 弹窗、配置冲突对比及按需终端输入。
-- **应用管理**：筛选、搜索、卸载已安装的桌面应用。
-- **故障修复**：一键修复 `dpkg` 中断，定位锁进程。
-- **外观与语言**：支持 10 种语言及浅色 / 深色 / 跟随系统。
+- **搜索与安装**：在一处搜索并安装 APT、Flatpak、Snap 应用，或直接输入 GitHub 仓库安装并关联更新。
+- **本地安装包**：双击或拖入安装 `.deb`、`.AppImage`、`.flatpakref` 与 `.flatpak`。
+- **统一更新**：集中管理各来源应用，支持自动提醒。
+- **应用管理**：浏览、搜索并卸载已安装的桌面应用。
+- **外观与语言**：支持 10 种语言与浅色 / 深色 / 跟随系统主题。
 
 ---
 

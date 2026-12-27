@@ -5,7 +5,8 @@
 <h1 align="center">AppPilot</h1>
 
 <p align="center">
-  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a>
+  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a><br />
+  <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.es.md">Español</a> · <a href="README.ru.md">Русский</a> · <a href="README.pt-BR.md">Português (Brasil)</a>
 </p>
 
 <p align="center">
@@ -17,14 +18,11 @@
 
 ## Features
 
-- **Search & Install**: Find and install APT, Snap, and Flatpak apps, or enter a GitHub repo (`owner/repo`, HTTPS, or SSH link) and link local apps for updates.
-- **App Details**: Screenshot carousel with lightbox preview (Flatpak / Snap), release dates, and rendered Markdown notes for GitHub Releases.
-- **Local Packages**: Install `.deb`, `.AppImage`, `.flatpakref`, and `.flatpak` with icon preview.
-- **Updates & Alerts**: Update APT, Flatpak, Snap, and GitHub Releases together, grouped by Applications and System & Dependencies, with row-click details and background alerts on by default.
-- **Native Prompts**: Handles `debconf` dialogs, conffile diffs, and TTY input when needed.
-- **App Management**: Browse, filter, search, and uninstall installed desktop apps.
-- **Recovery**: One-click `dpkg` repair and lock-holder checks.
-- **Themes & Languages**: 10 languages with Light / Dark / System themes.
+- **Search & Install**: Find and install APT, Flatpak, and Snap apps, or paste a GitHub repo to install and track updates.
+- **Local Packages**: Install `.deb`, `.AppImage`, `.flatpakref`, and `.flatpak` files directly.
+- **Unified Updates**: Manage updates from all sources in one place with automatic alerts.
+- **App Management**: Browse, search, and uninstall installed desktop apps.
+- **Themes & Languages**: 10 languages with Light, Dark, and System themes.
 
 ---
 
