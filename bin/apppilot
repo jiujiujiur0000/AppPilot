@@ -659,6 +659,16 @@ button.search-install-btn {
     font-size: 0.88em;
     font-weight: 600;
 }
+.search-status-pill {
+    border-radius: 9999px;
+    min-height: 0;
+    min-width: 36px;
+    padding: 5px 14px;
+    font-size: 0.88em;
+    font-weight: 500;
+    background: alpha(currentColor, 0.08);
+    color: alpha(currentColor, 0.72);
+}
 button.menu-flat-item {
     background: transparent;
     box-shadow: none;
@@ -5137,11 +5147,13 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                         assets_map[uid] = (rel, asset)
                         if asset.kind == "deb":
                             deb_cands.extend(upd_mod.github_asset_candidate_names(asset.name, rel.repo))
-                        sub_parts = [rel.repo]
+                        sub_parts: list[str] = []
                         if rel.version:
                             sub_parts.append(f"v{rel.version}")
                         if asset.size_text:
                             sub_parts.append(asset.size_text)
+                        if not sub_parts:
+                            sub_parts.append(rel.repo)
                         sub = "  ·  ".join(sub_parts)
                         items.append(
                             srch_mod.SearchResult(
@@ -5385,6 +5397,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.search_results_list.set_visible(True)
 
         by_key, installed_keys = self._installed_lookup_maps()
+        self._search_action_sg = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)
         pending_snap_icons: list[tuple[srch.SearchResult, Gtk.Image]] = []
         kind_badges = {
             "deb": ("deb", "tag-neutral"),
@@ -5452,8 +5465,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             )
             if is_row_installed:
                 inst_lbl = Gtk.Label(label=_("Installed"), valign=Gtk.Align.CENTER)
-                inst_lbl.add_css_class("status-pill-muted")
-                inst_lbl.add_css_class("caption")
+                inst_lbl.add_css_class("search-status-pill")
+                self._search_action_sg.add_widget(inst_lbl)
                 row.add_suffix(inst_lbl)
             else:
                 btn_label = _("Update") if gh_state == "update" else _("Install")
@@ -5462,6 +5475,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 btn.add_css_class("suggested-action")
                 btn.set_sensitive(not self.busy)
                 btn.connect("clicked", lambda _b, it=item: self._on_search_install_clicked(it))
+                self._search_action_sg.add_widget(btn)
                 row.add_suffix(btn)
 
             self.search_results_list.append(row)
