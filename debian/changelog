@@ -1,3 +1,13 @@
+apppilot (0.7.7-1) unstable; urgency=medium
+
+  * 新增：零后端 GitHub Releases 支持，搜索栏支持 `owner/repo`、HTTPS 与 SSH 仓库链接，自动匹配本机架构与发行版 `.deb` / `.AppImage` 资产并接入「更新」页并发检查（支持 `ETag` 缓存与本地 `github_sources.json` 持久化）
+  * 新增：详情页「来源」行支持本地已安装 `.deb` / `.AppImage` 一键「关联更新」与「解除关联」（自绘横向链条 Cairo 图标、无接缝 `box-shadow` 胶囊按钮），并同步显示「已关联更新 / 未关联更新」状态
+  * 新增：GitHub 详情页「更新说明」内置零依赖轻量 Markdown → Pango 富文本渲染（支持标题、列表、任务清单、引用、代码块、行内格式与安全 `http`/`https` 可点击链接）
+  * 修复：「已安装」页支持识别 `postinst` / `xdg-desktop-menu` 注册的 `.desktop` 应用（如 `jpackage` 类 `/opt` 应用），避免 `dpkg-query` 未覆盖 `.desktop` 归属时漏扫，且清理失效 GitHub 关联前先复查 `dpkg` 真实安装状态
+  * 优化：「已安装」页搜索统一复用 GitHub 链接归一化逻辑，支持粘贴 SSH/HTTPS/`owner/repo` 链接与搜索 `github` 关键词（未关联应用支持按归一化仓库名兜底匹配）
+
+ -- ren_pingjing <1458858779@qq.com>  Sun, 27 Dec 2026 18:13:58 +0800
+
 apppilot (0.7.6-1) unstable; urgency=medium
 
   * 新增：「更新」页按「应用」和「系统与依赖」分组展示待更新项
