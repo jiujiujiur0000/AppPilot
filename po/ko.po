@@ -296,6 +296,9 @@ msgstr "릴리스 노트"
 msgid "Released"
 msgstr "출시일"
 
+msgid "Screenshots"
+msgstr "스크린샷"
+
 #: bin/apppilot:3414
 msgid "Operation Log"
 msgstr "작업 로그"

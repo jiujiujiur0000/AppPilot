@@ -23,7 +23,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 
@@ -494,6 +494,103 @@ def _file_nonempty(path: Path) -> bool:
         return False
 
 
+MAX_SCREENSHOT_BYTES = 8 * 1024 * 1024
+MAX_SCREENSHOTS = 6
+
+
+def screenshot_cache_dir() -> Path:
+    cache_home = os.environ.get("XDG_CACHE_HOME", "").strip()
+    base = Path(cache_home) if cache_home else Path.home() / ".cache"
+    return base / "apppilot" / "screenshots"
+
+
+def screenshot_cache_path(url: str) -> Path:
+    digest = hashlib.sha256(url.encode("utf-8")).hexdigest()[:20]
+    ext = os.path.splitext(urllib.parse.urlparse(url).path)[1].lower()
+    if ext not in (".png", ".jpg", ".jpeg", ".webp", ".gif"):
+        ext = ".img"
+    return screenshot_cache_dir() / f"{digest}{ext}"
+
+
+def _is_safe_screenshot_payload(data: bytes, content_type: str = "") -> bool:
+    if not data:
+        return False
+    if data.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF8")):
+        return True
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return True
+    ct = (content_type or "").split(";", 1)[0].strip().lower()
+    return ct in ("image/png", "image/jpeg", "image/webp", "image/gif")
+
+
+def download_app_screenshot(url: str, *, timeout: float = 10.0) -> str:
+    """Download a raster screenshot over public HTTPS and return its local cached path."""
+    if not url or not _is_public_https_url(url):
+        return ""
+    dest = screenshot_cache_path(url)
+    if _file_nonempty(dest):
+        return str(dest)
+    tmp_path = dest.with_suffix(dest.suffix + f".tmp.{os.getpid()}.{threading.get_ident()}")
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        req = urllib.request.Request(url, headers={"User-Agent": "AppPilot"})
+        opener = urllib.request.build_opener(_HttpsOnlyRedirectHandler())
+        with opener.open(req, timeout=timeout) as resp:
+            ctype = resp.headers.get("Content-Type", "") if getattr(resp, "headers", None) else ""
+            data = resp.read(MAX_SCREENSHOT_BYTES + 1)
+        if not data or len(data) > MAX_SCREENSHOT_BYTES or not _is_safe_screenshot_payload(data, ctype):
+            return ""
+        tmp_path.write_bytes(data)
+        os.replace(tmp_path, dest)
+        return str(dest)
+    except (OSError, urllib.error.URLError, http.client.HTTPException, ValueError):
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return ""
+
+
+def fetch_snap_screenshot_urls(package: str, *, timeout: float = 8.0) -> list[tuple[str, str]]:
+    """Fetch screenshot URLs for a Snap package from the Snap Store v2 API."""
+    pkg = (package or "").strip()
+    if not pkg or not _SAFE_PKG_RE.match(pkg):
+        return []
+    url = f"https://api.snapcraft.io/v2/snaps/info/{urllib.parse.quote(pkg, safe='')}?fields=media"
+    if not _is_public_https_url(url):
+        return []
+    req = urllib.request.Request(
+        url,
+        headers={
+            "Snap-Device-Series": "16",
+            "User-Agent": "AppPilot",
+        },
+    )
+    try:
+        opener = urllib.request.build_opener(_HttpsOnlyRedirectHandler())
+        with opener.open(req, timeout=timeout) as resp:
+            raw = resp.read(512 * 1024)
+        payload = json.loads(raw.decode("utf-8"))
+    except (OSError, urllib.error.URLError, http.client.HTTPException, ValueError, json.JSONDecodeError):
+        return []
+    media = (payload.get("snap") or {}).get("media") if isinstance(payload, dict) else None
+    if not isinstance(media, list):
+        return []
+    out: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for entry in media:
+        if not isinstance(entry, dict) or entry.get("type") != "screenshot":
+            continue
+        img_url = str(entry.get("url") or "").strip()
+        if not img_url or img_url in seen or not _is_public_https_url(img_url):
+            continue
+        seen.add(img_url)
+        out.append((img_url, img_url))
+        if len(out) >= MAX_SCREENSHOTS:
+            break
+    return out
+
+
 def download_snap_icon(icon_url: str, *, timeout: float = 8.0) -> str:
     if not icon_url or not _is_public_https_url(icon_url):
         return ""
@@ -911,6 +1008,7 @@ class AppDetails:
     installed_size: str = ""
     confinement: str = ""
     release_date: str = ""
+    screenshots: list[tuple[str, str]] = field(default_factory=list)
     error: str = ""
 
 
@@ -1286,6 +1384,48 @@ def parse_flatpak_appstream_component(
         if len(parts) >= 3:
             arch = parts[2].strip()
 
+    screenshots: list[tuple[str, str]] = []
+    ss_el = root.find("screenshots")
+    if ss_el is not None:
+        shots = sorted(
+            ss_el.findall("screenshot"),
+            key=lambda el: (0 if el.attrib.get("type") == "default" else 1),
+        )
+        for shot in shots:
+            cands: list[tuple[str, int, str]] = []
+            for img in shot.findall("image"):
+                u = (img.text or "").strip()
+                if not u or not _is_public_https_url(u):
+                    continue
+                img_type = img.attrib.get("type", "").strip().lower()
+                w_raw = img.attrib.get("width", "").strip()
+                w = int(w_raw) if w_raw.isdigit() else 0
+                cands.append((img_type, w, u))
+            if not cands:
+                continue
+            thumbs = [(w, u) for t, w, u in cands if t == "thumbnail"]
+            sources = [(w, u) for t, w, u in cands if t == "source"]
+            if thumbs:
+                mid = [item for item in thumbs if 500 <= item[0] <= 1100]
+                thumb_url = (
+                    min(mid, key=lambda x: abs(x[0] - 752))[1]
+                    if mid
+                    else max(thumbs, key=lambda x: x[0])[1]
+                )
+            elif sources:
+                thumb_url = sources[0][1]
+            else:
+                thumb_url = cands[0][2]
+            if sources:
+                full_url = sources[0][1]
+            elif thumbs:
+                full_url = max(thumbs, key=lambda x: x[0])[1]
+            else:
+                full_url = thumb_url
+            screenshots.append((thumb_url, full_url))
+            if len(screenshots) >= MAX_SCREENSHOTS:
+                break
+
     return AppDetails(
         pkg_kind="flatpak",
         package=comp_id or package,
@@ -1298,6 +1438,7 @@ def parse_flatpak_appstream_component(
         license=lic,
         homepage=homepage,
         release_date=release_date,
+        screenshots=screenshots,
     )
 
 

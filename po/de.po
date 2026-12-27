@@ -296,6 +296,9 @@ msgstr "Versionshinweise"
 msgid "Released"
 msgstr "Veröffentlicht"
 
+msgid "Screenshots"
+msgstr "Bildschirmfotos"
+
 #: bin/apppilot:3414
 msgid "Operation Log"
 msgstr "Vorgangsprotokoll"

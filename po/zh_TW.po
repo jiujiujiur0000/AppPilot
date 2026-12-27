@@ -296,6 +296,9 @@ msgstr "更新說明"
 msgid "Released"
 msgstr "發布日期"
 
+msgid "Screenshots"
+msgstr "應用截圖"
+
 #: bin/apppilot:3414
 msgid "Operation Log"
 msgstr "操作日誌"

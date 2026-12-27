@@ -632,6 +632,67 @@ THEME_SWATCH_CSS = """
 .search-detail-desc-card {
     padding: 14px 16px;
 }
+.screenshot-thumb-btn {
+    padding: 0;
+    border-radius: 10px;
+    border: none;
+    background: alpha(currentColor, 0.05);
+    box-shadow: inset 0 0 0 1px alpha(currentColor, 0.12);
+    transition: box-shadow 140ms ease, opacity 140ms ease;
+}
+.screenshot-thumb-btn:hover {
+    box-shadow: inset 0 0 0 1px alpha(@accent_color, 0.55);
+}
+.screenshot-thumb-btn:active {
+    opacity: 0.9;
+}
+.screenshot-counter-pill {
+    padding: 2px 10px;
+    border-radius: 9999px;
+    background: alpha(currentColor, 0.08);
+    font-size: 0.85em;
+    font-weight: 500;
+}
+button.screenshot-nav-btn {
+    min-width: 32px;
+    min-height: 32px;
+    padding: 0;
+    border-radius: 9999px;
+    border: none;
+    background: @card_bg_color;
+    box-shadow: inset 0 0 0 1px alpha(currentColor, 0.14);
+    transition: background-color 140ms ease, box-shadow 140ms ease, opacity 140ms ease;
+}
+button.screenshot-nav-btn:hover:not(:disabled) {
+    background: alpha(currentColor, 0.05);
+    box-shadow: inset 0 0 0 1px alpha(currentColor, 0.24);
+}
+button.screenshot-nav-btn:active:not(:disabled) {
+    background: alpha(currentColor, 0.10);
+}
+button.screenshot-nav-btn:disabled {
+    opacity: 0.35;
+}
+button.screenshot-dot {
+    min-width: 7px;
+    min-height: 7px;
+    padding: 0;
+    border-radius: 9999px;
+    border: none;
+    background: alpha(currentColor, 0.22);
+    transition: background-color 140ms ease;
+}
+button.screenshot-dot:hover {
+    background: alpha(currentColor, 0.42);
+}
+button.screenshot-dot.active {
+    background: alpha(currentColor, 0.78);
+}
+.screenshot-placeholder {
+    border-radius: 10px;
+    background: alpha(currentColor, 0.04);
+    box-shadow: inset 0 0 0 1px alpha(currentColor, 0.09);
+}
 button.search-detail-link-btn {
     border-radius: 9999px;
     min-height: 0;
@@ -3305,6 +3366,13 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._search_detail_return_page = "search"
         self._search_detail_loading = False
         self._search_detail_seq = 0
+        self._search_detail_screenshots_key: tuple[int, str, str] | None = None
+        self._search_detail_screenshots_loaded: list[tuple[str, str]] = []
+        self._search_detail_screenshots_started = False
+        self._search_detail_ss_index = 0
+        self._search_detail_ss_slides: list[Gtk.Widget] = []
+        self._search_detail_ss_dot_btns: list[Gtk.Button] = []
+        self._snap_screenshots_cache: dict[str, list[tuple[str, str]]] = {}
         self._app_details_cache: dict[tuple[str, str, str, str], srch.AppDetails] = {}
         self._flatpak_index_warmed = False
         self._github_search_assets: dict[str, tuple[upd.GitHubRelease, upd.GitHubAsset]] = {}
@@ -5276,7 +5344,55 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._sync_search_loading_ui()
         self._render_search_results()
         self._prewarm_top_deb_details(seq, self.search_results)
+        self._prewarm_search_screenshots(seq, self.search_results)
         return False
+
+    def _prewarm_search_screenshots(self, seq: int, items: list[srch.SearchResult]) -> None:
+        targets: list[srch.SearchResult] = []
+        for it in items:
+            if it.pkg_kind in ("flatpak", "snap"):
+                targets.append(it)
+                if len(targets) >= 8:
+                    break
+        if not targets:
+            return
+        lang = self._installed_scan_lang() or ""
+
+        def worker() -> None:
+            from concurrent.futures import ThreadPoolExecutor
+
+            srch_mod = _get_srch()
+
+            def warm_one(it: srch.SearchResult) -> None:
+                if seq != self._search_seq:
+                    return
+                try:
+                    shots: list[tuple[str, str]]
+                    if it.pkg_kind == "flatpak":
+                        cached_det = it.cached_details or self._app_details_cache.get(
+                            self._detail_cache_key(it, lang)
+                        )
+                        if cached_det is None:
+                            cached_det = srch_mod.lookup_flatpak_appstream_details(
+                                it.package, remote=it.origin, lang=lang
+                            )
+                        shots = list(cached_det.screenshots) if cached_det else []
+                    else:
+                        cached_ss = self._snap_screenshots_cache.get(it.package)
+                        if cached_ss is None:
+                            cached_ss = srch_mod.fetch_snap_screenshot_urls(it.package)
+                            self._snap_screenshots_cache[it.package] = cached_ss
+                        shots = list(cached_ss)
+                    if not shots or seq != self._search_seq:
+                        return
+                    srch_mod.download_app_screenshot(shots[0][0])
+                except Exception:  # noqa: BLE001
+                    return
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                list(pool.map(warm_one, targets))
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def _match_github_item_installed(
         self,
@@ -5564,9 +5680,13 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         threading.Thread(target=worker, daemon=True).start()
 
     def _build_search_detail_page(self) -> Gtk.Box:
-        self.search_detail_scroll = Gtk.ScrolledWindow(vexpand=True)
+        self.search_detail_scroll = Gtk.ScrolledWindow(
+            vexpand=True,
+            hscrollbar_policy=Gtk.PolicyType.NEVER,
+        )
         clamp = Adw.Clamp(
             maximum_size=CONTENT_MAX_WIDTH,
+            tightening_threshold=CONTENT_MAX_WIDTH,
             margin_top=14,
             margin_bottom=24,
             margin_start=18,
@@ -5657,6 +5777,70 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.search_detail_loading_box.set_visible(False)
         content.append(self.search_detail_loading_box)
 
+        self.search_detail_screenshots_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.search_detail_screenshots_box.set_size_request(-1, 339)
+        self.search_detail_ss_placeholder = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            halign=Gtk.Align.CENTER,
+            valign=Gtk.Align.CENTER,
+        )
+        self.search_detail_ss_placeholder.set_size_request(480, 324)
+        self.search_detail_ss_placeholder.add_css_class("screenshot-placeholder")
+        self.search_detail_ss_spinner = Gtk.Spinner(
+            halign=Gtk.Align.CENTER,
+            valign=Gtk.Align.CENTER,
+            vexpand=True,
+        )
+        self.search_detail_ss_spinner.set_size_request(24, 24)
+        self.search_detail_ss_placeholder.append(self.search_detail_ss_spinner)
+        self.search_detail_ss_placeholder.set_visible(False)
+        self.search_detail_screenshots_box.append(self.search_detail_ss_placeholder)
+
+        self.search_detail_ss_row = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL, spacing=10, valign=Gtk.Align.CENTER
+        )
+        ss_row = self.search_detail_ss_row
+        self.search_detail_screenshots_stack = Gtk.Stack(
+            transition_type=Gtk.StackTransitionType.SLIDE_LEFT_RIGHT,
+            transition_duration=240,
+            hexpand=True,
+            hhomogeneous=True,
+            vhomogeneous=False,
+        )
+        self.search_detail_screenshots_stack.set_size_request(-1, 324)
+
+        self.search_detail_ss_prev_btn = Gtk.Button(
+            icon_name="go-previous-symbolic",
+            valign=Gtk.Align.CENTER,
+        )
+        self.search_detail_ss_prev_btn.add_css_class("screenshot-nav-btn")
+        self.search_detail_ss_prev_btn.set_visible(False)
+        self.search_detail_ss_prev_btn.connect("clicked", lambda _b: self._scroll_screenshots_by(-1))
+
+        self.search_detail_ss_next_btn = Gtk.Button(
+            icon_name="go-next-symbolic",
+            valign=Gtk.Align.CENTER,
+        )
+        self.search_detail_ss_next_btn.add_css_class("screenshot-nav-btn")
+        self.search_detail_ss_next_btn.set_visible(False)
+        self.search_detail_ss_next_btn.connect("clicked", lambda _b: self._scroll_screenshots_by(1))
+
+        ss_row.append(self.search_detail_ss_prev_btn)
+        ss_row.append(self.search_detail_screenshots_stack)
+        ss_row.append(self.search_detail_ss_next_btn)
+        self.search_detail_screenshots_box.append(ss_row)
+
+        self.search_detail_ss_dots = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL,
+            spacing=8,
+            halign=Gtk.Align.CENTER,
+            valign=Gtk.Align.CENTER,
+        )
+        self.search_detail_ss_dots.set_visible(False)
+        self.search_detail_screenshots_box.append(self.search_detail_ss_dots)
+        self.search_detail_screenshots_box.set_visible(False)
+        content.append(self.search_detail_screenshots_box)
+
         self.search_detail_info_group = Adw.PreferencesGroup(title=_("Package Information"))
         self.search_detail_row_pkg_id = self._make_info_row(_("Package ID"))
         self.search_detail_row_version = self._make_info_row(_("Version"))
@@ -5720,7 +5904,12 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         desc_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         desc_card.add_css_class("card")
         desc_card.add_css_class("search-detail-desc-card")
-        self.search_detail_desc_label = Gtk.Label(xalign=0, wrap=True, selectable=True)
+        self.search_detail_desc_label = Gtk.Label(
+            xalign=0,
+            wrap=True,
+            wrap_mode=Pango.WrapMode.WORD_CHAR,
+            selectable=True,
+        )
         self.search_detail_desc_label.connect(
             "activate-link",
             lambda _lbl, uri: (self._open_safe_url(uri), True)[1],
@@ -5885,6 +6074,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                         installed_size=remote.installed_size or base.installed_size,
                         confinement=remote.confinement or base.confinement,
                         release_date=remote.release_date or base.release_date,
+                        screenshots=remote.screenshots or base.screenshots,
                     )
                     GLib.idle_add(self._on_search_detail_loaded, seq, merged)
 
@@ -6097,6 +6287,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         any_info |= self._set_detail_info_row(self.search_detail_row_homepage, homepage_val)
         self.search_detail_info_group.set_visible(any_info)
 
+        self._sync_search_detail_screenshots(item, details)
         desc = details.description.strip() if details and details.description else ""
         is_gh = item.pkg_kind == "github"
         self.search_detail_desc_group.set_title(_("Release Notes") if is_gh else _("Details"))
@@ -6115,11 +6306,306 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self.search_detail_desc_label.set_text(desc)
         self.search_detail_desc_group.set_visible(bool(desc))
 
+    def _update_screenshot_nav_buttons(self) -> None:
+        n_pages = len(self._search_detail_ss_slides)
+        has_multi = self.search_detail_screenshots_box.get_visible() and n_pages > 1
+        idx = max(0, min(max(0, n_pages - 1), self._search_detail_ss_index))
+        self._search_detail_ss_index = idx
+        self.search_detail_ss_prev_btn.set_visible(has_multi)
+        self.search_detail_ss_next_btn.set_visible(has_multi)
+        self.search_detail_ss_dots.set_visible(has_multi)
+        self.search_detail_ss_prev_btn.set_sensitive(has_multi and idx > 0)
+        self.search_detail_ss_next_btn.set_sensitive(has_multi and idx < n_pages - 1)
+        for i, dot in enumerate(self._search_detail_ss_dot_btns):
+            if i == idx:
+                dot.add_css_class("active")
+            else:
+                dot.remove_css_class("active")
+
+    def _select_screenshot_slide(self, target_idx: int) -> None:
+        n_pages = len(self._search_detail_ss_slides)
+        if n_pages == 0:
+            return
+        idx = max(0, min(n_pages - 1, target_idx))
+        self._search_detail_ss_index = idx
+        self.search_detail_screenshots_stack.set_visible_child(self._search_detail_ss_slides[idx])
+        self._update_screenshot_nav_buttons()
+
+    def _scroll_screenshots_by(self, direction: int) -> None:
+        n_pages = len(self._search_detail_ss_slides)
+        if n_pages <= 1:
+            return
+        target_idx = max(0, min(n_pages - 1, self._search_detail_ss_index + direction))
+        if target_idx == self._search_detail_ss_index:
+            return
+        self._select_screenshot_slide(target_idx)
+
+    def _clear_search_detail_screenshots(self) -> None:
+        self._search_detail_screenshots_key = None
+        self._search_detail_screenshots_loaded = []
+        self._search_detail_screenshots_started = False
+        self._search_detail_ss_index = 0
+        for slide in self._search_detail_ss_slides:
+            self.search_detail_screenshots_stack.remove(slide)
+        self._search_detail_ss_slides = []
+        while (child := self.search_detail_ss_dots.get_first_child()) is not None:
+            self.search_detail_ss_dots.remove(child)
+        self._search_detail_ss_dot_btns = []
+        self.search_detail_ss_spinner.stop()
+        self.search_detail_ss_placeholder.set_visible(False)
+        self.search_detail_ss_row.set_visible(False)
+        self.search_detail_screenshots_box.set_visible(False)
+        self._update_screenshot_nav_buttons()
+
+    def _finish_screenshots_load(self, seq: int) -> bool:
+        if seq != self._search_detail_seq:
+            return False
+        self.search_detail_ss_spinner.stop()
+        self.search_detail_ss_placeholder.set_visible(False)
+        if not self._search_detail_ss_slides:
+            self.search_detail_ss_row.set_visible(False)
+            self.search_detail_screenshots_box.set_visible(False)
+        return False
+
+    def _show_screenshot_placeholder(self) -> None:
+        if not self._search_detail_ss_slides:
+            self.search_detail_ss_row.set_visible(False)
+            self.search_detail_ss_placeholder.set_visible(True)
+            self.search_detail_ss_spinner.start()
+            self.search_detail_screenshots_box.set_visible(True)
+
+    def _append_screenshot_thumb(self, seq: int, thumb_path: str, full_url: str) -> bool:
+        if seq != self._search_detail_seq or not os.path.isfile(thumb_path):
+            return False
+        try:
+            gdk_pixbuf = _get_gdk_pixbuf()
+            pixbuf = gdk_pixbuf.Pixbuf.new_from_file(thumb_path)
+            w = pixbuf.get_width()
+            h = pixbuf.get_height()
+            if w <= 0 or h <= 0:
+                return False
+            tex = _pixbuf_to_texture(pixbuf)
+            if tex is None:
+                return False
+        except (GLib.Error, OSError):
+            return False
+        max_w, max_h = 600, 320
+        scale = min(max_w / w, max_h / h)
+        disp_w = max(120, round(w * scale))
+        disp_h = max(90, round(h * scale))
+        pic = Gtk.Picture(paintable=tex, content_fit=Gtk.ContentFit.CONTAIN, can_shrink=True)
+        pic.set_size_request(disp_w, disp_h)
+        idx = len(self._search_detail_screenshots_loaded)
+        self._search_detail_screenshots_loaded.append((thumb_path, full_url))
+        btn = Gtk.Button(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, overflow=Gtk.Overflow.HIDDEN)
+        btn.add_css_class("screenshot-thumb-btn")
+        btn.set_child(pic)
+        btn.connect(
+            "clicked",
+            lambda _b, i=idx: self._open_screenshot_lightbox(list(self._search_detail_screenshots_loaded), i),
+        )
+        clamp = Adw.Clamp(
+            maximum_size=disp_w,
+            tightening_threshold=disp_w,
+            halign=Gtk.Align.CENTER,
+            valign=Gtk.Align.CENTER,
+        )
+        clamp.set_child(btn)
+        slide = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, halign=Gtk.Align.FILL, valign=Gtk.Align.CENTER)
+        slide.append(clamp)
+        self._search_detail_ss_slides.append(slide)
+        self.search_detail_screenshots_stack.add_named(slide, f"shot-{idx}")
+        dot = Gtk.Button(valign=Gtk.Align.CENTER)
+        dot.add_css_class("screenshot-dot")
+        dot.connect("clicked", lambda _b, i=idx: self._select_screenshot_slide(i))
+        self._search_detail_ss_dot_btns.append(dot)
+        self.search_detail_ss_dots.append(dot)
+        if idx == 0:
+            self.search_detail_screenshots_stack.set_visible_child(slide)
+        self.search_detail_ss_spinner.stop()
+        self.search_detail_ss_placeholder.set_visible(False)
+        self.search_detail_ss_row.set_visible(True)
+        self.search_detail_screenshots_box.set_visible(True)
+        self._update_screenshot_nav_buttons()
+        return False
+
+    def _dispatch_screenshot_downloads(self, seq: int, shots: list[tuple[str, str]]) -> None:
+        srch_mod = _get_srch()
+        pending: list[tuple[str, str]] = []
+        for thumb_url, full_url in shots:
+            cached_path = srch_mod.screenshot_cache_path(thumb_url)
+            if cached_path.is_file() and cached_path.stat().st_size > 0:
+                self._append_screenshot_thumb(seq, str(cached_path), full_url)
+            else:
+                pending.append((thumb_url, full_url))
+        if not pending:
+            self._finish_screenshots_load(seq)
+            return
+        if not self._search_detail_ss_slides:
+            self._show_screenshot_placeholder()
+
+        def dl_worker() -> None:
+            from concurrent.futures import ThreadPoolExecutor
+
+            def fetch_one(pair: tuple[str, str]) -> None:
+                if seq != self._search_detail_seq:
+                    return
+                local_path = srch_mod.download_app_screenshot(pair[0])
+                if local_path:
+                    GLib.idle_add(self._append_screenshot_thumb, seq, local_path, pair[1])
+
+            with ThreadPoolExecutor(max_workers=3) as pool:
+                list(pool.map(fetch_one, pending))
+            GLib.idle_add(self._finish_screenshots_load, seq)
+
+        threading.Thread(target=dl_worker, daemon=True).start()
+
+    def _sync_search_detail_screenshots(
+        self,
+        item: srch.SearchResult,
+        details: srch.AppDetails | None,
+    ) -> None:
+        key = (self._search_detail_seq, item.pkg_kind, item.package)
+        if key != self._search_detail_screenshots_key:
+            self._clear_search_detail_screenshots()
+            self._search_detail_screenshots_key = key
+        if item.pkg_kind not in ("flatpak", "snap"):
+            return
+        if self._search_detail_screenshots_started:
+            return
+        seq = self._search_detail_seq
+        if item.pkg_kind == "flatpak":
+            if details is None:
+                return
+            shots = list(details.screenshots or ())
+            self._search_detail_screenshots_started = True
+            if shots:
+                self._dispatch_screenshot_downloads(seq, shots)
+            return
+
+        # Snap: reuse cached screenshot URLs when available; otherwise show placeholder & query API
+        self._search_detail_screenshots_started = True
+        pkg = item.package
+        cached_shots = self._snap_screenshots_cache.get(pkg)
+        if cached_shots is not None:
+            if cached_shots:
+                self._dispatch_screenshot_downloads(seq, list(cached_shots))
+            return
+
+        self._show_screenshot_placeholder()
+
+        def snap_ss_worker() -> None:
+            srch_mod = _get_srch()
+            shots = srch_mod.fetch_snap_screenshot_urls(pkg)
+            self._snap_screenshots_cache[pkg] = shots
+            if seq != self._search_detail_seq:
+                return
+            if not shots:
+                GLib.idle_add(self._finish_screenshots_load, seq)
+                return
+            GLib.idle_add(lambda s=shots: (self._dispatch_screenshot_downloads(seq, s), False)[1])
+
+        threading.Thread(target=snap_ss_worker, daemon=True).start()
+
+    def _open_screenshot_lightbox(self, shots: list[tuple[str, str]], start_idx: int = 0) -> None:
+        if not shots:
+            return
+        idx = max(0, min(len(shots) - 1, start_idx))
+        dlg = Adw.Dialog(
+            title=self.search_detail_title.get_text() or _("Screenshots"),
+            can_close=True,
+            content_width=860,
+            content_height=560,
+        )
+        toolbar = Adw.ToolbarView()
+        hdr = Adw.HeaderBar()
+        counter = Gtk.Label(valign=Gtk.Align.CENTER)
+        counter.add_css_class("screenshot-counter-pill")
+        if len(shots) > 1:
+            hdr.pack_start(counter)
+        toolbar.add_top_bar(hdr)
+
+        overlay = Gtk.Overlay(vexpand=True, hexpand=True)
+        pic = Gtk.Picture(
+            content_fit=Gtk.ContentFit.CONTAIN,
+            can_shrink=True,
+            margin_start=16,
+            margin_end=16,
+            margin_top=8,
+            margin_bottom=16,
+        )
+        overlay.set_child(pic)
+
+        state = {"idx": idx, "req": 0}
+
+        def apply_tex(req_id: int, path: str) -> bool:
+            if req_id != state["req"] or not os.path.isfile(path):
+                return False
+            try:
+                gdk_pixbuf = _get_gdk_pixbuf()
+                pixbuf = gdk_pixbuf.Pixbuf.new_from_file(path)
+                tex = _pixbuf_to_texture(pixbuf)
+                if tex is not None:
+                    pic.set_paintable(tex)
+            except (GLib.Error, OSError):
+                pass
+            return False
+
+        def show_shot(new_idx: int) -> None:
+            state["idx"] = new_idx % len(shots)
+            state["req"] += 1
+            cur_req = state["req"]
+            thumb_path, full_url = shots[state["idx"]]
+            counter.set_text(f"{state['idx'] + 1} / {len(shots)}")
+            apply_tex(cur_req, thumb_path)
+            if full_url:
+                srch_mod = _get_srch()
+                cached_full = srch_mod.screenshot_cache_path(full_url)
+                if cached_full.is_file() and cached_full.stat().st_size > 0:
+                    if str(cached_full) != thumb_path:
+                        apply_tex(cur_req, str(cached_full))
+                else:
+                    def load_full(url: str = full_url, rid: int = cur_req) -> None:
+                        local = srch_mod.download_app_screenshot(url)
+                        if local:
+                            GLib.idle_add(apply_tex, rid, local)
+
+                    threading.Thread(target=load_full, daemon=True).start()
+
+        if len(shots) > 1:
+            prev_btn = Gtk.Button(
+                icon_name="go-previous-symbolic",
+                halign=Gtk.Align.START,
+                valign=Gtk.Align.CENTER,
+                margin_start=12,
+            )
+            prev_btn.add_css_class("osd")
+            prev_btn.add_css_class("circular")
+            prev_btn.connect("clicked", lambda _b: show_shot(state["idx"] - 1))
+            overlay.add_overlay(prev_btn)
+
+            next_btn = Gtk.Button(
+                icon_name="go-next-symbolic",
+                halign=Gtk.Align.END,
+                valign=Gtk.Align.CENTER,
+                margin_end=12,
+            )
+            next_btn.add_css_class("osd")
+            next_btn.add_css_class("circular")
+            next_btn.connect("clicked", lambda _b: show_shot(state["idx"] + 1))
+            overlay.add_overlay(next_btn)
+
+        toolbar.set_content(overlay)
+        dlg.set_child(toolbar)
+        show_shot(idx)
+        dlg.present(self)
+
     def _on_search_detail_back_clicked(self, _btn: Gtk.Button | None) -> None:
         if self.busy:
             return
         target = self._search_detail_return_page if self._search_detail_return_page in ("search", "installed") else "search"
         self._search_detail_seq += 1
+        self._clear_search_detail_screenshots()
         self._search_detail_loading = False
         self._search_detail_item = None
         self._search_detail_data = None

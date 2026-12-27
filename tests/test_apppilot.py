@@ -5018,6 +5018,16 @@ class TestRepoSearch(unittest.TestCase):
             b'<name xml:lang="de">Code DE</name>'
             b'<summary>Fast editor</summary>'
             b'<releases><release type="stable" version="2.4" timestamp="1797897600"/></releases>'
+            b'<screenshots>'
+            b'<screenshot type="default">'
+            b'<image type="source" width="1600" height="1000">https://dl.flathub.org/a/orig.png</image>'
+            b'<image type="thumbnail" width="752" height="470">https://dl.flathub.org/a/752.png</image>'
+            b'<image type="thumbnail" width="224" height="140">https://dl.flathub.org/a/224.png</image>'
+            b'</screenshot>'
+            b'<screenshot>'
+            b'<image type="source">http://insecure.example.com/bad.png</image>'
+            b'</screenshot>'
+            b'</screenshots>'
             b'</component>'
             b'<component type="addon"><id>org.example.Addon</id><name>Code Addon</name></component>'
             b'</components>'
@@ -5039,6 +5049,15 @@ class TestRepoSearch(unittest.TestCase):
         )
         assert comp_det is not None
         self.assertEqual(comp_det.release_date, "2026-12-22")
+        self.assertEqual(
+            comp_det.screenshots,
+            [("https://dl.flathub.org/a/752.png", "https://dl.flathub.org/a/orig.png")],
+        )
+        # Screenshot payload guard allows raster images and rejects SVG/HTML
+        self.assertTrue(srch._is_safe_screenshot_payload(b"\x89PNG\r\n\x1a\n123"))
+        self.assertTrue(srch._is_safe_screenshot_payload(b"\xff\xd8\xff\xe0abc"))
+        self.assertFalse(srch._is_safe_screenshot_payload(b"<svg xmlns='http://www.w3.org/2000/svg'></svg>", "image/svg+xml"))
+        self.assertFalse(srch._is_safe_screenshot_payload(b"<html>hi</html>", "text/html"))
 
         snap_det = srch.parse_snap_info(
             "name: demo-snap\n"
@@ -5143,7 +5162,8 @@ class TestRepoSearch(unittest.TestCase):
                 with mock.patch.object(gui.threading, "Thread") as m_thread:
                     win._open_search_detail(results[1])
                     cur_seq = win._search_detail_seq
-                    m_thread.assert_called_once()
+                    # Metadata fetch + background Snap screenshot fetch
+                    self.assertEqual(m_thread.call_count, 2)
                     self.assertEqual(win.stack.get_visible_child_name(), "search_detail")
                     self.assertIs(win.sidebar_pkg_list.get_selected_row(), win.sidebar_rows["search"])
                     self.assertTrue(win.search_detail_loading_box.get_visible())
@@ -5212,7 +5232,9 @@ class TestRepoSearch(unittest.TestCase):
                 )
                 with mock.patch.object(gui.threading, "Thread") as m_thread:
                     win._open_search_detail(instant_snap)
-                    m_thread.assert_not_called()
+                    # Cached details render immediately without a metadata fetch thread
+                    meta_calls = [c for c in m_thread.call_args_list if "snap_ss_worker" not in repr(c)]
+                    self.assertEqual(meta_calls, [])
                 self.assertEqual(win.stack.get_visible_child_name(), "search_detail")
                 self.assertFalse(win.search_detail_loading_box.get_visible())
                 self.assertTrue(win.search_detail_desc_group.get_visible())
@@ -5415,12 +5437,97 @@ class TestRepoSearch(unittest.TestCase):
                     mock.patch.object(gui.threading, "Thread") as m_snap_thread,
                 ):
                     win._open_installed_detail(snap_app)
-                    m_snap_thread.assert_called_once()
+                    self.assertGreaterEqual(m_snap_thread.call_count, 1)
                 self.assertFalse(win.search_detail_loading_box.get_visible())
                 self.assertTrue(win.search_detail_warning_card.get_visible())
                 self.assertTrue(win.search_detail_desc_group.get_visible())
                 self.assertEqual(win.search_detail_row_license.get_subtitle(), "MIT")
+
+                # Screenshot carousel renders single centered image; buttons & dots appear with 2+ slides
+                sample_png = tmp / "shot.png"
+                pb = gui._get_gdk_pixbuf().Pixbuf.new(gui._get_gdk_pixbuf().Colorspace.RGB, False, 8, 64, 36)
+                pb.fill(0x3584E4FF)
+                pb.savev(str(sample_png), "png", [], [])
+                win.search_detail_screenshots_box.set_visible(False)
+                self.assertFalse(win._append_screenshot_thumb(win._search_detail_seq, str(sample_png), ""))
+                self.assertTrue(win.search_detail_screenshots_box.get_visible())
+                self.assertEqual(len(win._search_detail_ss_slides), 1)
+                self.assertFalse(win.search_detail_ss_prev_btn.get_visible())
+                self.assertFalse(win.search_detail_ss_next_btn.get_visible())
+                self.assertFalse(win.search_detail_ss_dots.get_visible())
+                self.assertFalse(win._append_screenshot_thumb(win._search_detail_seq, str(sample_png), ""))
+                self.assertEqual(len(win._search_detail_ss_slides), 2)
+                self.assertTrue(win.search_detail_ss_prev_btn.get_visible())
+                self.assertTrue(win.search_detail_ss_next_btn.get_visible())
+                self.assertTrue(win.search_detail_ss_dots.get_visible())
+                self.assertFalse(win.search_detail_ss_prev_btn.get_sensitive())
+                self.assertTrue(win.search_detail_ss_next_btn.get_sensitive())
+                self.assertTrue(win._search_detail_ss_dot_btns[0].has_css_class("active"))
+                self.assertFalse(win._search_detail_ss_dot_btns[1].has_css_class("active"))
+                win._scroll_screenshots_by(1)
+                self.assertTrue(win.search_detail_ss_prev_btn.get_sensitive())
+                self.assertFalse(win.search_detail_ss_next_btn.get_sensitive())
+                self.assertFalse(win._search_detail_ss_dot_btns[0].has_css_class("active"))
+                self.assertTrue(win._search_detail_ss_dot_btns[1].has_css_class("active"))
+                win._scroll_screenshots_by(-1)
+                self.assertFalse(win.search_detail_ss_prev_btn.get_sensitive())
+                self.assertTrue(win.search_detail_ss_next_btn.get_sensitive())
                 win._on_search_detail_back_clicked(None)
+                self.assertFalse(win.search_detail_screenshots_box.get_visible())
+                self.assertEqual(len(win._search_detail_ss_slides), 0)
+                self.assertFalse(win.search_detail_ss_prev_btn.get_visible())
+                self.assertFalse(win.search_detail_ss_next_btn.get_visible())
+                self.assertFalse(win.search_detail_ss_dots.get_visible())
+                self.assertEqual(win._search_detail_screenshots_loaded, [])
+
+                # Placeholder shows while uncached screenshots download; collapses if 0 succeed
+                win._search_detail_seq += 1
+                fp_uncached = srch.SearchResult(
+                    pkg_kind="flatpak",
+                    package="org.example.Shots",
+                    name="Shots",
+                    origin="flathub",
+                    cached_details=srch.AppDetails(
+                        pkg_kind="flatpak",
+                        package="org.example.Shots",
+                        screenshots=[("https://dl.flathub.org/x/missing.png", "https://dl.flathub.org/x/orig.png")],
+                    ),
+                )
+                with (
+                    mock.patch.object(srch, "screenshot_cache_path", return_value=tmp / "nope.png"),
+                    mock.patch.object(gui.threading, "Thread") as m_dl,
+                ):
+                    win._open_search_detail(fp_uncached)
+                    m_dl.assert_called_once()
+                self.assertTrue(win.search_detail_screenshots_box.get_visible())
+                self.assertTrue(win.search_detail_ss_placeholder.get_visible())
+                self.assertFalse(win.search_detail_ss_row.get_visible())
+                win._finish_screenshots_load(win._search_detail_seq)
+                self.assertFalse(win.search_detail_screenshots_box.get_visible())
+                self.assertFalse(win.search_detail_ss_placeholder.get_visible())
+
+                # Disk-cached screenshot renders immediately on frame 1 with zero placeholder flash
+                win._search_detail_seq += 1
+                with (
+                    mock.patch.object(srch, "screenshot_cache_path", return_value=sample_png),
+                    mock.patch.object(gui.threading, "Thread") as m_dl2,
+                ):
+                    win._open_search_detail(fp_uncached)
+                    m_dl2.assert_not_called()
+                self.assertTrue(win.search_detail_screenshots_box.get_visible())
+                self.assertFalse(win.search_detail_ss_placeholder.get_visible())
+                self.assertTrue(win.search_detail_ss_row.get_visible())
+                self.assertEqual(len(win._search_detail_ss_slides), 1)
+                win._on_search_detail_back_clicked(None)
+
+                # Prewarm caps at first 8 Flatpak/Snap items and runs in one worker thread
+                many_items = [
+                    srch.SearchResult(pkg_kind="flatpak", package=f"org.demo.App{i}", name=f"App {i}", origin="flathub")
+                    for i in range(12)
+                ]
+                with mock.patch.object(gui.threading, "Thread") as m_pw:
+                    win._prewarm_search_screenshots(win._search_seq, many_items)
+                    m_pw.assert_called_once()
             except BaseException as exc:  # pragma: no cover  # noqa: BLE001
                 errors.append(exc)
             finally:
