@@ -3820,7 +3820,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.default_revealer.set_reveal_child(False)
         toolbar_view.add_top_bar(self.default_revealer)
 
-        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
+        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=100)
 
         # 1. Empty / Welcome page
         empty_icon = "apppilot" if self._has_theme_icon("apppilot") else "package-x-generic"
@@ -4953,6 +4953,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self.installed_filter_mode = "system"
             self._set_installed_filter_mode("system")
         self._render_installed_apps()
+        self._prewarm_installed_details(apps)
         if self.updates_loaded and self.updates_items:
             self.updates_items = self._enrich_update_items(self.updates_items)
             self._render_updates_list()
@@ -5753,6 +5754,31 @@ class DebInstallerWindow(Adw.ApplicationWindow):
 
         threading.Thread(target=worker, daemon=True).start()
 
+    def _prewarm_installed_details(self, apps: list[InstalledDesktopApp]) -> None:
+        deb_pkgs = [
+            a.package
+            for a in apps
+            if a.pkg_kind == "deb" and ("deb", a.package, "", "") not in self._app_details_cache
+        ]
+        if not deb_pkgs:
+            return
+
+        def apply_batch(batch: dict[str, srch.AppDetails]) -> bool:
+            for pkg, det in batch.items():
+                if not det.error and ("deb", pkg, "", "") not in self._app_details_cache:
+                    self._app_details_cache[("deb", pkg, "", "")] = det
+            return False
+
+        def worker() -> None:
+            try:
+                batch = _get_srch().fetch_installed_deb_details_batch(deb_pkgs)
+            except Exception:  # noqa: BLE001
+                return
+            if batch:
+                GLib.idle_add(apply_batch, batch)
+
+        threading.Thread(target=worker, daemon=True).start()
+
     def _open_installed_detail(self, app: InstalledDesktopApp) -> None:
         if self.busy:
             return
@@ -5809,6 +5835,44 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 vadj.set_value(0)
             return
 
+        if app.pkg_kind == "snap":
+            local_snap = srch_mod.lookup_local_snap_details(app.package)
+            if local_snap is not None:
+                self._search_detail_data = local_snap
+                self._search_detail_loading = False
+                self._render_search_detail()
+                self._switch_to_page("search_detail")
+                vadj = self.search_detail_scroll.get_vadjustment()
+                if vadj is not None:
+                    vadj.set_value(0)
+
+                def snap_worker(base: srch.AppDetails = local_snap) -> None:
+                    try:
+                        remote = srch_mod.fetch_app_details(item, lang=lang)
+                    except Exception:  # noqa: BLE001
+                        return
+                    if remote.error:
+                        return
+                    merged = srch_mod.AppDetails(
+                        pkg_kind="snap",
+                        package=remote.package or base.package,
+                        summary=remote.summary or base.summary,
+                        description=remote.description or base.description,
+                        version=remote.version or base.version,
+                        arch=remote.arch or base.arch,
+                        origin=remote.origin or base.origin,
+                        maintainer=remote.maintainer or base.maintainer,
+                        homepage=remote.homepage or base.homepage,
+                        license=remote.license or base.license,
+                        download_size=remote.download_size or base.download_size,
+                        installed_size=remote.installed_size or base.installed_size,
+                        confinement=remote.confinement or base.confinement,
+                    )
+                    GLib.idle_add(self._on_search_detail_loaded, seq, merged)
+
+                threading.Thread(target=snap_worker, daemon=True).start()
+                return
+
         self._search_detail_data = None
         self._search_detail_loading = True
         self._render_search_detail()
@@ -5819,7 +5883,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
 
         def worker() -> None:
             try:
-                details = srch_mod.fetch_app_details(item, lang=lang)
+                details = srch_mod.fetch_app_details(item, lang=lang, prefer_local=True)
             except Exception as exc:  # noqa: BLE001
                 details = srch_mod.AppDetails(pkg_kind=item.pkg_kind, package=item.package, error=str(exc))
             GLib.idle_add(self._on_search_detail_loaded, seq, details)

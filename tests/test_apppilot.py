@@ -5313,6 +5313,94 @@ class TestRepoSearch(unittest.TestCase):
                 while GLib.MainContext.default().pending():
                     GLib.MainContext.default().iteration(False)
                 self.assertEqual(kicked, [True])
+
+                # Fast local installed detail paths: dpkg-query -s batch & local snap.yaml
+                dpkg_stanzas = (
+                    "Package: demo-deb\n"
+                    "Status: install ok installed\n"
+                    "Version: 1.2.3-1\n"
+                    "Architecture: amd64\n"
+                    "Installed-Size: 2048\n"
+                    "Maintainer: Demo <demo@example.com>\n"
+                    "Homepage: https://example.com/demo\n"
+                    "Description: Demo summary\n"
+                    " Line one.\n"
+                    " .\n"
+                    " Line two.\n\n"
+                    "Package: removed-deb\n"
+                    "Status: deinstall ok config-files\n"
+                    "Version: 0.9.0\n"
+                )
+                with (
+                    mock.patch.object(srch.shutil, "which", return_value="/usr/bin/dpkg-query"),
+                    mock.patch.object(
+                        srch.subprocess,
+                        "run",
+                        return_value=subprocess.CompletedProcess(["dpkg-query"], 0, stdout=dpkg_stanzas, stderr=""),
+                    ) as m_dpkg,
+                ):
+                    deb_batch = srch.fetch_installed_deb_details_batch(["demo-deb", "removed-deb"])
+                    self.assertEqual(list(deb_batch), ["demo-deb"])
+                    self.assertEqual(deb_batch["demo-deb"].maintainer, "Demo <demo@example.com>")
+                    self.assertEqual(deb_batch["demo-deb"].installed_size, "2.0 MB")
+                    self.assertEqual(deb_batch["demo-deb"].homepage, "https://example.com/demo")
+                    pref = srch.fetch_app_details(
+                        srch.SearchResult(pkg_kind="deb", package="demo-deb", name="Demo"),
+                        prefer_local=True,
+                    )
+                    self.assertEqual(pref.version, "1.2.3-1")
+                    self.assertEqual(m_dpkg.call_args[0][0][:2], ["dpkg-query", "-s"])
+
+                snap_root = tmp / "snap"
+                snap_meta = snap_root / "demo-snap" / "current" / "meta"
+                snap_meta.mkdir(parents=True)
+                (snap_meta / "snap.yaml").write_text(
+                    "name: demo-snap\n"
+                    "version: '2.4.0'\n"
+                    "summary: Local Snap Summary\n"
+                    "description: |\n"
+                    "  Line A.\n\n"
+                    "  Line B.\n"
+                    "license: MIT\n"
+                    "confinement: classic\n"
+                    "architectures:\n"
+                    "- amd64\n",
+                    encoding="utf-8",
+                )
+                local_snap = srch.lookup_local_snap_details("demo-snap", snap_root=str(snap_root))
+                assert local_snap is not None
+                self.assertEqual(local_snap.version, "2.4.0")
+                self.assertEqual(local_snap.arch, "amd64")
+                self.assertEqual(local_snap.license, "MIT")
+                self.assertEqual(local_snap.confinement, "classic")
+                self.assertIn("Line A.\n\nLine B.", local_snap.description)
+
+                snap_app = gui.InstalledDesktopApp(
+                    package="demo-snap",
+                    app_name="Demo Snap",
+                    desktop_names=["Demo Snap"],
+                    icon_value="demo-snap",
+                    version="2.4.0",
+                    arch="amd64",
+                    summary="Local Snap Summary",
+                    installed_size_bytes=None,
+                    installed_size=gui._("Unknown"),
+                    origin_kind="snap",
+                    origin_detail="demo-pub",
+                    is_manual=True,
+                    pkg_kind="snap",
+                )
+                with (
+                    mock.patch.object(srch, "lookup_local_snap_details", return_value=local_snap),
+                    mock.patch.object(gui.threading, "Thread") as m_snap_thread,
+                ):
+                    win._open_installed_detail(snap_app)
+                    m_snap_thread.assert_called_once()
+                self.assertFalse(win.search_detail_loading_box.get_visible())
+                self.assertTrue(win.search_detail_warning_card.get_visible())
+                self.assertTrue(win.search_detail_desc_group.get_visible())
+                self.assertEqual(win.search_detail_row_license.get_subtitle(), "MIT")
+                win._on_search_detail_back_clicked(None)
             except BaseException as exc:  # pragma: no cover  # noqa: BLE001
                 errors.append(exc)
             finally:

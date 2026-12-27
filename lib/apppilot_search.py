@@ -1332,8 +1332,26 @@ def lookup_flatpak_appstream_details(app_id: str, remote: str = "", lang: str = 
     return None
 
 
-def fetch_apt_details_batch(packages: list[str]) -> dict[str, AppDetails]:
-    """Fetch APT metadata for multiple packages in a single apt-cache show call."""
+def _parse_deb_stanzas_batch(stdout: str, *, require_installed: bool = False) -> dict[str, AppDetails]:
+    out: dict[str, AppDetails] = {}
+    for stanza in re.split(r"\r?\n\s*\r?\n", (stdout or "").strip()):
+        if not stanza.strip():
+            continue
+        if require_installed:
+            status_ok = False
+            for line in stanza.splitlines():
+                if line.lower().startswith("status:"):
+                    status_ok = "install ok installed" in line.lower()
+                    break
+            if not status_ok:
+                continue
+        parsed = parse_apt_show_details(stanza)
+        if parsed.package and parsed.package not in out:
+            out[parsed.package] = parsed
+    return out
+
+
+def _clean_unique_pkgs(packages: list[str]) -> list[str]:
     clean_pkgs: list[str] = []
     seen: set[str] = set()
     for raw in packages:
@@ -1341,6 +1359,12 @@ def fetch_apt_details_batch(packages: list[str]) -> dict[str, AppDetails]:
         if pkg and pkg not in seen and _SAFE_PKG_RE.match(pkg):
             seen.add(pkg)
             clean_pkgs.append(pkg)
+    return clean_pkgs
+
+
+def fetch_apt_details_batch(packages: list[str]) -> dict[str, AppDetails]:
+    """Fetch APT metadata for multiple packages in a single apt-cache show call."""
+    clean_pkgs = _clean_unique_pkgs(packages)
     if not clean_pkgs or not shutil.which("apt-cache"):
         return {}
     try:
@@ -1358,17 +1382,128 @@ def fetch_apt_details_batch(packages: list[str]) -> dict[str, AppDetails]:
         return {}
     if not res.stdout.strip():
         return {}
-    out: dict[str, AppDetails] = {}
-    for stanza in re.split(r"\r?\n\s*\r?\n", res.stdout.strip()):
-        if not stanza.strip():
+    return _parse_deb_stanzas_batch(res.stdout)
+
+
+def fetch_installed_deb_details_batch(packages: list[str]) -> dict[str, AppDetails]:
+    """Fetch metadata for installed .deb packages via one fast dpkg-query -s call."""
+    clean_pkgs = _clean_unique_pkgs(packages)
+    if not clean_pkgs or not shutil.which("dpkg-query"):
+        return {}
+    try:
+        res = subprocess.run(
+            ["dpkg-query", "-s", "--", *clean_pkgs],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=_clean_c_env(),
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    if not res.stdout.strip():
+        return {}
+    return _parse_deb_stanzas_batch(res.stdout, require_installed=True)
+
+
+def fetch_installed_deb_details(package: str) -> AppDetails | None:
+    pkg = (package or "").strip()
+    if not pkg or not _SAFE_PKG_RE.match(pkg):
+        return None
+    batch = fetch_installed_deb_details_batch([pkg])
+    return batch.get(pkg)
+
+
+def _strip_yaml_quotes(val: str) -> str:
+    s = val.strip()
+    if len(s) >= 2 and s[0] == s[-1] and s[0] in ("'", '"'):
+        inner = s[1:-1]
+        if s[0] == "'":
+            return inner.replace("''", "'")
+        return inner.replace("\\n", "\n").replace('\\"', '"')
+    return s
+
+
+def lookup_local_snap_details(package: str, *, snap_root: str = "/snap") -> AppDetails | None:
+    """Read local installed Snap metadata from /snap/<pkg>/current/meta/snap.yaml."""
+    pkg = (package or "").strip()
+    if not pkg or not _SAFE_PKG_RE.match(pkg):
+        return None
+    yaml_path = os.path.join(snap_root, pkg, "current", "meta", "snap.yaml")
+    try:
+        with open(yaml_path, encoding="utf-8", errors="replace") as fh:
+            text = fh.read()
+    except OSError:
+        return None
+    fields: dict[str, str] = {}
+    desc_lines: list[str] = []
+    desc_mode = ""
+    in_arch = False
+    arch = ""
+    for line in text.replace("\r\n", "\n").splitlines():
+        if desc_mode:
+            if line[:1] in (" ", "\t") or not line.strip():
+                desc_lines.append(line)
+                continue
+            desc_mode = ""
+        if in_arch:
+            if line.lstrip().startswith("- "):
+                if not arch:
+                    arch = _strip_yaml_quotes(line.lstrip()[2:])
+                continue
+            if line[:1] in (" ", "\t"):
+                continue
+            in_arch = False
+        if not line.strip() or line[:1] in (" ", "\t", "#") or ":" not in line:
             continue
-        parsed = parse_apt_show_details(stanza)
-        if parsed.package and parsed.package not in out:
-            out[parsed.package] = parsed
-    return out
+        key, val = line.split(":", 1)
+        k = key.strip().lower()
+        v = val.strip()
+        if k == "description":
+            if v in ("|", ">", "|-", ">-"):
+                desc_mode = v
+            elif v.startswith(("'", '"')) and not (len(v) >= 2 and v.endswith(v[0])):
+                desc_mode = "quoted"
+                desc_lines.append(v[1:])
+            elif v:
+                desc_mode = "plain"
+                desc_lines.append(_strip_yaml_quotes(v))
+        elif k == "architectures":
+            in_arch = True
+        elif k in ("name", "version", "summary", "license", "confinement"):
+            fields[k] = _strip_yaml_quotes(v)
+
+    description = ""
+    if desc_lines:
+        # Trim trailing blank lines and common indentation
+        non_empty = [ln for ln in desc_lines if ln.strip()]
+        if non_empty:
+            if desc_lines[-1].rstrip().endswith(("'", '"')) and len(desc_lines) > 1:
+                tail = desc_lines[-1].rstrip()
+                if tail in ("'", '"'):
+                    desc_lines.pop()
+                else:
+                    desc_lines[-1] = tail[:-1]
+            indents = [len(ln) - len(ln.lstrip(" ")) for ln in desc_lines if ln.strip() and ln[:1] == " "]
+            strip_n = min(indents) if indents else 0
+            cleaned = [ln[strip_n:] if len(ln) >= strip_n and ln[:1] == " " else ln.strip() for ln in desc_lines]
+            description = "\n".join(cleaned).replace("\\n", "\n").strip()
+
+    return AppDetails(
+        pkg_kind="snap",
+        package=fields.get("name") or pkg,
+        summary=fields.get("summary", ""),
+        description=description,
+        version=fields.get("version", ""),
+        arch=arch,
+        license=fields.get("license", ""),
+        confinement=fields.get("confinement", ""),
+    )
 
 
-def fetch_app_details(item: SearchResult, lang: str = "") -> AppDetails:
+def fetch_app_details(item: SearchResult, lang: str = "", *, prefer_local: bool = False) -> AppDetails:
     """Fetch extended metadata for a single search result (cached/local first)."""
     if item.cached_details is not None:
         return item.cached_details
@@ -1379,6 +1514,10 @@ def fetch_app_details(item: SearchResult, lang: str = "") -> AppDetails:
 
     env = _clean_c_env()
     if kind == "deb":
+        if prefer_local:
+            local_deb = fetch_installed_deb_details(pkg)
+            if local_deb is not None:
+                return local_deb
         if not shutil.which("apt-cache"):
             return AppDetails(pkg_kind=kind, package=pkg, error=_("apt-cache is not available"))
         try:
