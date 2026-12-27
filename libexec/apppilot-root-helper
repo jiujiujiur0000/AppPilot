@@ -125,9 +125,13 @@ def emit(payload: dict) -> None:
         _STDOUT_BROKEN = True
 
 
-def _handle_stop_signal(_signum: int, _frame) -> None:
+def _request_stop() -> None:
     global _STOP_REQUESTED
     _STOP_REQUESTED = True
+
+
+def _handle_stop_signal(_signum: int, _frame) -> None:
+    _request_stop()
 
 
 def strip_ansi(text: str) -> str:
@@ -423,6 +427,33 @@ def find_lock_holders() -> list[dict[str, str]]:
     return holders
 
 
+def _stop_rc(rc: int) -> int:
+    return 130 if rc == 0 else rc
+
+
+def _consume_stdin_cancel(stdin_fd: int, stdin_buf: bytearray) -> tuple[bool, bool]:
+    """Read available GUI stdin bytes; return (eof, cancelled)."""
+    try:
+        chunk = os.read(stdin_fd, 4096)
+    except OSError:
+        return True, False
+    if not chunk:
+        return True, False
+    stdin_buf.extend(chunk)
+    cancelled = False
+    while b"\n" in stdin_buf:
+        line_b, _sep, rest = stdin_buf.partition(b"\n")
+        stdin_buf[:] = rest
+        try:
+            msg = json.loads(line_b.decode("utf-8", errors="replace"))
+        except json.JSONDecodeError:
+            continue
+        if isinstance(msg, dict) and msg.get("type") == "cancel":
+            _request_stop()
+            cancelled = True
+    return False, cancelled
+
+
 def run_pipe_cmd(cmd_args: list[str], env: dict[str, str]) -> tuple[int, str]:
     """Run non-interactive commands (Flatpak/Snap) without PTY spinner/CR redraw clutter."""
     emit({"type": "log", "text": f"$ {' '.join(cmd_args)}", "newline": True})
@@ -439,23 +470,65 @@ def run_pipe_cmd(cmd_args: list[str], env: dict[str, str]) -> tuple[int, str]:
         env=env,
     )
     assert proc.stdout is not None
+    sel: selectors.BaseSelector | None = None
+    out_buf = bytearray()
+    stdin_buf = bytearray()
+
+    def flush_line(raw_line: str) -> None:
+        if "\r" in raw_line:
+            raw_line = raw_line.rsplit("\r", 1)[-1]
+        clean = strip_ansi(raw_line).strip()
+        if not clean:
+            return
+        captured_tail.append(clean)
+        if len(captured_tail) > 120:
+            del captured_tail[0]
+        emit({"type": "log", "text": clean, "newline": True})
+
     try:
-        for raw in proc.stdout:
-            line = raw.rstrip("\r\n")
-            if "\r" in line:
-                line = line.rsplit("\r", 1)[-1]
-            clean = strip_ansi(line).strip()
-            if not clean:
-                continue
-            captured_tail.append(clean)
-            if len(captured_tail) > 120:
-                del captured_tail[0]
-            emit({"type": "log", "text": clean, "newline": True})
+        out_fd = proc.stdout.fileno()
+        os.set_blocking(out_fd, False)
+        sel = selectors.DefaultSelector()
+        sel.register(out_fd, selectors.EVENT_READ, data="stdout")
+        try:
+            stdin_fd = sys.stdin.fileno()
+            os.set_blocking(stdin_fd, False)
+            sel.register(stdin_fd, selectors.EVENT_READ, data="gui_stdin")
+        except (OSError, ValueError):
+            stdin_fd = -1
+
+        stdout_open = True
+        while stdout_open:
             if _STOP_REQUESTED and proc.poll() is None:
                 proc.terminate()
                 break
+            events = sel.select(timeout=0.12)
+            for key, _ev in events:
+                if key.data == "gui_stdin":
+                    eof, _cancelled = _consume_stdin_cancel(stdin_fd, stdin_buf)
+                    if eof:
+                        sel.unregister(stdin_fd)
+                elif key.data == "stdout":
+                    try:
+                        chunk = os.read(out_fd, 4096)
+                    except OSError:
+                        chunk = b""
+                    if not chunk:
+                        stdout_open = False
+                        sel.unregister(out_fd)
+                    else:
+                        out_buf.extend(chunk.replace(b"\r\n", b"\n"))
+                        while b"\n" in out_buf:
+                            line_b, _sep, rest = out_buf.partition(b"\n")
+                            out_buf[:] = rest
+                            flush_line(line_b.decode("utf-8", errors="replace"))
+        if out_buf:
+            flush_line(out_buf.decode("utf-8", errors="replace"))
+            out_buf.clear()
         rc = proc.wait()
     finally:
+        if sel is not None:
+            sel.close()
         try:
             proc.stdout.close()
         except OSError:
@@ -732,6 +805,8 @@ def run_cmd(cmd_args: list[str], env: dict[str, str], use_status_fd: bool = True
                                 data = msg.get("data", "")
                                 if isinstance(data, str) and data:
                                     write_all_nonblocking(master_fd, data.encode("utf-8"))
+                            elif mtype == "cancel":
+                                _request_stop()
 
         if pty_buf:
             flush_pty_line(pty_buf.decode("utf-8", errors="replace"), True)
@@ -821,7 +896,9 @@ def main() -> int:
     if action == "repair-dpkg":
         emit({"type": "phase", "stage": "repair", "text": _("Repairing interrupted dpkg configuration (dpkg --configure -a)...")})
         rc, log_text = run_cmd(["dpkg", "--configure", "-a"], env, use_status_fd=False)
-        if rc == 0:
+        if _STOP_REQUESTED:
+            rc = _stop_rc(rc)
+        elif rc == 0:
             emit({"type": "phase", "stage": "repair", "text": _("Checking and repairing broken dependencies (apt-get install -f)...")})
             rc, log_more = run_cmd(["apt-get", "install", "-f", "-y"], env, use_status_fd=True)
             log_text += "\n" + log_more
@@ -846,7 +923,8 @@ def main() -> int:
         if action.startswith("update-"):
             emit({"type": "phase", "stage": "update", "text": _("Updating package index (apt-get update)...")})
             rc, log_text = run_cmd(["apt-get", "update"], env, use_status_fd=True)
-            if rc != 0:
+            if rc != 0 or _STOP_REQUESTED:
+                rc = _stop_rc(rc) if _STOP_REQUESTED else rc
                 emit_diagnostics(rc, log_text)
                 emit({"type": "exit", "code": rc})
                 return rc
@@ -898,7 +976,8 @@ def main() -> int:
         if action.startswith("update-"):
             emit({"type": "phase", "stage": "update", "text": _("Updating package index (apt-get update)...")})
             rc, log_text = run_cmd(["apt-get", "update"], env, use_status_fd=True)
-            if rc != 0:
+            if rc != 0 or _STOP_REQUESTED:
+                rc = _stop_rc(rc) if _STOP_REQUESTED else rc
                 emit_diagnostics(rc, log_text)
                 emit({"type": "exit", "code": rc})
                 return rc
@@ -928,13 +1007,16 @@ def main() -> int:
         if action.startswith("update-"):
             emit({"type": "phase", "stage": "update", "text": _("Updating package index (apt-get update)...")})
             rc, log_text = run_cmd(["apt-get", "update"], env, use_status_fd=True)
-            if rc != 0:
+            if rc != 0 or _STOP_REQUESTED:
+                rc = _stop_rc(rc) if _STOP_REQUESTED else rc
                 emit_diagnostics(rc, log_text)
                 emit({"type": "exit", "code": rc})
                 return rc
         emit({"type": "phase", "stage": "install", "text": _("Installing Flatpak runtime...")})
         rc, log_text = run_cmd(["apt-get", "install", "-y", "flatpak"], env, use_status_fd=True)
-        if rc == 0:
+        if _STOP_REQUESTED:
+            rc = _stop_rc(rc)
+        elif rc == 0:
             emit({"type": "phase", "stage": "configure", "text": _("Adding Flathub repository...")})
             rc, log_more = run_cmd(
                 ["flatpak", "remote-add", "--if-not-exists", "--system", "flathub", FLATHUB_REPO_URL],
@@ -1051,7 +1133,8 @@ def main() -> int:
         if action == "update-apt-install":
             emit({"type": "phase", "stage": "update", "text": _("Updating package index (apt-get update)...")})
             rc, log_text = run_cmd(["apt-get", "update"], env, use_status_fd=True)
-            if rc != 0:
+            if rc != 0 or _STOP_REQUESTED:
+                rc = _stop_rc(rc) if _STOP_REQUESTED else rc
                 emit_diagnostics(rc, log_text)
                 emit({"type": "exit", "code": rc})
                 return rc
@@ -1102,7 +1185,8 @@ def main() -> int:
         if action == "update-apt-upgrade":
             emit({"type": "phase", "stage": "update", "text": _("Updating package index (apt-get update)...")})
             rc, log_text = run_cmd(["apt-get", "update"], env, use_status_fd=True)
-            if rc != 0:
+            if rc != 0 or _STOP_REQUESTED:
+                rc = _stop_rc(rc) if _STOP_REQUESTED else rc
                 emit_diagnostics(rc, log_text)
                 emit({"type": "exit", "code": rc})
                 return rc

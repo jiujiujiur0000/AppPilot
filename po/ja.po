@@ -1731,6 +1731,57 @@ msgstr "アプリケーション ({count})"
 msgid "System & Dependencies ({count})"
 msgstr "システムと依存関係 ({count})"
 
+msgid "Back"
+msgstr "戻る"
+
+msgid "Classic confinement has full access to your system (not sandboxed)."
+msgstr "クラシック制限はシステム全体へのフルアクセス権を持ちます（サンドボックス化されていません）。"
+
+msgid "Loading details…"
+msgstr "詳細を読み込み中…"
+
+msgid "Package ID"
+msgstr "パッケージ ID"
+
+msgid "License"
+msgstr "ライセンス"
+
+msgid "Confinement"
+msgstr "制限モード"
+
+msgid "Homepage"
+msgstr "公式サイト"
+
+msgid "Download {dl} / Installed {inst}"
+msgstr "ダウンロード {dl} / インストール済み {inst}"
+
+msgid "Download {size}"
+msgstr "ダウンロード {size}"
+
+msgid "Installed {size}"
+msgstr "インストール済み {size}"
+
+msgid "Invalid package identifier"
+msgstr "無効なパッケージ識別子です"
+
+msgid "apt-cache is not available"
+msgstr "apt-cache は利用できません"
+
+msgid "No package details found"
+msgstr "パッケージの詳細が見つかりませんでした"
+
+msgid "Flatpak is not available"
+msgstr "Flatpak は利用できません"
+
+msgid "Snap is not available"
+msgstr "Snap は利用できません"
+
+msgid "Unsupported package type"
+msgstr "サポートされていないパッケージ形式です"
+
+msgid "Shortcuts"
+msgstr "ショートカット"
+
 #~ msgid "Checking dependent .deb packages affected by removal…"
 #~ msgstr "影響を受ける .deb パッケージを確認中…"
 
@@ -1795,9 +1846,6 @@ msgstr "システムと依存関係 ({count})"
 
 #~ msgid "Menu"
 #~ msgstr "メニュー"
-
-#~ msgid "Back"
-#~ msgstr "戻る"
 
 #~ msgid "Open package or folder"
 #~ msgstr "パッケージまたはフォルダーを開く"
@@ -1947,3 +1995,19 @@ msgstr "システムと依存関係 ({count})"
 #, python-brace-format
 #~ msgid "Include {count} related suite packages"
 #~ msgstr "関連するスイートパッケージ {count} 個も削除"
+
+#: bin/apppilot (secondary action for installed packages)
+msgid "Reinstall"
+msgstr "再インストール"
+
+#: bin/apppilot (cancel action in progress button)
+msgid "Action cancelled"
+msgstr "アクションをキャンセルしました"
+
+#: bin/apppilot (in-progress cancel state in progress button)
+msgid "Cancelling…"
+msgstr "キャンセル中…"
+
+#: bin/apppilot (tooltip hint for dismissing error button)
+msgid "Click to dismiss"
+msgstr "クリックして閉じる"

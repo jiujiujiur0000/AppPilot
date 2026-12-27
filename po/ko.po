@@ -1731,6 +1731,57 @@ msgstr "애플리케이션 ({count})"
 msgid "System & Dependencies ({count})"
 msgstr "시스템 및 종속성 ({count})"
 
+msgid "Back"
+msgstr "뒤로"
+
+msgid "Classic confinement has full access to your system (not sandboxed)."
+msgstr "클래식 격리 모드는 시스템 전체에 접근할 수 있습니다(샌드박스 미적용)."
+
+msgid "Loading details…"
+msgstr "세부 정보 불러오는 중…"
+
+msgid "Package ID"
+msgstr "패키지 ID"
+
+msgid "License"
+msgstr "라이선스"
+
+msgid "Confinement"
+msgstr "격리 모드"
+
+msgid "Homepage"
+msgstr "홈페이지"
+
+msgid "Download {dl} / Installed {inst}"
+msgstr "다운로드 {dl} / 설치됨 {inst}"
+
+msgid "Download {size}"
+msgstr "다운로드 {size}"
+
+msgid "Installed {size}"
+msgstr "설치됨 {size}"
+
+msgid "Invalid package identifier"
+msgstr "잘못된 패키지 식별자입니다"
+
+msgid "apt-cache is not available"
+msgstr "apt-cache를 사용할 수 없습니다"
+
+msgid "No package details found"
+msgstr "패키지 세부 정보를 찾을 수 없습니다"
+
+msgid "Flatpak is not available"
+msgstr "Flatpak을 사용할 수 없습니다"
+
+msgid "Snap is not available"
+msgstr "Snap을 사용할 수 없습니다"
+
+msgid "Unsupported package type"
+msgstr "지원되지 않는 패키지 형식입니다"
+
+msgid "Shortcuts"
+msgstr "바로 가기"
+
 #~ msgid "Checking dependent .deb packages affected by removal…"
 #~ msgstr "영향을 받는 .deb 의존성 패키지 확인 중…"
 
@@ -1795,9 +1846,6 @@ msgstr "시스템 및 종속성 ({count})"
 
 #~ msgid "Menu"
 #~ msgstr "메뉴"
-
-#~ msgid "Back"
-#~ msgstr "뒤로"
 
 #~ msgid "Open package or folder"
 #~ msgstr "패키지 또는 폴더 열기"
@@ -1947,3 +1995,19 @@ msgstr "시스템 및 종속성 ({count})"
 #, python-brace-format
 #~ msgid "Include {count} related suite packages"
 #~ msgstr "관련 제품군 패키지 {count}개도 함께 삭제"
+
+#: bin/apppilot (secondary action for installed packages)
+msgid "Reinstall"
+msgstr "재설치"
+
+#: bin/apppilot (cancel action in progress button)
+msgid "Action cancelled"
+msgstr "작업이 취소되었습니다"
+
+#: bin/apppilot (in-progress cancel state in progress button)
+msgid "Cancelling…"
+msgstr "취소 중…"
+
+#: bin/apppilot (tooltip hint for dismissing error button)
+msgid "Click to dismiss"
+msgstr "클릭하여 닫기"

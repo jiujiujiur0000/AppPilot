@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import gettext
 import json
+import math
 import os
 import posixpath
 import re
@@ -22,6 +23,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -296,7 +298,7 @@ COLOR_SCHEMES = ("system", "light", "dark")
 DEFAULT_WINDOW_WIDTH = 1080
 DEFAULT_WINDOW_HEIGHT = 700
 INSTALLER_WINDOW_WIDTH = 680
-INSTALLER_WINDOW_HEIGHT = 560
+INSTALLER_WINDOW_MAX_HEIGHT = 620
 MIN_WINDOW_WIDTH = 460
 MIN_WINDOW_HEIGHT = 500
 CONTENT_MAX_WIDTH = 760
@@ -359,7 +361,7 @@ THEME_SWATCH_CSS = """
     border-color: alpha(@accent_color, 0.75);
 }
 .theme-swatch:checked {
-    border-color: @popover_bg_color;
+    border: 2px solid @card_bg_color;
     box-shadow: 0 0 0 2px @accent_bg_color;
 }
 .theme-swatch.theme-system {
@@ -372,9 +374,10 @@ THEME_SWATCH_CSS = """
     background: #242424;
 }
 .theme-check-dot {
-    min-width: 16px;
-    min-height: 16px;
+    min-width: 14px;
+    min-height: 14px;
     border-radius: 9999px;
+    border: 1.5px solid @card_bg_color;
     background: @accent_bg_color;
     color: @accent_fg_color;
 }
@@ -383,6 +386,13 @@ THEME_SWATCH_CSS = """
     border-radius: 9999px;
     background: alpha(currentColor, 0.08);
     color: alpha(currentColor, 0.72);
+}
+.status-pill-success {
+    padding: 3px 10px;
+    border-radius: 9999px;
+    background: alpha(@success_color, 0.12);
+    color: @success_color;
+    font-weight: 500;
 }
 .status-tag {
     padding: 1px 8px;
@@ -417,6 +427,24 @@ THEME_SWATCH_CSS = """
 .status-tag.tag-snap {
     background: alpha(#e95420, 0.14);
     color: #d94816;
+}
+.warning-notice-card {
+    background: alpha(#e95420, 0.08);
+    box-shadow: inset 0 0 0 1px alpha(#e95420, 0.24);
+}
+.search-detail-back-btn {
+    padding: 4px 10px;
+}
+.search-detail-desc-card {
+    padding: 14px 16px;
+}
+button.search-install-btn {
+    border-radius: 9999px;
+    min-height: 0;
+    min-width: 36px;
+    padding: 5px 14px;
+    font-size: 0.88em;
+    font-weight: 600;
 }
 button.menu-flat-item {
     background: transparent;
@@ -564,44 +592,138 @@ button.hero-search-go.ready:hover {
     color: @error_color;
 }
 button.updates-toolbar-btn {
-    min-height: 38px;
-    padding: 6px 18px;
+    min-height: 34px;
+    padding: 0 14px;
     border-radius: 10px;
     font-weight: 500;
     box-shadow: none;
 }
 button.updates-check-btn {
     background: @card_bg_color;
-    border: 1px solid alpha(currentColor, 0.20);
+    border: 1px solid alpha(currentColor, 0.14);
+    box-shadow: 0 1px 2px alpha(black, 0.03);
+    transition: background-color 140ms ease, border-color 140ms ease;
 }
 button.updates-check-btn:hover {
-    background: alpha(currentColor, 0.06);
-    border-color: alpha(currentColor, 0.28);
+    background: alpha(currentColor, 0.04);
+    border-color: alpha(currentColor, 0.22);
 }
 button.updates-check-btn:active {
-    background: alpha(currentColor, 0.12);
+    background: alpha(currentColor, 0.08);
 }
 button.updates-apply-btn {
     border: 1px solid transparent;
+}
+.updates-empty-card {
+    padding: 28px 16px;
+}
+.updates-ok-badge {
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: 9999px;
+    background: alpha(@success_color, 0.12);
+    color: @success_color;
+}
+entry.installed-search-entry {
+    min-height: 34px;
+    border-radius: 10px;
+    background: @card_bg_color;
+    border: 1px solid alpha(currentColor, 0.14);
+    box-shadow: 0 1px 2px alpha(black, 0.03);
+    transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+entry.installed-search-entry:focus-within {
+    border-color: alpha(@accent_bg_color, 0.72);
+    box-shadow: 0 0 0 2px alpha(@accent_bg_color, 0.18);
+    outline: none;
+}
+toggle-group.installed-filter-group {
+    min-height: 28px;
+    border-radius: 10px;
+    padding: 3px;
+    background: alpha(currentColor, 0.06);
+    border: 1px solid alpha(currentColor, 0.08);
+    box-shadow: none;
+}
+toggle-group.installed-filter-group > separator {
+    opacity: 0;
+}
+toggle-group.installed-filter-group > toggle {
+    min-height: 28px;
+    padding: 0 12px;
+    border-radius: 7px;
+    background: transparent;
+    box-shadow: none;
+    color: alpha(currentColor, 0.68);
+    font-weight: 500;
+    transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+toggle-group.installed-filter-group > toggle:hover:not(:checked) {
+    color: currentColor;
+    background: alpha(currentColor, 0.04);
+}
+toggle-group.installed-filter-group > toggle:checked {
+    background: @card_bg_color;
+    color: currentColor;
+    font-weight: 600;
+    box-shadow: 0 1px 2px alpha(black, 0.08), 0 0 0 1px alpha(currentColor, 0.07);
 }
 menubutton.installed-sort-btn > button {
     min-width: 34px;
     min-height: 34px;
     padding: 0;
+    border-radius: 10px;
+    background: @card_bg_color;
+    border: 1px solid alpha(currentColor, 0.14);
+    box-shadow: 0 1px 2px alpha(black, 0.03);
+    transition: background-color 140ms ease, border-color 140ms ease;
 }
-.sort-icon-bar {
-    min-height: 2px;
-    border-radius: 9999px;
-    background-color: currentColor;
+menubutton.installed-sort-btn > button:hover {
+    background: alpha(currentColor, 0.04);
+    border-color: alpha(currentColor, 0.22);
 }
-.sort-bar-1 {
-    min-width: 13px;
+menubutton.installed-sort-btn > button:active,
+menubutton.installed-sort-btn > button:checked {
+    background: alpha(currentColor, 0.08);
 }
-.sort-bar-2 {
-    min-width: 9px;
+/* In-button progress: the install button itself becomes the progress indicator */
+button.btn-progressing:disabled {
+    background-image: none;
+    background-color: @accent_bg_color;
 }
-.sort-bar-3 {
-    min-width: 5px;
+button.destructive-action.btn-progressing:disabled {
+    background-color: @error_bg_color;
+}
+.btn-progress-layer .btn-ring {
+    color: @accent_bg_color;
+}
+.btn-progress-layer.btn-error .btn-ring,
+.btn-progress-layer.btn-destructive .btn-ring {
+    color: @error_bg_color;
+}
+.btn-progress-layer.btn-error .btn-progress-content,
+.btn-progress-layer.btn-error .btn-progress-content label,
+.btn-progress-layer.btn-error .btn-progress-content image,
+.btn-progress-layer.btn-destructive .btn-progress-content,
+.btn-progress-layer.btn-destructive .btn-progress-content label,
+.btn-progress-layer.btn-destructive .btn-progress-content image {
+    color: #ffffff;
+}
+.btn-progress-content {
+    color: @accent_fg_color;
+    padding: 0 14px;
+}
+.btn-progress-content label,
+.btn-progress-content image {
+    color: @accent_fg_color;
+    font-weight: 600;
+}
+progressbar.auth-waiting trough {
+    background-color: alpha(currentColor, 0.14);
+}
+progressbar.auth-waiting trough > progress {
+    background-color: alpha(currentColor, 0.34);
+    background-image: none;
 }
 """
 
@@ -620,6 +742,112 @@ def _ensure_theme_css() -> None:
         provider.load_from_data(THEME_SWATCH_CSS.encode("utf-8"))
     Gtk.StyleContext.add_provider_for_display(display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
     _THEME_CSS_INSTALLED = True
+
+
+def _ring_points(x0: float, y0: float, x1: float, y1: float, r: float) -> list[tuple[float, float]]:
+    """Sample a clockwise rounded-rect (pill) outline starting at top center."""
+    pts: list[tuple[float, float]] = [((x0 + x1) / 2, y0)]
+    top_right = x1 - r
+    top_left = x0 + r
+    line_steps = 48
+    arc_steps = 96
+    for i in range(1, line_steps + 1):
+        t = i / line_steps
+        pts.append((top_right * t + (x0 + x1) / 2 * (1 - t), y0))
+    for i in range(1, arc_steps + 1):
+        a = -math.pi / 2 + (math.pi * i) / arc_steps
+        pts.append((x1 - r + r * math.cos(a), y0 + r + r * math.sin(a)))
+    for i in range(1, line_steps + 1):
+        t = i / line_steps
+        pts.append((top_right * (1 - t) + top_left * t, y1))
+    for i in range(1, arc_steps + 1):
+        a = math.pi / 2 + (math.pi * i) / arc_steps
+        pts.append((x0 + r + r * math.cos(a), y0 + r + r * math.sin(a)))
+    for i in range(1, line_steps + 1):
+        t = i / line_steps
+        pts.append((top_left * (1 - t) + (x0 + x1) / 2 * t, y0))
+    pts.append(pts[0])
+    return pts
+
+
+def _ring_cumulative(pts: list[tuple[float, float]]) -> list[float]:
+    cum = [0.0]
+    for i in range(1, len(pts)):
+        cum.append(cum[-1] + math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]))
+    return cum
+
+
+def _ring_point_at(pts: list[tuple[float, float]], cum: list[float], dist: float) -> tuple[float, float]:
+    total = cum[-1]
+    dist = dist % total
+    lo, hi = 0, len(cum) - 1
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if cum[mid] < dist:
+            lo = mid + 1
+        else:
+            hi = mid
+    i = max(1, lo)
+    span = cum[i] - cum[i - 1]
+    t = 0.0 if span <= 0 else (dist - cum[i - 1]) / span
+    return (
+        pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t,
+        pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t,
+    )
+
+
+def _round_rect_path(cr, x0: float, y0: float, x1: float, y1: float, r: float) -> None:
+    cr.new_sub_path()
+    cr.arc(x1 - r, y0 + r, r, -math.pi / 2, 0)
+    cr.arc(x1 - r, y1 - r, r, 0, math.pi / 2)
+    cr.arc(x0 + r, y1 - r, r, math.pi / 2, math.pi)
+    cr.arc(x0 + r, y0 + r, r, math.pi, 3 * math.pi / 2)
+    cr.close_path()
+
+
+def _fill_round_rect(cr, x0: float, y0: float, x1: float, y1: float, r: float) -> None:
+    _round_rect_path(cr, x0, y0, x1, y1, r)
+    cr.fill()
+
+
+def _stroke_round_rect(
+    cr,
+    x0: float,
+    y0: float,
+    x1: float,
+    y1: float,
+    r: float,
+    width: float,
+    rgba: tuple[float, float, float, float],
+) -> None:
+    _round_rect_path(cr, x0, y0, x1, y1, r)
+    cr.set_line_width(width)
+    cr.set_source_rgba(*rgba)
+    cr.stroke()
+
+
+def _stroke_ring_arc(
+    cr,
+    pts: list[tuple[float, float]],
+    cum: list[float],
+    f0: float,
+    f1: float,
+    width: float,
+    rgba: tuple[float, float, float, float],
+) -> None:
+    """Stroke the outline segment between perimeter fractions f0..f1 (clockwise)."""
+    if f1 <= f0:
+        return
+    total = cum[-1]
+    # Subdivide by pixel length so the caps stay round instead of chord-faceted.
+    steps = max(2, int((f1 - f0) * total))
+    cr.set_line_width(width)
+    cr.set_line_cap(1)  # CAIRO_LINE_CAP_ROUND
+    cr.set_source_rgba(*rgba)
+    cr.move_to(*_ring_point_at(pts, cum, f0 * total))
+    for i in range(1, steps + 1):
+        cr.line_to(*_ring_point_at(pts, cum, (f0 + (f1 - f0) * i / steps) * total))
+    cr.stroke()
 
 
 def apply_color_scheme(scheme: str | None) -> str:
@@ -711,6 +939,21 @@ def _format_display_version(raw_version: str) -> str:
     if stripped_build:
         ver = stripped_build
     return ver or raw
+
+
+_MAINTAINER_EMAIL_RE = re.compile(r"^(.*?)\s*<([^<>\s@]+@[^<>\s@]+)>\s*$")
+
+
+def _format_maintainer_display(raw: str) -> str:
+    clean = (raw or "").strip()
+    m = _MAINTAINER_EMAIL_RE.match(clean)
+    if not m:
+        return clean
+    name = m.group(1).strip().strip('"').strip()
+    email = m.group(2).strip()
+    if name and email:
+        return f"{name}  ·  {email}"
+    return email or name
 
 
 @dataclass
@@ -2682,7 +2925,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._standalone_installer = bool(startup_paths)
         settings = load_settings()
         if self._standalone_installer:
-            self.set_default_size(INSTALLER_WINDOW_WIDTH, INSTALLER_WINDOW_HEIGHT)
+            # Height -1 fits the content; the main scroll caps it at INSTALLER_WINDOW_MAX_HEIGHT.
+            self.set_default_size(INSTALLER_WINDOW_WIDTH, -1)
         else:
             win_w, win_h = resolve_window_size(settings)
             self.set_default_size(win_w, win_h)
@@ -2700,6 +2944,13 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._deb_bg_idle_id = 0
         self.busy = False
         self.active_proc: subprocess.Popen[str] | None = None
+        self._unpriv_proc: subprocess.Popen[str] | None = None
+        self._helper_started = False
+        self._awaiting_priv_auth = False
+        self._helper_from_auth = False
+        self._cancel_requested = False
+        self._primary_uninstall = False
+        self._installed_in_session = False
         self.last_action = ""
         self.last_target = ""
         self.last_targets: list[str] = []
@@ -2707,6 +2958,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._action_queue: list[tuple[str, object]] = []
         self._flatpak_setup_done_needs_relogin = False
         self._exec_owner_page: str = ""
+        self._log_reveal_requested = False
         self.progress_stage = ""
         self.saw_install_dl = False
         self.progress_mode = "hidden"
@@ -2714,6 +2966,15 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.progress_fraction: float | None = None
         self._finish_timer_id = 0
         self._pulse_timer_id = 0
+        self._ring_timer_id = 0
+        self._ring_phase = 0.0
+        self._ring_fraction: float | None = None
+        self._ring_shown = 0.0
+        self._ring_spinning = True
+        self._ring_arc_start = 0.0
+        self._ring_cache_key: tuple[float, float] | None = None
+        self._ring_cache_data: tuple[list[tuple[float, float]], list[float]] | None = None
+        self._active_btn_label = ""
         self._startup_updates_timer_id = 0
         self._startup_updates_scheduled = False
         self._appimage_update_checked = False
@@ -2727,11 +2988,9 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._active_conffile_dialog: Adw.AlertDialog | None = None
         self._log_end_mark: Gtk.TextMark | None = None
         self._progress_dialog: Adw.Dialog | None = None
+        self._pending_progress_dialog_title: str = ""
         self._progress_dialog_heading: Gtk.Label | None = None
-        self._progress_dialog_label: Gtk.Label | None = None
         self._progress_dialog_bar: Gtk.ProgressBar | None = None
-        self._progress_dialog_pct: Gtk.Label | None = None
-        self._progress_dialog_spinner: Gtk.Spinner | None = None
         self.banner_action_kind = ""
         self.conffile_prompt_open = False
         self._load_seq = 0
@@ -2744,9 +3003,16 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._installed_load_seq = 0
         self._installed_loaded_lang = ""
         self._installed_show_sync = False
-        self._installed_scan_delay_id = 0
+        self._installed_scan_idle_id = 0
         self._installed_defer_idle_id = 0
+        self._pending_installed_scan_seq = 0
+        self._pending_installed_scan_cb: Callable[[], None] | None = None
         self._deferred_installed_apps: list[tuple[int, InstalledDesktopApp]] = []
+        self._deferred_visible_count = 0
+        self._app_icon_path_cache: dict[str, str] = {}
+        self._app_icon_texture_cache: dict[str, Gdk.Texture | None] = {}
+        self._installed_icon_render_seq = 0
+        self._pending_installed_icon_count = 0
         self.updates_items: list[upd.UpdateItem] = []
         self._cached_update_count = 0 if self._standalone_installer else _get_upd().load_cached_update_count()
         self.updates_selected: set[str] = set()
@@ -2765,6 +3031,14 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.search_notes: dict[str, str] = {}
         self._search_seq = 0
         self._search_icon_render_seq = 0
+        self._search_detail_item: srch.SearchResult | None = None
+        self._search_detail_data: srch.AppDetails | None = None
+        self._search_detail_installed_app: InstalledDesktopApp | None = None
+        self._search_detail_return_page = "search"
+        self._search_detail_loading = False
+        self._search_detail_seq = 0
+        self._app_details_cache: dict[tuple[str, str, str, str], srch.AppDetails] = {}
+        self._flatpak_index_warmed = False
         self._sidebar_syncing = False
         self._sidebar_narrow = False
         self._breakpoint_installed = False
@@ -2845,12 +3119,13 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         grp_appear = Adw.PreferencesGroup(title=esc(_("Appearance & Language")))
 
         theme_row = Adw.ActionRow(title=esc(_("Appearance")))
-        swatches_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, valign=Gtk.Align.CENTER)
+        swatches_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10, valign=Gtk.Align.CENTER)
         self.theme_buttons: dict[str, Gtk.ToggleButton] = {}
         self.theme_check_dots: dict[str, Gtk.Widget] = {}
         scheme_labels = self._color_scheme_labels()
         first_btn: Gtk.ToggleButton | None = None
         for scheme, css_cls in (("system", "theme-system"), ("light", "theme-light"), ("dark", "theme-dark")):
+            overlay = Gtk.Overlay(valign=Gtk.Align.CENTER, halign=Gtk.Align.CENTER)
             btn = Gtk.ToggleButton(tooltip_text=scheme_labels[scheme], valign=Gtk.Align.CENTER)
             btn.add_css_class("theme-swatch")
             btn.add_css_class(css_cls)
@@ -2858,18 +3133,25 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 first_btn = btn
             else:
                 btn.set_group(first_btn)
-            dot = Gtk.Box(valign=Gtk.Align.CENTER, halign=Gtk.Align.CENTER)
+            dot = Gtk.Box(valign=Gtk.Align.END, halign=Gtk.Align.END)
+            dot.set_size_request(14, 14)
+            dot.set_can_target(False)
             dot.add_css_class("theme-check-dot")
             icon = Gtk.Image.new_from_icon_name("object-select-symbolic")
-            icon.set_pixel_size(11)
+            icon.set_pixel_size(9)
+            icon.set_margin_start(1)
+            icon.set_margin_end(1)
+            icon.set_halign(Gtk.Align.CENTER)
+            icon.set_valign(Gtk.Align.CENTER)
             dot.append(icon)
-            btn.set_child(dot)
             btn.set_active(scheme == self.color_scheme)
             dot.set_visible(scheme == self.color_scheme)
             btn.connect("toggled", self._on_theme_button_toggled, scheme)
+            overlay.set_child(btn)
+            overlay.add_overlay(dot)
             self.theme_buttons[scheme] = btn
             self.theme_check_dots[scheme] = dot
-            swatches_box.append(btn)
+            swatches_box.append(overlay)
         theme_row.add_suffix(swatches_box)
         grp_appear.add(theme_row)
 
@@ -2910,7 +3192,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         default_row = Adw.ActionRow(title=esc(_("Default .deb handler")))
         default_suffix = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, valign=Gtk.Align.CENTER)
         self.menu_default_badge = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5, valign=Gtk.Align.CENTER)
-        self.menu_default_badge.add_css_class("status-pill-muted")
+        self.menu_default_badge.add_css_class("status-pill-success")
         badge_icon = Gtk.Image.new_from_icon_name("emblem-ok-symbolic")
         badge_icon.set_pixel_size(12)
         self.menu_default_badge_label = Gtk.Label(label=_("Active"))
@@ -3080,9 +3362,14 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             pkg_row.set_visible(has_pkg)
         self._sidebar_syncing = True
         try:
-            if page_name in ("main", "search"):
+            if page_name == "search_detail" and self._search_detail_return_page == "installed":
+                self.sidebar_pkg_list.unselect_all()
+                target_row = self.sidebar_rows.get("installed")
+                if target_row is not None:
+                    self.sidebar_list.select_row(target_row)
+            elif page_name in ("main", "search", "search_detail"):
                 self.sidebar_list.unselect_all()
-                top_row = self.sidebar_rows.get(page_name)
+                top_row = self.sidebar_rows.get("search" if page_name == "search_detail" else page_name)
                 if top_row is not None:
                     self.sidebar_pkg_list.select_row(top_row)
             elif page_name in ("installed", "updates", "settings"):
@@ -3141,7 +3428,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             return
         self._standalone_installer = enabled
         if enabled:
-            self.set_default_size(INSTALLER_WINDOW_WIDTH, INSTALLER_WINDOW_HEIGHT)
+            self.set_default_size(INSTALLER_WINDOW_WIDTH, -1)
         else:
             win_w, win_h = resolve_window_size(load_settings())
             self.set_default_size(win_w, win_h)
@@ -3170,6 +3457,9 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._breakpoint_installed = True
 
     def _build_ui(self) -> None:
+        self._stop_ring_timer()
+        self._ring_cache_key = None
+        self._ring_cache_data = None
         self.toast_overlay = Adw.ToastOverlay()
         open_icon = (
             "x-office-document-symbolic"
@@ -3286,8 +3576,13 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.stack.add_named(self.error_page, "error")
 
         # 3. Main package view
+        # propagate_natural_height lets the standalone installer window open at a
+        # content-fitting height; max_content_height caps it so tall descriptions or
+        # batch lists cannot make the window unreasonably large.
         scroll = Gtk.ScrolledWindow(vexpand=True)
-        clamp = Adw.Clamp(maximum_size=CONTENT_MAX_WIDTH, margin_top=18, margin_bottom=24, margin_start=18, margin_end=18)
+        scroll.set_propagate_natural_height(True)
+        scroll.set_max_content_height(INSTALLER_WINDOW_MAX_HEIGHT)
+        clamp = Adw.Clamp(maximum_size=CONTENT_MAX_WIDTH, margin_top=14, margin_bottom=18, margin_start=18, margin_end=18)
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
 
         # Header card
@@ -3312,23 +3607,76 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.pkg_summary.add_css_class("dim-label")
         title_col.append(self.pkg_summary)
         hero_box.append(title_col)
+        # Action widgets (compact pill + ring overlay, grouped at the hero's right edge)
+        hero_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2, valign=Gtk.Align.CENTER)
+        self.hero_actions = hero_actions
+        hero_box.append(hero_actions)
         content.append(hero_box)
 
-        # Action bar
-        btn_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        self.primary_btn = Gtk.Button(label=_("Install"), hexpand=True)
+        # Action widgets (compact pill + ring overlay, grouped at the hero's right edge)
+        self.primary_btn = Gtk.Button(label=_("Install"), hexpand=False)
+        self.primary_btn.set_size_request(140, -1)
         self.primary_btn.add_css_class("pill")
         self.primary_btn.add_css_class("suggested-action")
         self.primary_btn.connect("clicked", self._on_primary_clicked)
-        btn_row.append(self.primary_btn)
+        # Wrap the primary button so live progress can be drawn inside it (standalone installer).
+        # The wrapper margins leave a halo around the button for the outside-the-edge ring.
+        self.primary_btn_overlay = Gtk.Overlay()
+        btn_wrap = Gtk.Box()
+        for m in ("start", "end", "top", "bottom"):
+            getattr(btn_wrap, f"set_margin_{m}")(4)
+        btn_wrap.append(self.primary_btn)
+        self.primary_btn_overlay.set_child(btn_wrap)
+        self.btn_progress_layer = Gtk.Overlay()
+        self.btn_progress_layer.add_css_class("btn-progress-layer")
+        self.btn_progress_layer.set_halign(Gtk.Align.FILL)
+        self.btn_progress_layer.set_valign(Gtk.Align.FILL)
+        self.btn_progress_layer.set_visible(False)
+        # The ring itself is custom-drawn (cairo) so it can trace the pill outline.
+        self.btn_ring = Gtk.DrawingArea()
+        self.btn_ring.add_css_class("btn-ring")
+        self.btn_ring.set_halign(Gtk.Align.FILL)
+        self.btn_ring.set_valign(Gtk.Align.FILL)
+        self.btn_ring.set_draw_func(self._draw_btn_ring)
+        self.btn_ring.connect("map", self._on_btn_ring_mapped)
+        self.btn_progress_layer.set_child(self.btn_ring)
+        self.btn_progress_content = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL,
+            spacing=8,
+            halign=Gtk.Align.CENTER,
+            valign=Gtk.Align.CENTER,
+        )
+        self.btn_progress_content.add_css_class("btn-progress-content")
+        self.btn_progress_icon = Gtk.Image(pixel_size=16)
+        self.btn_progress_icon.set_visible(False)
+        self.btn_status_label = Gtk.Label(xalign=0.5, ellipsize=Pango.EllipsizeMode.END)
+        self.btn_progress_content.append(self.btn_progress_icon)
+        self.btn_progress_content.append(self.btn_status_label)
+        self.btn_progress_layer.add_overlay(self.btn_progress_content)
+        # The overlay layer intercepts pointer events, so dismissal on error needs its own gesture.
+        self.btn_progress_gesture = Gtk.GestureClick()
+        self.btn_progress_gesture.connect("pressed", self._on_btn_progress_pressed)
+        self.btn_progress_layer.add_controller(self.btn_progress_gesture)
+        self.primary_btn_overlay.add_overlay(self.btn_progress_layer)
+        hero_actions.append(self.primary_btn_overlay)
 
         self.remove_btn = Gtk.Button(label=_("Uninstall"))
         self.remove_btn.add_css_class("pill")
         self.remove_btn.add_css_class("destructive-action")
         self.remove_btn.connect("clicked", self._on_remove_clicked)
         self.remove_btn.set_visible(False)
-        btn_row.append(self.remove_btn)
-        content.append(btn_row)
+        self.remove_btn_overlay = Gtk.Overlay()
+        remove_wrap = Gtk.Box()
+        for m in ("start", "end", "top", "bottom"):
+            getattr(remove_wrap, f"set_margin_{m}")(4)
+        remove_wrap.append(self.remove_btn)
+        self.remove_btn_overlay.set_child(remove_wrap)
+        self.remove_btn_overlay.set_visible(False)
+        self.remove_btn.connect(
+            "notify::visible",
+            lambda btn, _pspec: self.remove_btn_overlay.set_visible(btn.get_visible()),
+        )
+        hero_actions.append(self.remove_btn_overlay)
 
         # Progress / status card
         self.progress_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -3590,7 +3938,12 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.installed_search_entry = Gtk.SearchEntry(
             placeholder_text=_("Search app name, package name, or summary…"),
             hexpand=True,
+            valign=Gtk.Align.CENTER,
         )
+        self.installed_search_entry.add_css_class("installed-search-entry")
+        clear_icon = self.installed_search_entry.get_last_child()
+        if isinstance(clear_icon, Gtk.Image) and clear_icon.get_icon_name() == "edit-clear-symbolic":
+            clear_icon.set_from_icon_name("window-close-symbolic")
         self.installed_search_entry.set_text(self.installed_search_text)
         self.installed_search_entry.connect("search-changed", self._on_installed_search_changed)
         filter_row.append(self.installed_search_entry)
@@ -3612,6 +3965,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.installed_filter_all_btn = None
         if hasattr(Adw, "ToggleGroup") and hasattr(Adw, "Toggle"):
             tg = Adw.ToggleGroup(valign=Gtk.Align.CENTER)
+            tg.add_css_class("installed-filter-group")
             self.installed_filter_local_toggle = Adw.Toggle(name="user", label=_("User Installed"))
             self.installed_filter_all_toggle = Adw.Toggle(name="system", label=_("System Apps"))
             tg.add(self.installed_filter_local_toggle)
@@ -3643,17 +3997,13 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             item = Gio.MenuItem.new(sort_labels[sort_key], None)
             item.set_action_and_target_value("win.installed-sort", GLib.Variant.new_string(sort_key))
             sort_menu.append_item(item)
-        sort_icon = Gtk.Box(
-            orientation=Gtk.Orientation.VERTICAL,
-            spacing=3,
+        sort_icon = Gtk.DrawingArea(
+            content_width=16,
+            content_height=16,
             halign=Gtk.Align.CENTER,
             valign=Gtk.Align.CENTER,
         )
-        for cls in ("sort-bar-1", "sort-bar-2", "sort-bar-3"):
-            bar = Gtk.Box(halign=Gtk.Align.START)
-            bar.add_css_class("sort-icon-bar")
-            bar.add_css_class(cls)
-            sort_icon.append(bar)
+        sort_icon.set_draw_func(self._draw_sort_arrows_icon)
         self.installed_sort_btn = Gtk.MenuButton(
             child=sort_icon,
             menu_model=sort_menu,
@@ -3725,7 +4075,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         )
         upd_content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
 
-        upd_actions_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        upd_actions_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
 
         self.updates_refresh_content = Adw.ButtonContent(
             icon_name="view-refresh-symbolic",
@@ -3803,15 +4153,25 @@ class DebInstallerWindow(Adw.ApplicationWindow):
 
         self.updates_empty_card = Gtk.Box(
             orientation=Gtk.Orientation.VERTICAL,
-            spacing=8,
+            spacing=10,
             halign=Gtk.Align.FILL,
+            valign=Gtk.Align.START,
         )
         self.updates_empty_card.add_css_class("card")
-        self.updates_empty_card.add_css_class("installed-empty-card")
+        self.updates_empty_card.add_css_class("updates-empty-card")
+        upd_ok_badge = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+        upd_ok_badge.set_size_request(44, 44)
+        upd_ok_badge.add_css_class("updates-ok-badge")
         upd_ok_icon = Gtk.Image.new_from_icon_name("emblem-ok-symbolic")
-        upd_ok_icon.set_pixel_size(32)
-        upd_ok_icon.add_css_class("dim-label")
-        self.updates_empty_card.append(upd_ok_icon)
+        upd_ok_icon.set_pixel_size(22)
+        upd_ok_icon.set_halign(Gtk.Align.CENTER)
+        upd_ok_icon.set_valign(Gtk.Align.CENTER)
+        upd_ok_badge.set_hexpand(False)
+        upd_ok_badge.set_vexpand(False)
+        upd_ok_icon.set_margin_start(11)
+        upd_ok_icon.set_margin_end(11)
+        upd_ok_badge.append(upd_ok_icon)
+        self.updates_empty_card.append(upd_ok_badge)
         self.updates_empty_label = Gtk.Label(
             label=_("Everything is up to date"),
             wrap=True,
@@ -3994,8 +4354,14 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.search_scroll.set_child(self.search_clamp)
         self.stack.add_named(self._wrap_pinned_progress_page(self.search_scroll, self.search_progress_slot), "search")
 
+        # 6b. Lightweight search detail page
+        self.stack.add_named(self._build_search_detail_page(), "search_detail")
+
         # 7. Settings page
         self.stack.add_named(self._build_settings_page(), "settings")
+        self.progress_box.connect("notify::visible", self._sync_exec_slot_containers)
+        self.log_group.connect("notify::visible", self._sync_exec_slot_containers)
+        self._sync_exec_slot_containers()
 
         toolbar_view.set_content(self.stack)
         self.split_view.set_content(toolbar_view)
@@ -4061,13 +4427,53 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             outer.append(inst_btn)
         return outer
 
+    def _sync_exec_slot_containers(self, *_args: object) -> None:
+        """Hide empty progress/log wrapper boxes so Gtk.Box spacing does not leave phantom gaps."""
+        p_parent = self.progress_box.get_parent()
+        p_vis = self.progress_box.get_visible()
+        for slot in (
+            self.main_progress_slot,
+            self.installed_progress_slot,
+            self.updates_progress_slot,
+            self.search_progress_slot,
+            self.search_detail_progress_slot,
+            self.settings_progress_slot,
+        ):
+            slot.set_visible(slot is p_parent and p_vis)
+
+        l_parent = self.log_group.get_parent()
+        l_vis = self.log_group.get_visible()
+        for slot in (
+            self.main_log_slot,
+            self.installed_log_slot,
+            self.updates_log_slot,
+            self.search_log_slot,
+            self.search_detail_log_slot,
+            self.settings_log_slot,
+        ):
+            slot.set_visible(slot is l_parent and l_vis)
+
     def _sync_shared_exec_visibility(self, target_slot: str) -> None:
         is_owner = self.busy or (self._exec_owner_page == target_slot)
         modal_up = self._suppress_inline_exec_ui()
-        self.progress_box.set_visible(is_owner and (not modal_up) and self.progress_mode != "hidden")
-        self.log_group.set_visible(
-            is_owner and (not modal_up) and (self.busy or self.log_buffer.get_char_count() > 0)
+        # The main page hosts progress inside the install button, so its card slot stays hidden.
+        self.progress_box.set_visible(
+            is_owner and (not modal_up) and self.progress_mode != "hidden" and target_slot != "main"
         )
+        show_log = (
+            is_owner
+            and (not modal_up)
+            and (
+                (target_slot != "main" and (self.busy or self.log_buffer.get_char_count() > 0))
+                or (
+                    target_slot == "main"
+                    and (self._log_reveal_requested or (not self.busy and self.log_buffer.get_char_count() > 0))
+                )
+            )
+        )
+        self.log_group.set_visible(show_log)
+        self._sync_exec_slot_containers()
+        self._sync_btn_progress_layer(target_slot)
 
     def _attach_shared_exec_widgets(self, target_page: str) -> None:
         if target_page == "installed":
@@ -4076,6 +4482,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             p_slot, l_slot = self.updates_progress_slot, self.updates_log_slot
         elif target_page == "search":
             p_slot, l_slot = self.search_progress_slot, self.search_log_slot
+        elif target_page == "search_detail":
+            p_slot, l_slot = self.search_detail_progress_slot, self.search_detail_log_slot
         elif target_page == "settings":
             p_slot, l_slot = self.settings_progress_slot, self.settings_log_slot
         else:
@@ -4092,11 +4500,20 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         in_installed = page_name == "installed"
         in_updates = page_name == "updates"
         in_search = page_name == "search"
+        in_search_detail = page_name == "search_detail"
         in_settings = page_name == "settings"
         slot_page = (
             "installed"
             if in_installed
-            else ("updates" if in_updates else ("search" if in_search else ("settings" if in_settings else "main")))
+            else (
+                "updates"
+                if in_updates
+                else (
+                    "search_detail"
+                    if in_search_detail
+                    else ("search" if in_search else ("settings" if in_settings else "main"))
+                )
+            )
         )
         if in_search and not self._search_hero_logo_loaded:
             self._load_search_hero_logo()
@@ -4168,17 +4585,18 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self.installed_sync_spinner.stop()
 
     def _cancel_installed_timers(self) -> None:
-        if self._installed_scan_delay_id:
-            GLib.source_remove(self._installed_scan_delay_id)
-            self._installed_scan_delay_id = 0
+        if self._installed_scan_idle_id:
+            GLib.source_remove(self._installed_scan_idle_id)
+            self._installed_scan_idle_id = 0
         if self._installed_defer_idle_id:
             GLib.source_remove(self._installed_defer_idle_id)
             self._installed_defer_idle_id = 0
+        self._pending_installed_scan_cb = None
 
     def _on_installed_refresh_clicked(self, _btn: Gtk.Button | None) -> None:
         if self.busy:
             return
-        if self._installed_scan_delay_id:
+        if self._installed_scan_idle_id or self._pending_installed_scan_cb is not None:
             self._reload_installed_apps(force=True, show_sync_indicator=True)
             return
         if self.installed_loading:
@@ -4225,6 +4643,22 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.installed_apps = apps
         if self.search_loaded and hasattr(self, "search_results_list"):
             self._render_search_results()
+        if self._search_detail_item is not None and hasattr(self, "search_detail_action_btn"):
+            by_key = {(a.pkg_kind, a.package): a for a in apps}
+            cur_item = self._search_detail_item
+            refreshed_inst = by_key.get((cur_item.pkg_kind, cur_item.package))
+            if self._search_detail_return_page == "installed" and refreshed_inst is None:
+                self._search_detail_seq += 1
+                self._search_detail_loading = False
+                self._search_detail_item = None
+                self._search_detail_data = None
+                self._search_detail_installed_app = None
+                if self.stack.get_visible_child_name() == "search_detail":
+                    self._switch_to_page("installed")
+            else:
+                if refreshed_inst is not None:
+                    self._search_detail_installed_app = refreshed_inst
+                self._render_search_detail()
 
         # If no user-installed apps exist yet, switch automatically to System Apps
         if (
@@ -4248,7 +4682,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._switch_to_page("installed")
         cur_lang_key = _installed_cache_lang_key(self._installed_scan_lang())
         if (not self.installed_loaded or self._installed_loaded_lang != cur_lang_key) and not self.installed_loading:
-            self._reload_installed_apps()
+            self._reload_installed_apps(wait_for_render=True)
         elif self.installed_loaded:
             self._refresh_installed_filter_view()
         else:
@@ -4322,6 +4756,9 @@ class DebInstallerWindow(Adw.ApplicationWindow):
     def _on_open_search_clicked(self, _btn: Gtk.Button | None) -> None:
         if self.busy:
             return
+        if not self._flatpak_index_warmed:
+            self._flatpak_index_warmed = True
+            threading.Thread(target=lambda: _get_srch().warm_flatpak_search_index(), daemon=True).start()
         self._switch_to_page("search")
         self._render_search_results()
         self.repo_search_entry.grab_focus()
@@ -4413,6 +4850,45 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self.search_spinner.stop()
         self._sync_search_submit_btn()
 
+    def _detail_cache_key(self, item: srch.SearchResult, lang: str | None = "") -> tuple[str, str, str, str]:
+        return (
+            item.pkg_kind,
+            item.package,
+            item.origin if item.pkg_kind == "flatpak" else "",
+            (lang or "") if item.pkg_kind == "flatpak" else "",
+        )
+
+    def _prewarm_top_deb_details(self, seq: int, items: list[srch.SearchResult]) -> None:
+        deb_pkgs: list[str] = []
+        for it in items:
+            if it.pkg_kind != "deb":
+                continue
+            if self._detail_cache_key(it) in self._app_details_cache:
+                continue
+            deb_pkgs.append(it.package)
+            if len(deb_pkgs) >= 5:
+                break
+        if not deb_pkgs:
+            return
+
+        def apply_batch(batch: dict[str, srch.AppDetails]) -> bool:
+            if seq != self._search_seq or not batch:
+                return False
+            for pkg, det in batch.items():
+                if not det.error:
+                    self._app_details_cache[("deb", pkg, "", "")] = det
+            return False
+
+        def worker() -> None:
+            try:
+                batch = _get_srch().fetch_apt_details_batch(deb_pkgs)
+            except Exception:  # noqa: BLE001
+                return
+            if batch:
+                GLib.idle_add(apply_batch, batch)
+
+        threading.Thread(target=worker, daemon=True).start()
+
     def _on_search_results_loaded(
         self, seq: int, query: str, items: list[srch.SearchResult], notes: dict[str, str]
     ) -> bool:
@@ -4423,8 +4899,13 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.search_notes = dict(notes or {})
         self.search_loaded = True
         self.search_loading = False
+        lang = self._installed_scan_lang()
+        for it in self.search_results:
+            if it.cached_details is not None and not it.cached_details.error:
+                self._app_details_cache[self._detail_cache_key(it, lang)] = it.cached_details
         self._sync_search_loading_ui()
         self._render_search_results()
+        self._prewarm_top_deb_details(seq, self.search_results)
         return False
 
     def _installed_lookup_maps(self) -> tuple[dict[tuple[str, str], InstalledDesktopApp], set[tuple[str, str]]]:
@@ -4478,6 +4959,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             row = Adw.ActionRow(title=esc(item.name))
             row.set_title_lines(1)
             row.set_subtitle_lines(1)
+            row.set_activatable(True)
+            row.connect("activated", lambda _r, it=item: self._open_search_detail(it))
             sub = item.summary or item.package
             row.set_subtitle(esc(sub))
             tip_parts = [f"{item.name} ({item.package})"]
@@ -4520,7 +5003,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 row.add_suffix(inst_lbl)
             else:
                 btn = Gtk.Button(label=_("Install"), valign=Gtk.Align.CENTER)
-                btn.add_css_class("pill")
+                btn.add_css_class("search-install-btn")
                 btn.add_css_class("suggested-action")
                 btn.set_sensitive(not self.busy)
                 btn.connect("clicked", lambda _b, it=item: self._on_search_install_clicked(it))
@@ -4611,11 +5094,440 @@ class DebInstallerWindow(Adw.ApplicationWindow):
 
         threading.Thread(target=worker, daemon=True).start()
 
+    def _build_search_detail_page(self) -> Gtk.Box:
+        self.search_detail_scroll = Gtk.ScrolledWindow(vexpand=True)
+        clamp = Adw.Clamp(
+            maximum_size=CONTENT_MAX_WIDTH,
+            margin_top=14,
+            margin_bottom=24,
+            margin_start=18,
+            margin_end=18,
+        )
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+
+        self.search_detail_back_btn = Gtk.Button(halign=Gtk.Align.START)
+        self.search_detail_back_btn.add_css_class("flat")
+        self.search_detail_back_btn.add_css_class("search-detail-back-btn")
+        back_inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        back_inner.append(Gtk.Image.new_from_icon_name("go-previous-symbolic"))
+        back_inner.append(Gtk.Label(label=_("Back")))
+        self.search_detail_back_btn.set_child(back_inner)
+        self.search_detail_back_btn.connect("clicked", self._on_search_detail_back_clicked)
+        content.append(self.search_detail_back_btn)
+
+        hero = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
+        self.search_detail_icon_holder = Gtk.Box(valign=Gtk.Align.CENTER)
+        self.search_detail_icon_holder.set_size_request(56, 56)
+        hero.append(self.search_detail_icon_holder)
+
+        hero_text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, hexpand=True, valign=Gtk.Align.CENTER)
+        title_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.search_detail_title = Gtk.Label(xalign=0, wrap=True, selectable=True)
+        self.search_detail_title.add_css_class("title-2")
+        title_row.append(self.search_detail_title)
+
+        self.search_detail_kind_tag = Gtk.Label(valign=Gtk.Align.CENTER)
+        self.search_detail_kind_tag.add_css_class("status-tag")
+        self.search_detail_kind_tag.set_single_line_mode(True)
+        title_row.append(self.search_detail_kind_tag)
+        hero_text.append(title_row)
+
+        self.search_detail_summary = Gtk.Label(xalign=0, wrap=True)
+        self.search_detail_summary.add_css_class("dim-label")
+        hero_text.append(self.search_detail_summary)
+        hero.append(hero_text)
+
+        self.search_detail_action_btn = Gtk.Button(label=_("Install"), valign=Gtk.Align.CENTER)
+        self.search_detail_action_btn.add_css_class("pill")
+        self.search_detail_action_btn.add_css_class("suggested-action")
+        self.search_detail_action_btn.connect("clicked", self._on_search_detail_action_clicked)
+        hero.append(self.search_detail_action_btn)
+        content.append(hero)
+
+        self.search_detail_progress_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+
+        self.search_detail_warning_card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        self.search_detail_warning_card.add_css_class("card")
+        self.search_detail_warning_card.add_css_class("installed-empty-card")
+        self.search_detail_warning_card.add_css_class("warning-notice-card")
+        warn_icon = Gtk.Image.new_from_icon_name("dialog-warning-symbolic")
+        warn_icon.set_pixel_size(18)
+        warn_icon.add_css_class("warning")
+        self.search_detail_warning_card.append(warn_icon)
+        self.search_detail_warning_label = Gtk.Label(
+            label=_("Classic confinement has full access to your system (not sandboxed)."),
+            xalign=0,
+            hexpand=True,
+            wrap=True,
+        )
+        self.search_detail_warning_label.add_css_class("caption")
+        self.search_detail_warning_card.append(self.search_detail_warning_label)
+        self.search_detail_warning_card.set_visible(False)
+        content.append(self.search_detail_warning_card)
+
+        self.search_detail_error_card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        self.search_detail_error_card.add_css_class("card")
+        self.search_detail_error_card.add_css_class("installed-empty-card")
+        self.search_detail_error_label = Gtk.Label(label="", xalign=0, hexpand=True, wrap=True)
+        self.search_detail_error_label.add_css_class("caption")
+        self.search_detail_error_label.add_css_class("dim-label")
+        self.search_detail_error_card.append(self.search_detail_error_label)
+        self.search_detail_error_card.set_visible(False)
+        content.append(self.search_detail_error_card)
+
+        self.search_detail_loading_box = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL,
+            spacing=10,
+            halign=Gtk.Align.CENTER,
+        )
+        self.search_detail_loading_box.add_css_class("card")
+        self.search_detail_loading_box.add_css_class("installed-empty-card")
+        self.search_detail_spinner = Gtk.Spinner()
+        self.search_detail_loading_box.append(self.search_detail_spinner)
+        self.search_detail_loading_box.append(Gtk.Label(label=_("Loading details…")))
+        self.search_detail_loading_box.set_visible(False)
+        content.append(self.search_detail_loading_box)
+
+        self.search_detail_info_group = Adw.PreferencesGroup(title=_("Package Information"))
+        self.search_detail_row_pkg_id = self._make_info_row(_("Package ID"))
+        self.search_detail_row_version = self._make_info_row(_("Version"))
+        self.search_detail_row_arch = self._make_info_row(_("Architecture"))
+        self.search_detail_row_size = self._make_info_row(_("Size"))
+        self.search_detail_row_source = self._make_info_row(_("Source"))
+        self.search_detail_row_maintainer = self._make_info_row(_("Maintainer"))
+        self.search_detail_row_license = self._make_info_row(_("License"))
+        self.search_detail_row_confinement = self._make_info_row(_("Confinement"))
+        self.search_detail_row_path = self._make_info_row(_("Package Path"))
+        self.search_detail_row_shortcuts = self._make_info_row(_("Shortcuts"))
+        self.search_detail_row_homepage = self._make_info_row(_("Homepage"))
+        self.search_detail_row_homepage.set_activatable(True)
+        self.search_detail_row_homepage.add_suffix(Gtk.Image.new_from_icon_name("external-link-symbolic"))
+        self.search_detail_row_homepage.connect("activated", self._on_search_detail_homepage_activated)
+        for info_row in (
+            self.search_detail_row_pkg_id,
+            self.search_detail_row_version,
+            self.search_detail_row_arch,
+            self.search_detail_row_size,
+            self.search_detail_row_source,
+            self.search_detail_row_maintainer,
+            self.search_detail_row_license,
+            self.search_detail_row_confinement,
+            self.search_detail_row_path,
+            self.search_detail_row_shortcuts,
+            self.search_detail_row_homepage,
+        ):
+            self.search_detail_info_group.add(info_row)
+        content.append(self.search_detail_info_group)
+
+        self.search_detail_desc_group = Adw.PreferencesGroup(title=_("Details"))
+        desc_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        desc_card.add_css_class("card")
+        desc_card.add_css_class("search-detail-desc-card")
+        self.search_detail_desc_label = Gtk.Label(xalign=0, wrap=True, selectable=True)
+        desc_card.append(self.search_detail_desc_label)
+        self.search_detail_desc_group.add(desc_card)
+        self.search_detail_desc_group.set_visible(False)
+        content.append(self.search_detail_desc_group)
+
+        self.search_detail_log_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        content.append(self.search_detail_log_slot)
+
+        clamp.set_child(content)
+        self.search_detail_scroll.set_child(clamp)
+        return self._wrap_pinned_progress_page(self.search_detail_scroll, self.search_detail_progress_slot)
+
+    def _open_search_detail(self, item: srch.SearchResult) -> None:
+        self._search_detail_seq += 1
+        seq = self._search_detail_seq
+        self._search_detail_return_page = "search"
+        self._search_detail_installed_app = None
+        self._search_detail_item = item
+        lang = self._installed_scan_lang() or ""
+        cached = item.cached_details or self._app_details_cache.get(self._detail_cache_key(item, lang))
+        if cached is not None:
+            self._search_detail_data = cached
+            self._search_detail_loading = False
+            self._render_search_detail()
+            self._switch_to_page("search_detail")
+            vadj = self.search_detail_scroll.get_vadjustment()
+            if vadj is not None:
+                vadj.set_value(0)
+            return
+        self._search_detail_data = None
+        self._search_detail_loading = True
+        self._render_search_detail()
+        self._switch_to_page("search_detail")
+        vadj = self.search_detail_scroll.get_vadjustment()
+        if vadj is not None:
+            vadj.set_value(0)
+
+        def worker() -> None:
+            try:
+                details = _get_srch().fetch_app_details(item, lang=lang)
+            except Exception as exc:  # noqa: BLE001
+                details = _get_srch().AppDetails(pkg_kind=item.pkg_kind, package=item.package, error=str(exc))
+            GLib.idle_add(self._on_search_detail_loaded, seq, details)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _open_installed_detail(self, app: InstalledDesktopApp) -> None:
+        if self.busy:
+            return
+        srch_mod = _get_srch()
+        ver = "" if app.version == _("Unknown") else app.version
+        inst_sz = "" if app.installed_size == _("Unknown") else app.installed_size
+        remote_origin = (
+            ""
+            if (app.pkg_kind == "flatpak" and app.origin_detail.strip().lower() in ("user", "system"))
+            else app.origin_detail
+        )
+        item = srch_mod.SearchResult(
+            pkg_kind=app.pkg_kind,
+            package=app.package,
+            name=app.app_name,
+            summary=app.summary,
+            version=ver,
+            origin=remote_origin,
+            icon_hint=app.icon_value,
+            is_desktop_app=True,
+        )
+        self._search_detail_seq += 1
+        seq = self._search_detail_seq
+        self._search_detail_return_page = "installed"
+        self._search_detail_installed_app = app
+        self._search_detail_item = item
+
+        if app.pkg_kind == "appimage":
+            self._search_detail_loading = False
+            self._search_detail_data = srch_mod.AppDetails(
+                pkg_kind="appimage",
+                package=app.package,
+                summary=app.summary,
+                version=ver,
+                origin=_("Local"),
+                installed_size=inst_sz,
+            )
+            self._render_search_detail()
+            self._switch_to_page("search_detail")
+            vadj = self.search_detail_scroll.get_vadjustment()
+            if vadj is not None:
+                vadj.set_value(0)
+            return
+
+        lang = self._installed_scan_lang() or ""
+        cached = self._app_details_cache.get(self._detail_cache_key(item, lang))
+        if cached is not None:
+            self._search_detail_data = cached
+            self._search_detail_loading = False
+            self._render_search_detail()
+            self._switch_to_page("search_detail")
+            vadj = self.search_detail_scroll.get_vadjustment()
+            if vadj is not None:
+                vadj.set_value(0)
+            return
+
+        self._search_detail_data = None
+        self._search_detail_loading = True
+        self._render_search_detail()
+        self._switch_to_page("search_detail")
+        vadj = self.search_detail_scroll.get_vadjustment()
+        if vadj is not None:
+            vadj.set_value(0)
+
+        def worker() -> None:
+            try:
+                details = srch_mod.fetch_app_details(item, lang=lang)
+            except Exception as exc:  # noqa: BLE001
+                details = srch_mod.AppDetails(pkg_kind=item.pkg_kind, package=item.package, error=str(exc))
+            GLib.idle_add(self._on_search_detail_loaded, seq, details)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_search_detail_loaded(self, seq: int, details: srch.AppDetails) -> bool:
+        if seq != self._search_detail_seq:
+            return False
+        if not details.error and self._search_detail_item is not None:
+            key = self._detail_cache_key(self._search_detail_item, self._installed_scan_lang())
+            self._app_details_cache[key] = details
+        self._search_detail_data = details
+        self._search_detail_loading = False
+        self._render_search_detail()
+        return False
+
+    def _set_detail_info_row(self, row: Adw.ActionRow, value: str) -> bool:
+        clean = (value or "").strip()
+        row.set_visible(bool(clean))
+        if clean:
+            row.set_subtitle(esc(clean))
+        return bool(clean)
+
+    def _render_search_detail(self) -> None:
+        item = self._search_detail_item
+        if item is None:
+            return
+        details = self._search_detail_data
+        by_key, _installed_keys = self._installed_lookup_maps()
+        matched_inst = by_key.get((item.pkg_kind, item.package))
+        inst_app = matched_inst or self._search_detail_installed_app
+        is_installed = (matched_inst is not None) or (
+            self._search_detail_return_page == "installed" and self._search_detail_installed_app is not None
+        )
+
+        while (child := self.search_detail_icon_holder.get_first_child()) is not None:
+            self.search_detail_icon_holder.remove(child)
+        icon_w = self._make_search_result_icon(item, inst_app)
+        icon_w.set_pixel_size(56)
+        icon_w.set_size_request(56, 56)
+        icon_w.add_css_class("icon-dropshadow")
+        self.search_detail_icon_holder.append(icon_w)
+
+        self.search_detail_title.set_text(item.name or item.package)
+        summary = (details.summary if details and details.summary else "") or item.summary or item.package
+        self.search_detail_summary.set_text(summary)
+        self.search_detail_summary.set_visible(bool(summary))
+
+        kind_badges = {
+            "deb": ("deb", "tag-neutral"),
+            "appimage": (_("AppImage"), "tag-appimage"),
+            "flatpak": (_("Flatpak"), "tag-flatpak"),
+            "snap": (_("Snap"), "tag-snap"),
+        }
+        b_text, b_cls = kind_badges.get(item.pkg_kind, (item.pkg_kind, "tag-neutral"))
+        self.search_detail_kind_tag.set_text(b_text)
+        for cls in ("tag-neutral", "tag-appimage", "tag-flatpak", "tag-snap"):
+            self.search_detail_kind_tag.remove_css_class(cls)
+        self.search_detail_kind_tag.add_css_class(b_cls)
+
+        if is_installed:
+            self.search_detail_action_btn.set_label(_("Uninstall"))
+            self.search_detail_action_btn.remove_css_class("suggested-action")
+            self.search_detail_action_btn.add_css_class("destructive-action")
+        else:
+            self.search_detail_action_btn.set_label(_("Install"))
+            self.search_detail_action_btn.remove_css_class("destructive-action")
+            self.search_detail_action_btn.add_css_class("suggested-action")
+        self.search_detail_action_btn.set_sensitive(not self.busy)
+        self.search_detail_back_btn.set_sensitive(not self.busy)
+
+        confinement = (details.confinement if details else "") or ("classic" if item.snap_classic else "")
+        self.search_detail_warning_card.set_visible(item.pkg_kind == "snap" and confinement == "classic")
+
+        err_msg = details.error.strip() if details and details.error else ""
+        self.search_detail_error_label.set_text(err_msg)
+        self.search_detail_error_card.set_visible(bool(err_msg) and not self._search_detail_loading)
+
+        self.search_detail_loading_box.set_visible(self._search_detail_loading)
+        if self._search_detail_loading:
+            self.search_detail_spinner.start()
+        else:
+            self.search_detail_spinner.stop()
+
+        inst_ver = inst_app.version if (inst_app and inst_app.version != _("Unknown")) else ""
+        inst_disk = inst_app.installed_size if (inst_app and inst_app.installed_size != _("Unknown")) else ""
+        version = (details.version if details else "") or inst_ver or item.version
+        arch = (details.arch if details else "") or (inst_app.arch if inst_app else "")
+        dl_sz = details.download_size if details else ""
+        inst_sz = (details.installed_size if details else "") or inst_disk
+        if dl_sz and inst_sz:
+            size_text = _("Download {dl} / Installed {inst}").format(dl=dl_sz, inst=inst_sz)
+        elif dl_sz:
+            size_text = _("Download {size}").format(size=dl_sz)
+        elif inst_sz:
+            size_text = _("Installed {size}").format(size=inst_sz)
+        else:
+            size_text = ""
+
+        if item.pkg_kind == "appimage":
+            origin = _("Local")
+        elif details and details.origin:
+            origin = details.origin
+        elif inst_app:
+            origin = self._installed_app_source_label(inst_app) or inst_app.origin_detail or item.origin
+        else:
+            origin = item.origin
+        maintainer = details.maintainer if details else ""
+        # Snap stores publisher in both origin and maintainer; display it once as Publisher.
+        source_val = "" if item.pkg_kind == "snap" else origin
+        maint_val = (
+            (origin if item.pkg_kind == "snap" else "")
+            or _format_maintainer_display(maintainer)
+        )
+        self.search_detail_row_maintainer.set_title(
+            esc(_("Publisher") if item.pkg_kind == "snap" else _("Maintainer"))
+        )
+        license_val = details.license if details else ""
+        path_val = inst_app.appimage_path if (inst_app and inst_app.pkg_kind == "appimage") else ""
+        shortcuts_val = ", ".join(inst_app.desktop_names) if (inst_app and len(inst_app.desktop_names) > 1) else ""
+        homepage_val = details.homepage if details else ""
+
+        any_info = False
+        any_info |= self._set_detail_info_row(self.search_detail_row_pkg_id, item.package)
+        any_info |= self._set_detail_info_row(self.search_detail_row_version, version)
+        any_info |= self._set_detail_info_row(self.search_detail_row_arch, arch)
+        any_info |= self._set_detail_info_row(self.search_detail_row_size, size_text)
+        any_info |= self._set_detail_info_row(self.search_detail_row_source, source_val)
+        any_info |= self._set_detail_info_row(self.search_detail_row_maintainer, maint_val)
+        any_info |= self._set_detail_info_row(self.search_detail_row_license, license_val)
+        any_info |= self._set_detail_info_row(
+            self.search_detail_row_confinement, confinement if item.pkg_kind == "snap" else ""
+        )
+        any_info |= self._set_detail_info_row(self.search_detail_row_path, path_val)
+        any_info |= self._set_detail_info_row(self.search_detail_row_shortcuts, shortcuts_val)
+        any_info |= self._set_detail_info_row(self.search_detail_row_homepage, homepage_val)
+        self.search_detail_info_group.set_visible(any_info)
+
+        desc = details.description.strip() if details and details.description else ""
+        self.search_detail_desc_label.set_text(desc)
+        self.search_detail_desc_group.set_visible(bool(desc))
+
+    def _on_search_detail_back_clicked(self, _btn: Gtk.Button | None) -> None:
+        if self.busy:
+            return
+        target = self._search_detail_return_page if self._search_detail_return_page in ("search", "installed") else "search"
+        self._search_detail_seq += 1
+        self._search_detail_loading = False
+        self._search_detail_item = None
+        self._search_detail_data = None
+        self._search_detail_installed_app = None
+        self._switch_to_page(target)
+
+    def _on_search_detail_action_clicked(self, _btn: Gtk.Button) -> None:
+        item = self._search_detail_item
+        if self.busy or item is None:
+            return
+        if self._search_detail_installed_app is not None and self._search_detail_return_page == "installed":
+            self._open_installed_remove_dialog([self._search_detail_installed_app])
+            return
+        by_key, installed_keys = self._installed_lookup_maps()
+        if (item.pkg_kind, item.package) in installed_keys:
+            self._open_installed_remove_dialog([by_key[(item.pkg_kind, item.package)]])
+            return
+        self._on_search_install_clicked(item)
+
+    def _open_safe_url(self, url: str) -> None:
+        clean = (url or "").strip()
+        if not clean:
+            return
+        parsed = urllib.parse.urlparse(clean)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            return
+        try:
+            Gio.AppInfo.launch_default_for_uri(clean, None)
+        except GLib.Error as exc:
+            self.toast_overlay.add_toast(Adw.Toast(title=str(exc)))
+
+    def _on_search_detail_homepage_activated(self, _row: Adw.ActionRow) -> None:
+        if self._search_detail_data and self._search_detail_data.homepage:
+            self._open_safe_url(self._search_detail_data.homepage)
+
     def _on_search_install_clicked(self, item: srch.SearchResult) -> None:
         if self.busy or item.pkg_kind not in ("deb", "snap", "flatpak"):
             return
-        if self.stack.get_visible_child_name() == "search":
-            self._open_progress_dialog(self._install_dialog_title(item.name or item.package))
+        if self.stack.get_visible_child_name() in ("search", "search_detail"):
+            self._open_progress_dialog(
+                self._install_dialog_title(item.name or item.package),
+                defer=(item.pkg_kind != "flatpak"),
+            )
         if item.pkg_kind == "deb":
             self._start_privileged_action("apt-install", [item.package])
         elif item.pkg_kind == "snap":
@@ -4715,7 +5627,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         if self.busy or self.updates_loading:
             return
         if self.stack.get_visible_child_name() == "updates":
-            self._open_progress_dialog(_("Refreshing package sources…"))
+            self._open_progress_dialog(_("Refreshing package sources…"), defer=True)
         self._start_privileged_action("apt-refresh", ["cache"])
 
     def _on_startup_updates_check(self) -> bool:
@@ -4989,11 +5901,16 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         if not queue:
             return
         if self.stack.get_visible_child_name() == "updates":
+            first_priv = queue[0][0] != "flatpak-user-update"
             if len(selected) == 1:
-                self._open_progress_dialog(self._update_dialog_title(selected[0].name or selected[0].package))
+                self._open_progress_dialog(
+                    self._update_dialog_title(selected[0].name or selected[0].package),
+                    defer=first_priv,
+                )
             else:
                 self._open_progress_dialog(
-                    self._update_dialog_title(_("{count} apps").format(count=len(selected)))
+                    self._update_dialog_title(_("{count} apps").format(count=len(selected))),
+                    defer=first_priv,
                 )
         self._action_queue = queue
         self._dispatch_next_queued_action(clear_log=True)
@@ -5034,18 +5951,39 @@ class DebInstallerWindow(Adw.ApplicationWindow):
 
         self._start_unprivileged_task("flatpak-user-update", _("Updating Flatpak packages…"), worker)
 
+    def _maybe_start_pending_installed_scan(self) -> None:
+        if self._pending_installed_scan_cb is None:
+            return
+        if self._deferred_visible_count > 0 or self._pending_installed_icon_count > 0:
+            return
+        if self._pending_installed_scan_seq != self._installed_load_seq:
+            self._pending_installed_scan_cb = None
+            return
+        cb = self._pending_installed_scan_cb
+        self._pending_installed_scan_cb = None
+        if self._installed_scan_idle_id:
+            GLib.source_remove(self._installed_scan_idle_id)
+
+        def _kick() -> bool:
+            self._installed_scan_idle_id = 0
+            cb()
+            return False
+
+        self._installed_scan_idle_id = GLib.idle_add(_kick, priority=GLib.PRIORITY_LOW)
+
     def _reload_installed_apps(
         self,
         force: bool = False,
         *,
         show_sync_indicator: bool = False,
-        delay_ms: int = 0,
+        wait_for_render: bool = False,
     ) -> None:
         if self.installed_loading and not force:
             return
-        if self._installed_scan_delay_id:
-            GLib.source_remove(self._installed_scan_delay_id)
-            self._installed_scan_delay_id = 0
+        if self._installed_scan_idle_id:
+            GLib.source_remove(self._installed_scan_idle_id)
+            self._installed_scan_idle_id = 0
+        self._pending_installed_scan_cb = None
         lang = self._installed_scan_lang()
         lang_key = _installed_cache_lang_key(lang)
         hit_cache = False
@@ -5068,15 +6006,15 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 apps = None
             GLib.idle_add(self._on_installed_apps_loaded, seq, apps, lang, lang_key)
 
-        def start_worker() -> bool:
-            self._installed_scan_delay_id = 0
+        def start_worker() -> None:
             if seq != self._installed_load_seq:
-                return False
+                return
             threading.Thread(target=worker, daemon=True).start()
-            return False
 
-        if delay_ms > 0 and hit_cache and not show_sync_indicator:
-            self._installed_scan_delay_id = GLib.timeout_add(delay_ms, start_worker)
+        if wait_for_render and hit_cache and not show_sync_indicator:
+            self._pending_installed_scan_seq = seq
+            self._pending_installed_scan_cb = start_worker
+            self._maybe_start_pending_installed_scan()
         else:
             start_worker()
 
@@ -5175,26 +6113,39 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             GLib.source_remove(self._installed_defer_idle_id)
             self._installed_defer_idle_id = 0
         if not self._deferred_installed_apps:
+            self._deferred_visible_count = 0
             return
         pending = self._deferred_installed_apps
         self._deferred_installed_apps = []
+        self._deferred_visible_count = 0
+        async_icons: list[tuple[str, str, Gtk.Image]] = []
         for idx, app in pending:
-            self._append_installed_app_row(idx, app)
+            self._append_installed_app_row(idx, app, async_icons=async_icons)
+        if async_icons:
+            self._decode_installed_icons_async(self._installed_icon_render_seq, async_icons)
 
     def _schedule_deferred_installed_rows(self) -> None:
-        if self._installed_defer_idle_id or not self._deferred_installed_apps:
+        if self._installed_defer_idle_id or self._deferred_visible_count <= 0:
             return
 
         def step() -> bool:
-            if not self._deferred_installed_apps:
+            if self._deferred_visible_count <= 0 or not self._deferred_installed_apps:
                 self._installed_defer_idle_id = 0
+                self._deferred_visible_count = 0
+                self._maybe_start_pending_installed_scan()
                 return False
-            batch = self._deferred_installed_apps[:12]
-            del self._deferred_installed_apps[:12]
+            batch_n = min(12, self._deferred_visible_count, len(self._deferred_installed_apps))
+            batch = self._deferred_installed_apps[:batch_n]
+            del self._deferred_installed_apps[:batch_n]
+            self._deferred_visible_count = max(0, self._deferred_visible_count - batch_n)
+            async_icons: list[tuple[str, str, Gtk.Image]] = []
             for idx, app in batch:
-                self._append_installed_app_row(idx, app)
-            if not self._deferred_installed_apps:
+                self._append_installed_app_row(idx, app, async_icons=async_icons)
+            if async_icons:
+                self._decode_installed_icons_async(self._installed_icon_render_seq, async_icons)
+            if self._deferred_visible_count <= 0:
                 self._installed_defer_idle_id = 0
+                self._maybe_start_pending_installed_scan()
                 return False
             return True
 
@@ -5231,9 +6182,106 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             if self.installed_loaded:
                 self._refresh_installed_filter_view()
 
-    def _resolve_app_icon_widget(self, icon_value: str) -> Gtk.Image:
+    def _resolve_app_icon_file_path(self, icon_value: str) -> str:
+        if not icon_value:
+            return ""
+        cached = self._app_icon_path_cache.get(icon_value)
+        if cached is not None:
+            return cached
+        resolved = ""
+        if os.path.isfile(icon_value):
+            resolved = icon_value
+        elif self._has_theme_icon(icon_value) and self._icon_theme_obj is not None:
+            paint = self._icon_theme_obj.lookup_icon(
+                icon_value, None, 36, 2, Gtk.TextDirection.LTR, Gtk.IconLookupFlags.NONE
+            )
+            file_obj = paint.get_file()
+            cand = file_obj.get_path() if file_obj is not None else ""
+            if cand and os.path.isfile(cand):
+                resolved = cand
+        if not resolved:
+            stem = posixpath.splitext(posixpath.basename(icon_value))[0]
+            for ext in (".svg", ".png", ".xpm"):
+                pix = os.path.join("/usr/share/pixmaps", f"{stem}{ext}")
+                if os.path.isfile(pix):
+                    resolved = pix
+                    break
+        self._app_icon_path_cache[icon_value] = resolved
+        return resolved
+
+    def _set_fallback_app_icon(self, img: Gtk.Image) -> None:
+        if self._has_theme_icon("application-x-executable"):
+            img.set_from_icon_name("application-x-executable")
+        else:
+            img.set_from_icon_name("package-x-generic")
+
+    def _decode_installed_icons_async(
+        self, render_seq: int, items: list[tuple[str, str, Gtk.Image]]
+    ) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+
+        self._pending_installed_icon_count += len(items)
+        by_path: dict[str, list[tuple[str, Gtk.Image]]] = {}
+        for icon_value, path, img in items:
+            by_path.setdefault(path, []).append((icon_value, img))
+
+        def apply_group(targets: list[tuple[str, Gtk.Image]], pixbuf) -> bool:
+            if render_seq != self._installed_icon_render_seq:
+                return False
+            self._pending_installed_icon_count = max(0, self._pending_installed_icon_count - len(targets))
+            tex = _pixbuf_to_texture(pixbuf) if pixbuf is not None else None
+            for icon_value, img in targets:
+                self._app_icon_texture_cache[icon_value] = tex
+                img.remove_css_class("search-icon-placeholder")
+                if tex is not None:
+                    img.set_from_paintable(tex)
+                else:
+                    self._set_fallback_app_icon(img)
+            self._maybe_start_pending_installed_scan()
+            return False
+
+        def worker() -> None:
+            gdk_pixbuf = _get_gdk_pixbuf()
+
+            def _decode_one(entry: tuple[str, list[tuple[str, Gtk.Image]]]) -> None:
+                path, targets = entry
+                try:
+                    pb = gdk_pixbuf.Pixbuf.new_from_file_at_scale(path, 72, 72, True)
+                except (GLib.Error, OSError):
+                    pb = None
+                GLib.idle_add(apply_group, targets, pb)
+
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                list(pool.map(_decode_one, list(by_path.items())))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _resolve_app_icon_widget(
+        self,
+        icon_value: str,
+        *,
+        async_queue: list[tuple[str, str, Gtk.Image]] | None = None,
+    ) -> Gtk.Image:
         img = Gtk.Image(pixel_size=36, valign=Gtk.Align.CENTER)
+        img.set_size_request(36, 36)
         img.add_css_class("installed-row-icon")
+        if icon_value and icon_value in self._app_icon_texture_cache:
+            tex = self._app_icon_texture_cache[icon_value]
+            if tex is not None:
+                img.set_from_paintable(tex)
+                return img
+            self._set_fallback_app_icon(img)
+            return img
+        if async_queue is not None:
+            path = self._resolve_app_icon_file_path(icon_value)
+            if path:
+                img.add_css_class("search-icon-placeholder")
+                async_queue.append((icon_value, path, img))
+                return img
+            if icon_value:
+                self._app_icon_texture_cache[icon_value] = None
+            self._set_fallback_app_icon(img)
+            return img
         if icon_value:
             if os.path.isfile(icon_value):
                 img.set_from_file(icon_value)
@@ -5247,10 +6295,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 if os.path.isfile(pix):
                     img.set_from_file(pix)
                     return img
-        if self._has_theme_icon("application-x-executable"):
-            img.set_from_icon_name("application-x-executable")
-        else:
-            img.set_from_icon_name("package-x-generic")
+        self._set_fallback_app_icon(img)
         return img
 
     @staticmethod
@@ -5281,7 +6326,13 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             return _("Official Repo")
         return ""
 
-    def _append_installed_app_row(self, order_idx: int, app: InstalledDesktopApp) -> None:
+    def _append_installed_app_row(
+        self,
+        order_idx: int,
+        app: InstalledDesktopApp,
+        *,
+        async_icons: list[tuple[str, str, Gtk.Image]] | None = None,
+    ) -> None:
         uid = _app_uid(app)
         extra_count = len(app.desktop_names) - 1
         title_text = f"{app.app_name} (+{extra_count})" if extra_count > 0 else app.app_name
@@ -5299,6 +6350,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             title=esc(title_text),
             subtitle=esc("  ·  ".join(sub_parts)),
         )
+        row.set_activatable(True)
+        row.connect("activated", lambda _r, a=app: self._open_installed_detail(a))
         row._apppilot_order_idx = order_idx  # type: ignore[attr-defined]
         row._apppilot_app = app  # type: ignore[attr-defined]
         row._apppilot_search_haystack = " ".join(  # type: ignore[attr-defined]
@@ -5318,7 +6371,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         row.set_tooltip_text("\n".join(tip_lines))
 
         self._installed_rows[uid] = row
-        row.add_prefix(self._resolve_app_icon_widget(app.icon_value))
+        row.add_prefix(self._resolve_app_icon_widget(app.icon_value, async_queue=async_icons))
 
         badge_text, css_cls = self._origin_badge(app)
         if badge_text:
@@ -5344,7 +6397,11 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         if self._installed_defer_idle_id:
             GLib.source_remove(self._installed_defer_idle_id)
             self._installed_defer_idle_id = 0
+        self._installed_icon_render_seq += 1
+        render_seq = self._installed_icon_render_seq
+        self._pending_installed_icon_count = 0
         self._deferred_installed_apps = []
+        self._deferred_visible_count = 0
         while (child := self.installed_list.get_first_child()) is not None:
             self.installed_list.remove(child)
         self._installed_rows = {}
@@ -5358,6 +6415,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
 
         deferred_visible: list[tuple[int, InstalledDesktopApp]] = []
         deferred_hidden: list[tuple[int, InstalledDesktopApp]] = []
+        async_icons: list[tuple[str, str, Gtk.Image]] = []
         built_visible = 0
         ordered_apps = sorted(
             self.installed_apps,
@@ -5366,18 +6424,22 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         for idx, app in enumerate(ordered_apps):
             if self._app_matches_current_filter(app):
                 if built_visible < 12:
-                    self._append_installed_app_row(idx, app)
+                    self._append_installed_app_row(idx, app, async_icons=async_icons)
                     built_visible += 1
                 else:
                     deferred_visible.append((idx, app))
             else:
                 deferred_hidden.append((idx, app))
 
-        deferred = [*deferred_visible, *deferred_hidden]
-        self._deferred_installed_apps = deferred
+        self._deferred_installed_apps = [*deferred_visible, *deferred_hidden]
+        self._deferred_visible_count = len(deferred_visible)
         self._refresh_installed_filter_view()
-        if deferred:
+        if async_icons:
+            self._decode_installed_icons_async(render_seq, async_icons)
+        if self._deferred_visible_count > 0:
             self._schedule_deferred_installed_rows()
+        else:
+            self._maybe_start_pending_installed_scan()
 
     def _open_installed_remove_dialog(self, apps: list[InstalledDesktopApp]) -> None:
         if self.busy or not apps:
@@ -5803,6 +6865,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             "same": _("Reinstall AppImage"),
             "downgrade": _("Downgrade AppImage"),
         }
+        self._reset_primary_action_style()
         self.primary_btn.set_label(btn_labels.get(info.relation, _("Install AppImage")))
         self.primary_btn.set_sensitive(not self.busy)
 
@@ -5928,6 +6991,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.status_badge.add_css_class(css_cls)
         self.status_badge.set_text(badge_text)
 
+        self._reset_primary_action_style()
         if not info.flatpak_available:
             self.primary_btn.set_label(_("Install Flatpak Runtime & Flathub"))
             self.primary_btn.set_sensitive(not self.busy)
@@ -5992,6 +7056,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.banner.set_revealed(False)
         self.banner_action_kind = ""
         self._exec_owner_page = ""
+        self._log_reveal_requested = False
+        self._installed_in_session = False
         self._set_progress_state("hidden")
         self.log_buffer.set_text("")
         self.log_expander.set_subtitle(esc(_("Not run yet")))
@@ -6297,6 +7363,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             _("Deselect All") if sel_count == total and total > 0 else _("Select All")
         )
 
+        self._reset_primary_action_style()
         if sel_count == 0:
             self.primary_btn.set_label(_("Install Packages"))
             self.primary_btn.set_sensitive(False)
@@ -6374,6 +7441,13 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self._render_size_row(self.deb_info)
         return False
 
+    def _reset_primary_action_style(self) -> None:
+        """Clear the post-install single-uninstall state for other primary-button contexts."""
+        self._primary_uninstall = False
+        self.primary_btn.add_css_class("suggested-action")
+        self.primary_btn.remove_css_class("destructive-action")
+        self.remove_btn.add_css_class("destructive-action")
+
     def _render_info(self, info: DebInfo) -> None:
         self.pkg_title.set_text(info.package)
         self.pkg_summary.set_text(info.summary)
@@ -6385,19 +7459,36 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.status_badge.set_text(badge_text)
 
         btn_labels = {
-            "new": _("Install Package"),
+            "new": _("Install"),
             "upgrade": _("Upgrade Package"),
-            "same": _("Reinstall Package"),
+            "same": _("Reinstall"),
             "downgrade": _("Downgrade Package"),
             "partial": _("Repair & Install"),
-            "rc": _("Install Package"),
+            "rc": _("Install"),
         }
-        self.primary_btn.set_label(btn_labels.get(info.relation, _("Install")))
+        # Installed & up-to-date: keep "Reinstall" as the primary action and
+        # "Uninstall" as the secondary destructive action. Right after
+        # installing in this session, collapse to a single "Uninstall" action.
+        swap_to_uninstall = info.relation == "same" and self._installed_in_session
+        self._primary_uninstall = swap_to_uninstall
+        self.primary_btn.set_label(
+            _("Uninstall") if swap_to_uninstall else btn_labels.get(info.relation, _("Install"))
+        )
+        if swap_to_uninstall:
+            self.primary_btn.add_css_class("destructive-action")
+            self.primary_btn.remove_css_class("suggested-action")
+        else:
+            self.primary_btn.add_css_class("suggested-action")
+            self.primary_btn.remove_css_class("destructive-action")
         self.primary_btn.set_sensitive(not self.busy)
 
         can_remove = info.relation in ("upgrade", "same", "downgrade", "partial", "rc")
-        self.remove_btn.set_label(_("Purge Config") if info.relation == "rc" else _("Uninstall"))
-        self.remove_btn.set_visible(can_remove)
+        if swap_to_uninstall:
+            self.remove_btn.set_visible(False)
+        else:
+            self.remove_btn.set_label(_("Purge Config") if info.relation == "rc" else _("Uninstall"))
+            self.remove_btn.add_css_class("destructive-action")
+            self.remove_btn.set_visible(can_remove)
         self.remove_btn.set_sensitive(can_remove and not self.busy)
 
         if info.relation == "rc":
@@ -6421,7 +7512,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.row_version_subtitle.set_markup(ver_markup)
         self.row_arch.set_subtitle(esc(info.arch))
         self._render_size_row(info)
-        self.row_maintainer.set_subtitle(esc(info.maintainer))
+        self.row_maintainer.set_subtitle(esc(_format_maintainer_display(info.maintainer)))
         self.row_file.set_subtitle(esc(info.path))
         has_ext_desc = bool(info.description.strip())
         self.desc_group.set_visible(has_ext_desc)
@@ -6527,6 +7618,38 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         about_action.connect("activate", self._on_about_activated)
         self.add_action(about_action)
 
+    @staticmethod
+    def _draw_sort_arrows_icon(widget: Gtk.Widget, cr, width: float, height: float) -> None:
+        """Draw a balanced ⇅ double-arrow symbolic sort icon matching the current theme color."""
+        size = min(width, height)
+        if size <= 0:
+            return
+        scale = size / 16.0
+        ox = (width - size) / 2.0
+        oy = (height - size) / 2.0
+        rgba = widget.get_color()
+        cr.set_source_rgba(rgba.red, rgba.green, rgba.blue, rgba.alpha)
+        cr.set_line_width(1.5 * scale)
+        cr.set_line_cap(1)  # CAIRO_LINE_CAP_ROUND
+        cr.set_line_join(1)  # CAIRO_LINE_JOIN_ROUND
+
+        def px(x: float, y: float) -> tuple[float, float]:
+            return (ox + x * scale, oy + y * scale)
+
+        # Up arrow (left)
+        cr.move_to(*px(4.6, 12.8))
+        cr.line_to(*px(4.6, 3.2))
+        cr.move_to(*px(2.4, 5.5))
+        cr.line_to(*px(4.6, 3.2))
+        cr.line_to(*px(6.8, 5.5))
+        # Down arrow (right)
+        cr.move_to(*px(11.4, 3.2))
+        cr.line_to(*px(11.4, 12.8))
+        cr.move_to(*px(9.2, 10.5))
+        cr.line_to(*px(11.4, 12.8))
+        cr.line_to(*px(13.6, 10.5))
+        cr.stroke()
+
     def _sync_installed_sort_tooltip(self) -> None:
         if hasattr(self, "installed_sort_btn"):
             label = self._installed_sort_labels().get(self.installed_sort_mode, _("By Type"))
@@ -6610,12 +7733,25 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         saved_srch_query = self.search_query
         saved_srch_loaded = self.search_loaded
         saved_srch_notes = dict(self.search_notes)
+        saved_srch_detail_item = self._search_detail_item
+        saved_srch_detail_data = self._search_detail_data
+        saved_srch_detail_inst_app = self._search_detail_installed_app
+        saved_srch_detail_return = self._search_detail_return_page
+        saved_srch_detail_loading = self._search_detail_loading
+        saved_srch_detail_seq = self._search_detail_seq
 
         if self._installed_defer_idle_id:
             GLib.source_remove(self._installed_defer_idle_id)
             self._installed_defer_idle_id = 0
+        if self._installed_scan_idle_id:
+            GLib.source_remove(self._installed_scan_idle_id)
+            self._installed_scan_idle_id = 0
+        self._pending_installed_scan_cb = None
         self._deferred_installed_apps = []
+        self._deferred_visible_count = 0
+        self._pending_installed_icon_count = 0
         self._log_end_mark = None
+        self._stop_ring_timer()
 
         self._build_ui()
         self._refresh_default_handler_prompt()
@@ -6636,6 +7772,12 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.search_query = saved_srch_query
         self.search_loaded = saved_srch_loaded
         self.search_notes = saved_srch_notes
+        self._search_detail_item = saved_srch_detail_item
+        self._search_detail_data = saved_srch_detail_data
+        self._search_detail_installed_app = saved_srch_detail_inst_app
+        self._search_detail_return_page = saved_srch_detail_return
+        self._search_detail_loading = saved_srch_detail_loading
+        self._search_detail_seq = saved_srch_detail_seq
         self._sync_updates_nav_badge()
         self._batch_checks = {}
 
@@ -6703,6 +7845,13 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         elif visible_page == "search":
             self._switch_to_page("search")
             self._render_search_results()
+        elif visible_page == "search_detail" and saved_srch_detail_item is not None:
+            if saved_srch_detail_return == "installed" and self.installed_loaded:
+                self._render_installed_apps()
+            elif self.search_loaded:
+                self._render_search_results()
+            self._render_search_detail()
+            self._switch_to_page("search_detail")
         elif visible_page == "settings":
             self._refresh_flathub_status()
             self._switch_to_page("settings")
@@ -6830,7 +7979,11 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 self.flathub_spinner.stop()
 
     def _suppress_inline_exec_ui(self) -> bool:
-        return self._progress_dialog is not None or self._flathub_inline_busy
+        return (
+            self._progress_dialog is not None
+            or bool(self._pending_progress_dialog_title)
+            or self._flathub_inline_busy
+        )
 
     def _apply_flathub_switch(self, ready: bool) -> None:
         if not hasattr(self, "flathub_switch"):
@@ -6934,7 +8087,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                     if act == "setup-flatpak":
                         self._set_flathub_inline_busy(False)
                         if self.stack.get_visible_child_name() == "settings":
-                            self._open_progress_dialog(self._install_dialog_title("Flatpak"))
+                            self._open_progress_dialog(self._install_dialog_title("Flatpak"), defer=True)
                     self._start_privileged_action(act, payload)
                 elif mode == "user":
                     self._run_user_flatpak_remote_cmd(act, payload, phase)
@@ -7045,7 +8198,11 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         return "install"
 
     def _on_primary_clicked(self, _btn: Gtk.Button) -> None:
-        if self.busy:
+        if self.progress_mode == "error":
+            # Clicking the button while it shows the in-button error dismisses it.
+            self._set_progress_state("hidden")
+            return
+        if self.busy or self.progress_mode == "finishing":
             return
         if self.appimage_info is not None:
             self._run_appimage_install(self.appimage_info)
@@ -7055,6 +8212,10 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 self._start_privileged_action("setup-flatpak", "-")
             else:
                 self._run_flatpak_install(self.flatpak_info)
+            return
+        if self._primary_uninstall and not self._is_batch() and self.stack.get_visible_child_name() == "main":
+            # Right after installing in this session, the primary slot hosts Uninstall.
+            self._on_remove_clicked(_btn)
             return
         if self._is_batch():
             if not self._selected_batch_items():
@@ -7257,7 +8418,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self._start_privileged_action("install-fuse2", "-")
         elif kind == "setup-flatpak":
             if self.stack.get_visible_child_name() == "settings":
-                self._open_progress_dialog(self._install_dialog_title("Flatpak"))
+                self._open_progress_dialog(self._install_dialog_title("Flatpak"), defer=True)
             self._start_privileged_action("setup-flatpak", "-")
         elif kind == "repair-dpkg":
             self._start_privileged_action("repair-dpkg", "-")
@@ -7268,17 +8429,17 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             ):
                 title = self._retry_progress_dialog_title(self.last_action, self.last_targets)
                 if title:
-                    self._open_progress_dialog(title)
+                    self._open_progress_dialog(title, defer=True)
             retry_arg: str | list[str] = self.last_targets[0] if len(self.last_targets) == 1 else self.last_targets
             self._start_privileged_action(self.last_action, retry_arg)
         elif kind == "update-retry":
             if self.last_action in ("install-fuse2", "setup-flatpak"):
                 if self.last_action == "setup-flatpak" and self.stack.get_visible_child_name() == "settings":
-                    self._open_progress_dialog(self._install_dialog_title("Flatpak"))
+                    self._open_progress_dialog(self._install_dialog_title("Flatpak"), defer=True)
                 self._start_privileged_action(f"update-{self.last_action}", "-")
             elif self.last_action == "apt-install" and self.last_targets:
                 if self.stack.get_visible_child_name() == "search":
-                    self._open_progress_dialog(self._install_dialog_title(self.last_targets[0]))
+                    self._open_progress_dialog(self._install_dialog_title(self.last_targets[0]), defer=True)
                 self._start_privileged_action("update-apt-install", self.last_targets)
             elif self.last_action in (
                 "install",
@@ -7643,7 +8804,10 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         threading.Thread(target=worker, daemon=True).start()
 
     def _on_remove_clicked(self, _btn: Gtk.Button) -> None:
-        if self.busy:
+        if self.progress_mode == "error":
+            self._set_progress_state("hidden")
+            return
+        if self.busy or self.progress_mode == "finishing":
             return
         if self.appimage_info is not None and self.appimage_info.installed_path:
             ai = self.appimage_info
@@ -7734,7 +8898,15 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             return self._install_dialog_title("Flatpak")
         return ""
 
-    def _open_progress_dialog(self, title: str) -> None:
+    def _open_progress_dialog(self, title: str, *, defer: bool = False) -> None:
+        if defer and self._progress_dialog is None:
+            # Delay presenting modal progress until polkit authorization succeeds and the helper starts.
+            self._pending_progress_dialog_title = title
+            self.progress_box.set_visible(False)
+            self.log_group.set_visible(False)
+            self._sync_btn_progress_layer()
+            return
+        self._pending_progress_dialog_title = ""
         if self._progress_dialog is not None:
             self._progress_dialog.set_title(title)
             if self._progress_dialog_heading is not None:
@@ -7743,7 +8915,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         dlg = Adw.Dialog(title=title, can_close=False, content_width=380)
         box = Gtk.Box(
             orientation=Gtk.Orientation.VERTICAL,
-            spacing=12,
+            spacing=16,
             margin_top=22,
             margin_bottom=24,
             margin_start=24,
@@ -7753,50 +8925,26 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         heading_lbl.add_css_class("title-4")
         box.append(heading_lbl)
 
-        status_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, valign=Gtk.Align.CENTER)
-        spinner = Gtk.Spinner(spinning=True, valign=Gtk.Align.CENTER)
-        status_lbl = Gtk.Label(
-            label=_("Waiting for administrator authorization…"),
-            xalign=0,
-            hexpand=True,
-            wrap=True,
-        )
-        status_lbl.add_css_class("dim-label")
-        pct_lbl = Gtk.Label(label="", valign=Gtk.Align.CENTER)
-        pct_lbl.add_css_class("dim-label")
-        pct_lbl.add_css_class("numeric")
-        pct_lbl.set_visible(False)
-        status_row.append(spinner)
-        status_row.append(status_lbl)
-        status_row.append(pct_lbl)
-        box.append(status_row)
-
         bar = Gtk.ProgressBar(hexpand=True)
         box.append(bar)
 
         dlg.set_child(box)
         self._progress_dialog = dlg
         self._progress_dialog_heading = heading_lbl
-        self._progress_dialog_label = status_lbl
         self._progress_dialog_bar = bar
-        self._progress_dialog_pct = pct_lbl
-        self._progress_dialog_spinner = spinner
         self.progress_box.set_visible(False)
         self.log_group.set_visible(False)
+        self._sync_btn_progress_layer()
         dlg.present(self)
 
     def _close_progress_dialog(self) -> None:
+        self._pending_progress_dialog_title = ""
         dlg = self._progress_dialog
         if dlg is None:
             return
-        if self._progress_dialog_spinner is not None:
-            self._progress_dialog_spinner.stop()
         self._progress_dialog = None
         self._progress_dialog_heading = None
-        self._progress_dialog_label = None
         self._progress_dialog_bar = None
-        self._progress_dialog_pct = None
-        self._progress_dialog_spinner = None
         dlg.force_close()
 
     def _fallback_from_progress_dialog(self) -> None:
@@ -7804,10 +8952,11 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             return
         self._close_progress_dialog()
         self._set_flathub_inline_busy(False)
-        if self.progress_mode != "hidden":
+        if self.progress_mode != "hidden" and self.stack.get_visible_child_name() != "main":
             self.progress_box.set_visible(True)
         if self.busy or self.log_buffer.get_char_count() > 0:
             self.log_group.set_visible(True)
+        self._sync_btn_progress_layer()
 
     def _on_remove_confirmed(self, response: str, purge: bool, packages: list[str] | None = None) -> None:
         if response not in ("confirm", "purge") or self.busy:
@@ -7823,10 +8972,11 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             if self.stack.get_visible_child_name() == "installed":
                 if len(pkgs) == 1:
                     match = next((a.app_name for a in self.installed_apps if a.package == pkgs[0]), pkgs[0])
-                    self._open_progress_dialog(self._uninstall_dialog_title(match))
+                    self._open_progress_dialog(self._uninstall_dialog_title(match), defer=True)
                 else:
                     self._open_progress_dialog(
-                        self._uninstall_dialog_title(_("{count} apps").format(count=len(pkgs)))
+                        self._uninstall_dialog_title(_("{count} apps").format(count=len(pkgs))),
+                        defer=True,
                     )
             target_arg: str | list[str] = pkgs[0] if len(pkgs) == 1 else pkgs
             self._start_privileged_action(action, target_arg)
@@ -7860,20 +9010,23 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self._stop_progress_pulse()
             self.progress_spinner.stop()
             self.progress_bar.set_fraction(0.0)
+            self.progress_bar.remove_css_class("auth-waiting")
+            if self._progress_dialog_bar is not None:
+                self._progress_dialog_bar.remove_css_class("auth-waiting")
             self.progress_pct_label.set_visible(False)
             self.progress_box.set_visible(False)
+            self._sync_btn_progress_layer()
             return
 
         modal_up = self._suppress_inline_exec_ui() and mode in ("running", "finishing")
-        self.progress_box.set_visible(not modal_up)
+        # On the main page the install button hosts the progress, so the card stays hidden there.
+        self.progress_box.set_visible((not modal_up) and self.stack.get_visible_child_name() != "main")
         for cls in ("status-success", "status-error"):
             self.progress_box.remove_css_class(cls)
         for cls in ("success", "error"):
             self.progress_icon.remove_css_class(cls)
 
         self.progress_label.set_text(self.progress_text)
-        if self._progress_dialog_label is not None:
-            self._progress_dialog_label.set_text(self.progress_text)
 
         if mode in ("running", "finishing"):
             self.progress_spinner.set_visible(True)
@@ -7883,47 +9036,58 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self.progress_bar.set_visible(True)
             if fraction is not None:
                 self._stop_progress_pulse()
+                self.progress_bar.remove_css_class("auth-waiting")
+                if self._progress_dialog_bar is not None:
+                    self._progress_dialog_bar.remove_css_class("auth-waiting")
                 clamped = max(0.0, min(1.0, fraction))
+                bar_frac = self._bar_display_fraction(clamped)
                 pct_str = f"{round(clamped * 100)}%"
-                self.progress_bar.set_fraction(clamped)
+                self.progress_bar.set_fraction(bar_frac)
                 self.progress_pct_label.set_text(pct_str)
                 self.progress_pct_label.set_visible(True)
                 if self._progress_dialog_bar is not None:
-                    self._progress_dialog_bar.set_fraction(clamped)
-                if self._progress_dialog_pct is not None:
-                    self._progress_dialog_pct.set_text(pct_str)
-                    self._progress_dialog_pct.set_visible(True)
+                    self._progress_dialog_bar.set_fraction(bar_frac)
+                    self._progress_dialog_bar.set_tooltip_text(
+                        f"{pct_str} · {self.progress_text}" if self.progress_text else pct_str
+                    )
             else:
                 self.progress_pct_label.set_visible(False)
-                if self._progress_dialog_pct is not None:
-                    self._progress_dialog_pct.set_visible(False)
-                if mode == "running":
-                    if not self._pulse_timer_id:
-                        self.progress_bar.set_pulse_step(0.12)
-                        self.progress_bar.pulse()
-                        if self._progress_dialog_bar is not None:
-                            self._progress_dialog_bar.set_pulse_step(0.12)
-                            self._progress_dialog_bar.pulse()
-
-                        def _pulse_tick() -> bool:
-                            if self.progress_mode != "running" or self.progress_fraction is not None:
-                                self._pulse_timer_id = 0
-                                return False
-                            self.progress_bar.pulse()
-                            if self._progress_dialog_bar is not None:
-                                self._progress_dialog_bar.set_pulse_step(0.12)
-                                self._progress_dialog_bar.pulse()
-                            return True
-
-                        self._pulse_timer_id = GLib.timeout_add(90, _pulse_tick)
+                if self._progress_dialog_bar is not None:
+                    self._progress_dialog_bar.set_tooltip_text(self.progress_text or None)
+                boost_frac = self._bar_display_fraction(None) if mode == "running" else None
+                if mode == "running" and self._is_waiting_for_auth():
+                    # Gray pulsing bar while waiting on the polkit prompt.
+                    self.progress_bar.add_css_class("auth-waiting")
+                    if self._progress_dialog_bar is not None:
+                        self._progress_dialog_bar.add_css_class("auth-waiting")
+                    self._ensure_progress_pulse()
+                elif mode == "running" and boost_frac is not None:
+                    # Immediately switch from pulsing to a solid left-to-right bar once the helper launches.
+                    self._stop_progress_pulse()
+                    self.progress_bar.remove_css_class("auth-waiting")
+                    self.progress_bar.set_fraction(boost_frac)
+                    if self._progress_dialog_bar is not None:
+                        self._progress_dialog_bar.remove_css_class("auth-waiting")
+                        self._progress_dialog_bar.set_fraction(boost_frac)
+                elif mode == "running":
+                    self.progress_bar.remove_css_class("auth-waiting")
+                    if self._progress_dialog_bar is not None:
+                        self._progress_dialog_bar.remove_css_class("auth-waiting")
+                    self._ensure_progress_pulse()
                 else:
                     self._stop_progress_pulse()
+                    self.progress_bar.remove_css_class("auth-waiting")
                     self.progress_bar.set_fraction(0.0)
                     if self._progress_dialog_bar is not None:
+                        self._progress_dialog_bar.remove_css_class("auth-waiting")
                         self._progress_dialog_bar.set_fraction(0.0)
+            self._sync_btn_progress_layer()
             return
 
         self._stop_progress_pulse()
+        self.progress_bar.remove_css_class("auth-waiting")
+        if self._progress_dialog_bar is not None:
+            self._progress_dialog_bar.remove_css_class("auth-waiting")
         self.progress_spinner.stop()
         self.progress_spinner.set_visible(False)
         self.progress_bar.set_visible(False)
@@ -7938,6 +9102,332 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self.progress_box.add_css_class("status-error")
             self.progress_icon.set_from_icon_name("dialog-error-symbolic")
             self.progress_icon.add_css_class("error")
+        self._sync_btn_progress_layer()
+
+    @staticmethod
+    def _is_destructive_action(action: str) -> bool:
+        return action in (
+            "remove",
+            "purge",
+            "appimage-remove",
+            "flatpak-user-remove",
+            "flatpak-user-purge",
+            "flatpak-remove",
+            "flatpak-purge",
+            "snap-remove",
+            "snap-purge",
+        )
+
+    @staticmethod
+    def _action_reports_progress(action: str) -> bool:
+        return not action.startswith(("snap-", "flatpak-"))
+
+    def _bar_display_fraction(self, raw_fraction: float | None) -> float | None:
+        if (
+            self._helper_from_auth
+            and self._helper_started
+            and self._action_reports_progress(self.last_action)
+        ):
+            return max(0.08, raw_fraction if raw_fraction is not None else 0.0)
+        return raw_fraction
+
+    def _ensure_progress_pulse(self) -> None:
+        if self._pulse_timer_id:
+            return
+        self.progress_bar.set_pulse_step(0.12)
+        self.progress_bar.pulse()
+        if self._progress_dialog_bar is not None:
+            self._progress_dialog_bar.set_pulse_step(0.12)
+            self._progress_dialog_bar.pulse()
+
+        def _pulse_tick() -> bool:
+            if (
+                self.progress_mode != "running"
+                or self.progress_fraction is not None
+                or (
+                    self._helper_from_auth
+                    and self._helper_started
+                    and self._action_reports_progress(self.last_action)
+                )
+            ):
+                self._pulse_timer_id = 0
+                return False
+            self.progress_bar.pulse()
+            if self._progress_dialog_bar is not None:
+                self._progress_dialog_bar.set_pulse_step(0.12)
+                self._progress_dialog_bar.pulse()
+            return True
+
+        self._pulse_timer_id = GLib.timeout_add(90, _pulse_tick)
+
+    def _is_waiting_for_auth(self) -> bool:
+        return (
+            self.busy
+            and self.progress_mode == "running"
+            and self._awaiting_priv_auth
+            and not self._helper_started
+            and self.progress_fraction is None
+        )
+
+    def _can_cancel_active_action(self) -> bool:
+        if not self.busy or self._cancel_requested:
+            return False
+        priv_proc = self.active_proc
+        if priv_proc is not None:
+            return self._helper_started and priv_proc.poll() is None and priv_proc.stdin is not None
+        unpriv_proc = self._unpriv_proc
+        return unpriv_proc is not None and unpriv_proc.poll() is None
+
+    def _on_btn_ring_mapped(self, _widget: Gtk.Widget) -> None:
+        if (
+            self.progress_mode == "running"
+            and self.btn_progress_layer.get_visible()
+        ):
+            self._start_ring_timer()
+
+    def _target_btn_progress_overlay(self) -> tuple[Gtk.Overlay, Gtk.Button]:
+        """Attach the in-button progress overlay to whichever pill represents the active action."""
+        is_destr = self._is_destructive_action(self.last_action)
+        use_remove = (
+            self.remove_btn.get_visible()
+            and (
+                (self._primary_uninstall and not is_destr)
+                or (not self._primary_uninstall and is_destr)
+            )
+        )
+        if use_remove:
+            return self.remove_btn_overlay, self.remove_btn
+        return self.primary_btn_overlay, self.primary_btn
+
+    def _sync_btn_progress_layer(self, page: str | None = None) -> None:
+        """Mirror active running/error state onto the active action button (main page only)."""
+        if not hasattr(self, "btn_progress_layer"):
+            return
+        if page is None:
+            page = self.stack.get_visible_child_name()
+        visible = (
+            page == "main"
+            and (self.busy or self._exec_owner_page == "main")
+            and (not self._suppress_inline_exec_ui())
+            and (not self._is_waiting_for_auth())
+            and self.progress_mode in ("running", "finishing", "error")
+        )
+        layer = self.btn_progress_layer
+        target_overlay, target_btn = self._target_btn_progress_overlay()
+        if visible:
+            parent = layer.get_parent()
+            if parent is not target_overlay:
+                if isinstance(parent, Gtk.Overlay):
+                    parent.remove_overlay(layer)
+                target_overlay.add_overlay(layer)
+        just_shown = (not layer.get_visible()) and visible
+        if layer.get_visible() != visible:
+            layer.set_visible(visible)
+            if visible:
+                self._ring_shown = 0.0
+                self._ring_phase = 0.0
+                self._ring_spinning = True
+                self._ring_arc_start = 0.0
+        for btn in (self.primary_btn, self.remove_btn):
+            if visible and btn is target_btn:
+                btn.add_css_class("btn-progressing")
+            else:
+                btn.remove_css_class("btn-progressing")
+        if not visible:
+            self._stop_ring_timer()
+            self._ring_fraction = None
+            self._ring_shown = 0.0
+            self._ring_spinning = True
+            self._ring_arc_start = 0.0
+            self._active_btn_label = ""
+            layer.set_tooltip_text(None)
+            return
+
+        mode = self.progress_mode
+        is_error = mode == "error"
+        is_destructive = mode in ("running", "finishing") and self._is_destructive_action(self.last_action)
+        for cls, active in (
+            ("btn-error", is_error),
+            ("btn-destructive", is_destructive),
+        ):
+            if active:
+                layer.add_css_class(cls)
+            else:
+                layer.remove_css_class(cls)
+
+        if mode == "running":
+            if self.busy:
+                self._active_btn_label = target_btn.get_label() or ""
+            if self._cancel_requested:
+                self.btn_status_label.set_text(_("Cancelling…"))
+            elif self._can_cancel_active_action():
+                self.btn_status_label.set_text(_("Cancel"))
+            else:
+                self.btn_status_label.set_text(target_btn.get_label() or "")
+            self.btn_progress_icon.set_visible(False)
+            if self.progress_fraction is not None:
+                clamped = max(0.0, min(1.0, self.progress_fraction))
+                self._ring_fraction = self._bar_display_fraction(clamped)
+                pct_str = f"{round(clamped * 100)}%"
+                tip = f"{pct_str} · {self.progress_text}" if self.progress_text else pct_str
+            else:
+                self._ring_fraction = self._bar_display_fraction(None)
+                tip = self.progress_text or None
+            if self._ring_fraction is None or self._ring_fraction <= 0.002:
+                # Keep the chasing arc alive at 0% so the track never flashes empty.
+                if not self._ring_spinning:
+                    self._ring_phase = self._ring_arc_start % 1.0
+                    self._ring_spinning = True
+            elif self._ring_spinning:
+                if just_shown:
+                    # First visible frame after auth: start directly at 12 o'clock without shrinking from 26%.
+                    self._ring_arc_start = 0.0
+                    self._ring_shown = self._ring_fraction
+                else:
+                    # Hand off seamlessly from the live spinning arc to the determinate lap.
+                    self._ring_arc_start = self._ring_phase % 1.0
+                    self._ring_shown = 0.26
+                self._ring_spinning = False
+            layer.set_tooltip_text(tip)
+            self._start_ring_timer()
+        elif mode == "finishing":
+            # Close the ring smoothly to 100% without flashing "Completed" or "Cancel".
+            self.btn_status_label.set_text(self._active_btn_label or target_btn.get_label() or "")
+            self.btn_progress_icon.set_visible(False)
+            clamped = max(0.0, min(1.0, self.progress_fraction if self.progress_fraction is not None else 1.0))
+            self._ring_spinning = False
+            self._ring_arc_start = 0.0
+            self._ring_fraction = clamped
+            self._ring_shown = clamped
+            layer.set_tooltip_text(None)
+            self._stop_ring_timer()
+        else:
+            self.btn_status_label.set_text(_("Failed"))
+            tip = (
+                f"{self.progress_text}\n{_('Click to dismiss')}"
+                if self.progress_text
+                else _("Click to dismiss")
+            )
+            layer.set_tooltip_text(tip)
+            self.btn_progress_icon.set_from_icon_name("dialog-error-symbolic")
+            self.btn_progress_icon.set_visible(True)
+            self._ring_fraction = None
+            self._stop_ring_timer()
+        self.btn_ring.queue_draw()
+
+    def _advance_ring_step(self) -> None:
+        if self._ring_spinning or self._ring_fraction is None or self._ring_fraction <= 0.002:
+            self._ring_phase = (self._ring_phase + 0.0104) % 1.0
+            return
+        # Glide the arc start to 12 o'clock along the shortest seam path.
+        target_start = 1.0 if self._ring_arc_start > 0.5 else 0.0
+        diff_s = target_start - self._ring_arc_start
+        if abs(diff_s) < 0.004:
+            self._ring_arc_start = 0.0
+        else:
+            self._ring_arc_start = (self._ring_arc_start + diff_s * 0.22) % 1.0
+            if self._ring_arc_start >= 0.996 or self._ring_arc_start <= 0.004:
+                self._ring_arc_start = 0.0
+        # Ease the displayed arc length toward the target progress fraction.
+        diff_l = self._ring_fraction - self._ring_shown
+        if abs(diff_l) < 0.004:
+            self._ring_shown = self._ring_fraction
+        else:
+            self._ring_shown += diff_l * 0.25
+
+    def _start_ring_timer(self) -> None:
+        if self._ring_timer_id:
+            return
+
+        def _ring_tick() -> bool:
+            if (
+                not self.btn_ring.get_mapped()
+                or self.progress_mode not in ("running", "finishing")
+                or not self.btn_progress_layer.get_visible()
+            ):
+                self._ring_timer_id = 0
+                return False
+            self._advance_ring_step()
+            self.btn_ring.queue_draw()
+            return True
+
+        self._ring_timer_id = GLib.timeout_add(16, _ring_tick)
+
+    def _stop_ring_timer(self) -> None:
+        if self._ring_timer_id:
+            GLib.source_remove(self._ring_timer_id)
+            self._ring_timer_id = 0
+
+    def _draw_btn_ring(self, widget: Gtk.Widget, cr, width: float, height: float) -> None:
+        """Opaque pill fill over the button plus a faint track and bright lap just outside its edge."""
+        if width < 14 or height < 14:
+            return
+        halo = 4.0
+        line_w = 2.5
+        ring_inset = 1.75
+        mode = self.progress_mode
+        rgba = widget.get_color()
+        cr.set_source_rgba(rgba.red, rgba.green, rgba.blue, 1.0)
+        _fill_round_rect(cr, halo, halo, width - halo, height - halo, max(1.0, (height - 2 * halo) / 2))
+        if mode not in ("running", "finishing"):
+            return
+        rx0, ry0 = ring_inset, ring_inset
+        rx1, ry1 = width - ring_inset, height - ring_inset
+        rr = max(1.0, min(rx1 - rx0, ry1 - ry0) / 2)
+        # The ring sits on the page background, so stroke it in the button's resolved theme color.
+        track = (rgba.red, rgba.green, rgba.blue, 0.30)
+        lap = (rgba.red, rgba.green, rgba.blue, 0.95)
+        _stroke_round_rect(cr, rx0, ry0, rx1, ry1, rr, line_w, track)
+        cache_key = (round(width, 2), round(height, 2))
+        if self._ring_cache_key != cache_key or self._ring_cache_data is None:
+            pts = _ring_points(rx0, ry0, rx1, ry1, rr)
+            self._ring_cache_key = cache_key
+            self._ring_cache_data = (pts, _ring_cumulative(pts))
+        pts, cum = self._ring_cache_data
+        if self._ring_spinning:
+            start, length = self._ring_phase, 0.26
+        else:
+            start, length = self._ring_arc_start, min(1.0, max(0.0, self._ring_shown))
+        if length > 0.002:
+            s = start % 1.0
+            end = s + length
+            if end <= 1.0:
+                _stroke_ring_arc(cr, pts, cum, s, end, line_w, lap)
+            else:
+                _stroke_ring_arc(cr, pts, cum, s, 1.0, line_w, lap)
+                _stroke_ring_arc(cr, pts, cum, 0.0, end - 1.0, line_w, lap)
+
+    def _on_btn_progress_pressed(self, _gesture: Gtk.GestureClick, *_args: object) -> None:
+        # Clicking the in-button error dismisses it (the layer blocks clicks from reaching the button).
+        if self.progress_mode == "error":
+            self._set_progress_state("hidden")
+        elif self.progress_mode == "running":
+            self._request_cancel()
+
+    def _request_cancel(self) -> None:
+        """Ask the active helper or unprivileged subprocess to stop."""
+        if self._cancel_requested or not self.busy:
+            return
+        proc = self.active_proc
+        if proc is not None:
+            if not self._helper_started or proc.poll() is not None or not proc.stdin:
+                return
+            try:
+                proc.stdin.write(json.dumps({"type": "cancel"}) + "\n")
+                proc.stdin.flush()
+            except (OSError, ValueError):
+                return
+            self._cancel_requested = True
+            self._sync_btn_progress_layer()
+            return
+        unpriv = self._unpriv_proc
+        if unpriv is not None and unpriv.poll() is None:
+            try:
+                unpriv.terminate()
+            except OSError:
+                return
+            self._cancel_requested = True
+            self._sync_btn_progress_layer()
 
     def _set_busy(
         self,
@@ -7991,20 +9481,29 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.repo_search_entry.set_sensitive(not busy)
         self._sync_search_submit_btn()
         self.search_results_list.set_sensitive(not busy)
+        if hasattr(self, "search_detail_action_btn"):
+            self.search_detail_action_btn.set_sensitive((not busy) and self._search_detail_item is not None)
+        if hasattr(self, "search_detail_back_btn"):
+            self.search_detail_back_btn.set_sensitive(not busy)
         self.language_dropdown.set_sensitive(not busy)
         self.update_notify_switch.set_sensitive(not busy)
         self.pty_bar.set_visible(busy and interactive_pty)
         if busy:
             self._active_action_seq += 1
             cur_page = self.stack.get_visible_child_name()
-            self._exec_owner_page = cur_page if cur_page in ("installed", "updates", "search", "settings") else "main"
+            self._exec_owner_page = (
+                cur_page if cur_page in ("installed", "updates", "search", "search_detail", "settings") else "main"
+            )
             self.banner.set_revealed(False)
             self.banner_action_kind = ""
             self.conffile_prompt_open = False
             self._set_progress_state(
                 "running", wait_message or _("Waiting for administrator authorization…"), None
             )
-            self.log_group.set_visible(not self._suppress_inline_exec_ui())
+            self._log_reveal_requested = False
+            self.log_group.set_visible(
+                (not self._suppress_inline_exec_ui()) and self._exec_owner_page != "main"
+            )
             if clear_log and not self._preserve_next_log:
                 self.log_buffer.set_text("")
             self._preserve_next_log = False
@@ -8015,6 +9514,11 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.last_targets = []
         self.last_target = ""
         self.last_rc = None
+        self._cancel_requested = False
+        self._helper_started = False
+        self._awaiting_priv_auth = False
+        self._helper_from_auth = False
+        self._unpriv_proc = None
         self.progress_stage = action
         self.saw_install_dl = False
         self._set_busy(True, wait_message=label, interactive_pty=False, clear_log=clear_log)
@@ -8031,6 +9535,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             except Exception as exc:  # noqa: BLE001
                 emit_log(_("Operation failed: {err}").format(err=exc), True)
                 rc = 1
+            finally:
+                self._unpriv_proc = None
             GLib.idle_add(self._on_action_finished, rc)
 
         threading.Thread(target=runner, daemon=True).start()
@@ -8123,6 +9629,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 bufsize=1,
                 env=env,
             )
+            self._unpriv_proc = proc
+            GLib.idle_add(self._sync_btn_progress_layer)
             assert proc.stdout is not None
             try:
                 for raw in proc.stdout:
@@ -8138,6 +9646,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                     proc.stdout.close()
                 except OSError:
                     pass
+                if self._unpriv_proc is proc:
+                    self._unpriv_proc = None
             return proc.wait()
 
         self._start_unprivileged_task("flatpak-install", _("Installing Flatpak application…"), worker)
@@ -8164,6 +9674,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 bufsize=1,
                 env=env,
             )
+            self._unpriv_proc = proc
+            GLib.idle_add(self._sync_btn_progress_layer)
             assert proc.stdout is not None
             try:
                 for raw in proc.stdout:
@@ -8179,6 +9691,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                     proc.stdout.close()
                 except OSError:
                     pass
+                if self._unpriv_proc is proc:
+                    self._unpriv_proc = None
             return proc.wait()
 
         self._start_unprivileged_task(action, _("Removing Flatpak application…"), worker, clear_log=clear_log)
@@ -8221,11 +9735,13 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         if not queue:
             return
         if self.stack.get_visible_child_name() == "installed":
+            first_priv = queue[0][0] not in ("appimage-remove", "flatpak-user-remove", "flatpak-user-purge")
             if len(apps) == 1:
-                self._open_progress_dialog(self._uninstall_dialog_title(apps[0].app_name))
+                self._open_progress_dialog(self._uninstall_dialog_title(apps[0].app_name), defer=first_priv)
             else:
                 self._open_progress_dialog(
-                    self._uninstall_dialog_title(_("{count} apps").format(count=len(apps)))
+                    self._uninstall_dialog_title(_("{count} apps").format(count=len(apps))),
+                    defer=first_priv,
                 )
         self._action_queue = queue
         self._dispatch_next_queued_action(clear_log=True)
@@ -8281,6 +9797,10 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.last_targets = target_list
         self.last_target = target_list[0] if target_list else ""
         self.last_rc = None
+        self._helper_started = False
+        self._awaiting_priv_auth = True
+        self._helper_from_auth = False
+        self._cancel_requested = False
         self.progress_stage = ""
         self.saw_install_dl = False
         self._set_busy(True, clear_log=clear_log)
@@ -8333,6 +9853,9 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                             except OSError:
                                 pass
                 self.active_proc = None
+                self._helper_started = False
+                self._awaiting_priv_auth = False
+                self._helper_from_auth = False
             GLib.idle_add(self._on_action_finished, rc)
 
         threading.Thread(target=worker, daemon=True).start()
@@ -8352,6 +9875,19 @@ class DebInstallerWindow(Adw.ApplicationWindow):
 
     def _handle_helper_msg(self, msg: dict) -> bool:
         mtype = msg.get("type")
+        just_started = self.busy and (not self._helper_started or self._awaiting_priv_auth)
+        if just_started:
+            was_waiting_auth = self._awaiting_priv_auth
+            self._helper_started = True
+            self._awaiting_priv_auth = False
+            if was_waiting_auth:
+                self._helper_from_auth = True
+            if self._pending_progress_dialog_title:
+                title = self._pending_progress_dialog_title
+                self._pending_progress_dialog_title = ""
+                self._open_progress_dialog(title)
+            if mtype != "phase":
+                self._set_progress_state("running", self.progress_text, self.progress_fraction)
         if mtype == "phase":
             stage = str(msg.get("stage") or "")
             if stage:
@@ -8371,6 +9907,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                     self._show_conffile_dialog(_("(Configuration file conflict detected; inspect log or choose an action)"))
                 elif TTY_PROMPT_RE.search(text) and not self.last_action.startswith(("appimage-", "flatpak-", "snap-")):
                     self._fallback_from_progress_dialog()
+                    self._log_reveal_requested = True
+                    self.log_group.set_visible(True)
                     self.log_expander.set_expanded(True)
                     self.pty_bar.set_visible(True)
                     self.pty_entry.grab_focus()
@@ -8415,6 +9953,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._fallback_from_progress_dialog()
         self.conffile_prompt_open = True
         action_seq = self._active_action_seq
+        self._log_reveal_requested = True
+        self.log_group.set_visible(True)
         self.log_expander.set_expanded(True)
         dialog = Adw.AlertDialog(
             heading=_("Configuration File Conflict"),
@@ -8445,6 +9985,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         elif response == "replace":
             self._send_tty_input("Y\n")
         elif response == "diff":
+            self._log_reveal_requested = True
+            self.log_group.set_visible(True)
             self.log_expander.set_expanded(True)
             self._send_tty_input("D\n")
 
@@ -8534,6 +10076,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._set_flathub_inline_busy(False)
         self._set_progress_state("hidden")
         self._exec_owner_page = ""
+        self._log_reveal_requested = False
         self.log_buffer.set_text("")
         self.log_expander.set_expanded(False)
         self.log_group.set_visible(False)
@@ -8541,11 +10084,15 @@ class DebInstallerWindow(Adw.ApplicationWindow):
 
     def _start_completion_sweep(self) -> None:
         self._cancel_finish_animation()
-        start_frac = max(0.0, min(1.0, self.progress_fraction if self.progress_fraction is not None else 0.0))
+        is_main = self._exec_owner_page == "main"
+        if is_main and not self._ring_spinning and self._ring_shown > 0.0:
+            start_frac = max(0.0, min(1.0, self._ring_shown))
+        else:
+            start_frac = max(0.0, min(1.0, self.progress_fraction if self.progress_fraction is not None else 0.0))
         active_text = self.progress_text or _("Installing package…")
         anim_seq = self._finish_action_seq
-        sweep_sec = 0.20 if start_frac < 0.995 else 0.0
-        hold_sec = 0.16
+        sweep_sec = (0.22 if is_main else 0.30) if start_frac < 0.995 else 0.0
+        hold_sec = 0.15 if is_main else 0.25
         started_at = time.monotonic()
         full_shown_at: float | None = started_at if start_frac >= 0.995 else None
 
@@ -8594,7 +10141,25 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.conffile_prompt_open = False
 
         self._set_busy(False)
+        self._awaiting_priv_auth = False
+        self._helper_started = False
+        self._helper_from_auth = False
         self.last_rc = rc
+        was_cancelled = self._cancel_requested and rc != 0
+        self._cancel_requested = False
+        if rc == 0 and not self._is_batch() and self.last_action in (
+            "install",
+            "reinstall",
+            "downgrade",
+            "update-install",
+            "update-reinstall",
+            "update-downgrade",
+        ):
+            # Post-install refresh should show the single uninstall action.
+            self._installed_in_session = True
+        elif rc == 0 and not self._is_batch() and self.last_action in ("remove", "purge"):
+            # After a successful uninstall the next refresh shows Install again.
+            self._installed_in_session = False
         is_unpriv = self.last_action in (
             "appimage-install",
             "appimage-remove",
@@ -8606,7 +10171,14 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             "flatpak-add-flathub",
             "self-update-appimage",
         )
-        if rc in (126, 127) and not is_unpriv:
+        if was_cancelled:
+            self._close_progress_dialog()
+            self._set_flathub_inline_busy(False)
+            self._set_progress_state("hidden")
+            self._log_reveal_requested = True
+            self.log_group.set_visible(True)
+            self.log_expander.set_subtitle(esc(_("Action cancelled")))
+        elif rc in (126, 127) and not is_unpriv:
             self._close_progress_dialog()
             self._set_flathub_inline_busy(False)
             self._set_progress_state("hidden")
@@ -8617,6 +10189,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self._close_progress_dialog()
             self._set_flathub_inline_busy(False)
             self._set_progress_state("error", _("Failed (exit code: {code})").format(code=rc), self.progress_fraction)
+            self._log_reveal_requested = True
             self.log_group.set_visible(True)
             self.log_expander.set_subtitle(esc(_("Error occurred; click to view details")))
             self.log_expander.set_expanded(True)
@@ -8679,11 +10252,20 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 "snap-install",
                 "snap-install-classic",
                 "flatpak-remote-install",
+                "remove",
+                "purge",
+                "snap-remove",
+                "snap-purge",
+                "flatpak-remove",
+                "flatpak-purge",
+                "flatpak-user-remove",
+                "flatpak-user-purge",
+                "appimage-remove",
             )
             if (
                 self.installed_loaded
                 or self.stack.get_visible_child_name() == "installed"
-                or (rc == 0 and self.search_loaded and search_installed_act)
+                or (rc == 0 and (self.search_loaded or self._search_detail_item is not None) and search_installed_act)
             ):
                 self._reload_installed_apps()
             if (
@@ -8701,6 +10283,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 self._reload_updates(refresh_apt=False)
             if self.search_loaded and search_installed_act:
                 self._render_search_results()
+            if self._search_detail_item is not None and search_installed_act:
+                self._render_search_detail()
             if self.appimage_info is not None:
                 try:
                     lang = self._installed_scan_lang()
@@ -8783,6 +10367,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._cancel_batch_sim_timer()
         self._cancel_finish_animation()
         self._stop_progress_pulse()
+        self._stop_ring_timer()
         if self._startup_updates_timer_id:
             GLib.source_remove(self._startup_updates_timer_id)
             self._startup_updates_timer_id = 0

@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import glob
 import hashlib
+import html
 import http.client
 import ipaddress
 import json
+import mmap
 import os
 import re
 import shutil
@@ -17,6 +19,7 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -54,6 +57,7 @@ class SearchResult:
     icon_url: str = ""
     is_desktop_app: bool = False
     snap_classic: bool = False
+    cached_details: AppDetails | None = None
 
 
 def search_result_uid(item: SearchResult) -> str:
@@ -539,19 +543,54 @@ def parse_snapd_find_json(payload: dict) -> list[SearchResult]:
             cand = snap_icon_cache_path(icon_url)
             if _file_nonempty(cand):
                 cached_path = str(cand)
+        summary = str(entry.get("summary") or "").strip()
+        version = str(entry.get("version") or "").strip()
+        confinement = str(entry.get("confinement") or "").strip().lower()
+        raw_desc = str(entry.get("description") or "")
+        lic = str(entry.get("license") or "").strip()
+        if lic.lower() == "unset":
+            lic = ""
+        links = entry.get("links")
+        link_site = ""
+        if isinstance(links, dict):
+            ws = links.get("website")
+            if isinstance(ws, list) and ws:
+                link_site = str(ws[0] or "")
+        homepage = (
+            _http_url_or_empty(str(entry.get("website") or ""))
+            or _http_url_or_empty(link_site)
+            or _http_url_or_empty(str(entry.get("contact") or ""))
+            or _http_url_or_empty(str(entry.get("store-url") or ""))
+        )
+        raw_dl = entry.get("download-size")
+        dl_size = _fmt_size_bytes(raw_dl) if isinstance(raw_dl, int) and not isinstance(raw_dl, bool) and raw_dl > 0 else ""
+        details = AppDetails(
+            pkg_kind="snap",
+            package=name,
+            summary=summary,
+            description=_format_snap_description(raw_desc.splitlines()) if raw_desc.strip() else "",
+            version=version,
+            origin=pub_name,
+            maintainer=pub_name,
+            license=lic,
+            homepage=homepage,
+            download_size=dl_size,
+            confinement=confinement,
+        )
         results.append(
             SearchResult(
                 pkg_kind="snap",
                 package=name,
                 name=name,
-                summary=str(entry.get("summary") or "").strip(),
-                version=str(entry.get("version") or "").strip(),
+                summary=summary,
+                version=version,
                 origin=pub_name,
                 icon_hint=name,
                 icon_path=cached_path,
                 icon_url=icon_url,
                 is_desktop_app=True,
-                snap_classic=(str(entry.get("confinement") or "").lower() == "classic"),
+                snap_classic=(confinement == "classic"),
+                cached_details=details,
             )
         )
     return results
@@ -623,7 +662,155 @@ def _search_snap(query: str) -> tuple[list[SearchResult], str]:
     return parse_snap_find(res.stdout), ""
 
 
+_FLATPAK_INDEX_LOCK = threading.Lock()
+_FLATPAK_INDEX_SIG: tuple[tuple[str, int, int], ...] = ()
+_FLATPAK_INDEX_ROWS: list[tuple[str, str, str, str, str, bool, str]] = []
+_AS_COMP_RE = re.compile(rb"<component\b([^>]*)>(.*?)</component>", re.DOTALL)
+_AS_ID_RE = re.compile(rb"<id>([^<]+)</id>")
+_AS_NAME_RE = re.compile(rb"<name>([^<]+)</name>")
+_AS_SUM_RE = re.compile(rb"<summary>([^<]+)</summary>")
+_AS_REL_STABLE_RE = re.compile(rb'<release\b[^>]*\btype="stable"[^>]*\bversion="([^"]+)"')
+_AS_REL_ANY_RE = re.compile(rb'<release\b[^>]*\bversion="([^"]+)"')
+
+
+def _list_flatpak_appstream_files() -> list[tuple[str, Path]]:
+    found: list[tuple[str, Path]] = []
+    seen_remotes: set[tuple[str, str]] = set()
+    roots = [Path.home() / ".local/share/flatpak/appstream", Path("/var/lib/flatpak/appstream")]
+    for root in roots:
+        if not root.is_dir():
+            continue
+        try:
+            rem_dirs = sorted(p for p in root.iterdir() if p.is_dir())
+        except OSError:
+            continue
+        for rem_dir in rem_dirs:
+            rem = rem_dir.name
+            if "/" in rem or "\\" in rem or ".." in rem:
+                continue
+            try:
+                xml_files = sorted(rem_dir.glob("*/active/appstream.xml"))
+            except OSError:
+                continue
+            for xml_path in xml_files:
+                arch = xml_path.parent.parent.name
+                key = (rem, arch)
+                if key in seen_remotes:
+                    continue
+                seen_remotes.add(key)
+                found.append((rem, xml_path))
+    return found
+
+
+def _decode_xml_text(raw: bytes | None) -> str:
+    if not raw:
+        return ""
+    return " ".join(html.unescape(raw.decode("utf-8", errors="replace")).split())
+
+
+def parse_flatpak_appstream_index_bytes(
+    data: bytes | mmap.mmap,
+    remote: str,
+) -> list[tuple[str, str, str, str, str, bool, str]]:
+    rows: list[tuple[str, str, str, str, str, bool, str]] = []
+    seen: set[str] = set()
+    for match in _AS_COMP_RE.finditer(data):  # type: ignore[arg-type]
+        hdr, body = match.group(1), match.group(2)
+        is_desktop = b"desktop-application" in hdr
+        if not is_desktop and b"console-application" not in hdr:
+            continue
+        im = _AS_ID_RE.search(body)
+        if not im:
+            continue
+        app_id = _decode_xml_text(im.group(1)).removesuffix(".desktop")
+        if not app_id or app_id in seen:
+            continue
+        seen.add(app_id)
+        nm = _AS_NAME_RE.search(body)
+        sm = _AS_SUM_RE.search(body)
+        rm = _AS_REL_STABLE_RE.search(body) or _AS_REL_ANY_RE.search(body)
+        name = _decode_xml_text(nm.group(1)) if nm else app_id
+        summary = _decode_xml_text(sm.group(1)) if sm else ""
+        version = _decode_xml_text(rm.group(1)) if rm else ""
+        haystack = f"{app_id} {name} {summary}".lower()
+        rows.append((app_id, name, summary, version, remote, is_desktop, haystack))
+    return rows
+
+
+def _ensure_flatpak_search_index() -> list[tuple[str, str, str, str, str, bool, str]] | None:
+    global _FLATPAK_INDEX_SIG, _FLATPAK_INDEX_ROWS
+    files = _list_flatpak_appstream_files()
+    if not files:
+        return None
+    sig_parts: list[tuple[str, int, int]] = []
+    for _rem, path in files:
+        try:
+            st = path.stat()
+        except OSError:
+            continue
+        sig_parts.append((str(path), st.st_mtime_ns, st.st_size))
+    sig = tuple(sig_parts)
+    if not sig:
+        return None
+    with _FLATPAK_INDEX_LOCK:
+        if sig == _FLATPAK_INDEX_SIG and _FLATPAK_INDEX_ROWS:
+            return _FLATPAK_INDEX_ROWS
+        built: list[tuple[str, str, str, str, str, bool, str]] = []
+        seen_ids: set[str] = set()
+        for rem, path in files:
+            try:
+                if path.stat().st_size == 0:
+                    continue
+                with open(path, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as mm:
+                    chunk_rows = parse_flatpak_appstream_index_bytes(mm, rem)
+            except (OSError, ValueError):
+                continue
+            for row in chunk_rows:
+                if row[0] not in seen_ids:
+                    seen_ids.add(row[0])
+                    built.append(row)
+        _FLATPAK_INDEX_SIG = sig
+        _FLATPAK_INDEX_ROWS = built
+        return built
+
+
+def warm_flatpak_search_index() -> None:
+    """Build or refresh the lightweight in-memory Flatpak AppStream search index."""
+    try:
+        _ensure_flatpak_search_index()
+    except OSError:
+        pass
+
+
+def search_flatpak_index(
+    rows: list[tuple[str, str, str, str, str, bool, str]],
+    query: str,
+) -> list[SearchResult]:
+    tokens = [t for t in query.strip().lower().split() if t]
+    if not tokens:
+        return []
+    out: list[SearchResult] = []
+    for app_id, name, summary, version, remote, is_desktop, haystack in rows:
+        if all(tok in haystack for tok in tokens):
+            out.append(
+                SearchResult(
+                    pkg_kind="flatpak",
+                    package=app_id,
+                    name=name,
+                    summary=summary,
+                    version=version,
+                    origin=remote,
+                    icon_hint=app_id,
+                    is_desktop_app=is_desktop,
+                )
+            )
+    return out
+
+
 def _search_flatpak(query: str) -> tuple[list[SearchResult], str]:
+    rows = _ensure_flatpak_search_index()
+    if rows is not None:
+        return search_flatpak_index(rows, query), ""
     if not shutil.which("flatpak"):
         return [], ""
     try:
@@ -659,11 +846,29 @@ def search_store_apps(query: str) -> tuple[list[SearchResult], dict[str, str]]:
     if not q:
         return [], {}
     notes: dict[str, str] = {}
+
+    def _run_apt() -> tuple[list[SearchResult], str, set[str]]:
+        items, err = _search_apt(q)
+        checked: set[str] = set()
+        if items:
+            top_apt = sort_search_results(items, q)[:MAX_SEARCH_RESULTS]
+            checked = {it.package for it in top_apt}
+            populate_dep11_icons(top_apt)
+        return items, err, checked
+
+    def _run_fp() -> tuple[list[SearchResult], str]:
+        items, err = _search_flatpak(q)
+        if items:
+            for it in sort_search_results(items, q)[:MAX_SEARCH_RESULTS]:
+                if not it.icon_path:
+                    it.icon_path = resolve_flatpak_appstream_icon(it.package, it.origin)
+        return items, err
+
     with ThreadPoolExecutor(max_workers=3) as pool:
-        f_apt = pool.submit(_search_apt, q)
-        f_fp = pool.submit(_search_flatpak, q)
+        f_apt = pool.submit(_run_apt)
+        f_fp = pool.submit(_run_fp)
         f_snap = pool.submit(_search_snap, q)
-        apt_items, apt_err = f_apt.result()
+        apt_items, apt_err, checked_apt = f_apt.result()
         fp_items, fp_err = f_fp.result()
         snap_items, snap_err = f_snap.result()
     if apt_err:
@@ -673,8 +878,581 @@ def search_store_apps(query: str) -> tuple[list[SearchResult], dict[str, str]]:
     if snap_err:
         notes["snap"] = snap_err
     sorted_items = sort_search_results(apt_items + fp_items + snap_items, q)
-    populate_dep11_icons(sorted_items)
+    # Only scan DEP-11 for deb entries not already checked inside the APT worker.
+    unchecked_deb = [it for it in sorted_items if it.pkg_kind == "deb" and it.package not in checked_apt]
+    if unchecked_deb:
+        populate_dep11_icons(unchecked_deb)
     for it in sorted_items:
         if it.pkg_kind == "flatpak" and not it.icon_path:
             it.icon_path = resolve_flatpak_appstream_icon(it.package, it.origin)
     return sorted_items, notes
+
+
+_SAFE_PKG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+:-]*$")
+_SAFE_REMOTE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+_SNAP_SIZE_TOKEN_RE = re.compile(r"^\d+(?:\.\d+)?(?:B|kB|KB|MB|GB|TB)$")
+_SNAP_CONFINEMENTS = {"classic", "strict", "devmode"}
+
+
+@dataclass
+class AppDetails:
+    pkg_kind: str  # "deb" | "flatpak" | "snap"
+    package: str
+    summary: str = ""
+    description: str = ""
+    version: str = ""
+    arch: str = ""
+    origin: str = ""
+    maintainer: str = ""
+    license: str = ""
+    homepage: str = ""
+    download_size: str = ""
+    installed_size: str = ""
+    confinement: str = ""
+    error: str = ""
+
+
+def _fmt_size_bytes(size: int) -> str:
+    value = float(size)
+    for unit in ("B", "KB", "MB", "GB"):
+        if value < 1024 or unit == "GB":
+            return f"{value:.1f} {unit}" if unit != "B" else f"{int(value)} B"
+        value /= 1024
+    return f"{size} B"
+
+
+def _http_url_or_empty(raw: str) -> str:
+    val = (raw or "").strip()
+    if not val:
+        return ""
+    parsed = urllib.parse.urlparse(val)
+    if parsed.scheme in ("http", "https") and parsed.netloc:
+        return val
+    return ""
+
+
+def _join_debian_desc_lines(lines: list[str]) -> str:
+    paragraphs: list[str] = []
+    cur: list[str] = []
+    for raw in lines:
+        stripped = raw[1:] if raw.startswith(" ") else raw.strip()
+        if stripped == "." or not stripped:
+            if cur:
+                paragraphs.append(" ".join(cur))
+                cur = []
+            continue
+        cur.append(stripped.strip())
+    if cur:
+        paragraphs.append(" ".join(cur))
+    return "\n\n".join(paragraphs)
+
+
+def parse_apt_show_details(stdout: str, package: str = "") -> AppDetails:
+    text = (stdout or "").replace("\r\n", "\n").strip()
+    if not text:
+        return AppDetails(pkg_kind="deb", package=package)
+    stanza = re.split(r"\n\s*\n", text, maxsplit=1)[0]
+    fields: dict[str, list[str]] = {}
+    cur_key = ""
+    for line in stanza.splitlines():
+        if line[:1] in (" ", "\t") and cur_key:
+            fields[cur_key].append(line)
+            continue
+        if ":" not in line:
+            continue
+        key, val = line.split(":", 1)
+        cur_key = key.strip().lower()
+        fields[cur_key] = [val.strip()]
+
+    def first(name: str) -> str:
+        vals = fields.get(name)
+        return vals[0].strip() if vals else ""
+
+    desc_lines = fields.get("description-en") or fields.get("description") or []
+    summary = desc_lines[0].strip() if desc_lines else ""
+    description = _join_debian_desc_lines(desc_lines[1:]) if len(desc_lines) > 1 else ""
+
+    dl_size = ""
+    raw_sz = first("size")
+    if raw_sz.isdigit():
+        dl_size = _fmt_size_bytes(int(raw_sz))
+    inst_size = ""
+    raw_isz = first("installed-size")
+    if raw_isz.isdigit():
+        inst_size = _fmt_size_bytes(int(raw_isz) * 1024)
+
+    return AppDetails(
+        pkg_kind="deb",
+        package=first("package") or package,
+        summary=summary,
+        description=description,
+        version=first("version"),
+        arch=first("architecture"),
+        origin=first("origin") or first("section"),
+        maintainer=first("maintainer"),
+        homepage=_http_url_or_empty(first("homepage")),
+        download_size=dl_size,
+        installed_size=inst_size,
+    )
+
+
+def parse_flatpak_remote_info(stdout: str, package: str = "", remote: str = "") -> AppDetails:
+    text = (stdout or "").replace("\r\n", "\n").replace("\xa0", " ").strip()
+    if not text:
+        return AppDetails(pkg_kind="flatpak", package=package, origin=remote)
+    fields: dict[str, str] = {}
+    summary = ""
+    saw_id = False
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if not saw_id and ":" not in line and " - " in line and not summary:
+            _title, summary = line.split(" - ", 1)
+            summary = summary.strip()
+            continue
+        if ":" not in line:
+            continue
+        key, val = line.split(":", 1)
+        k = key.strip().lower()
+        v = val.strip()
+        if k == "id":
+            saw_id = True
+        if k not in fields:
+            fields[k] = v
+
+    return AppDetails(
+        pkg_kind="flatpak",
+        package=fields.get("id") or package,
+        summary=summary,
+        version=fields.get("version", ""),
+        arch=fields.get("arch", ""),
+        origin=fields.get("origin") or remote,
+        license=fields.get("license", ""),
+        download_size=fields.get("download", ""),
+        installed_size=fields.get("installed", ""),
+    )
+
+
+def _format_snap_description(lines: list[str]) -> str:
+    non_empty = [ln for ln in lines if ln.strip()]
+    if not non_empty:
+        return ""
+    min_indent = min(len(ln) - len(ln.lstrip(" ")) for ln in non_empty)
+    dedented = [ln[min_indent:] if len(ln) >= min_indent else "" for ln in lines]
+    paragraphs: list[str] = []
+    cur: list[str] = []
+    for ln in dedented:
+        stripped = ln.strip()
+        if not stripped:
+            if cur:
+                paragraphs.append(" ".join(cur))
+                cur = []
+            continue
+        # Preserve bullet/list lines on their own lines
+        if stripped.startswith(("- ", "* ", "• ")):
+            if cur:
+                paragraphs.append(" ".join(cur))
+                cur = []
+            paragraphs.append(stripped)
+            continue
+        cur.append(stripped)
+    if cur:
+        paragraphs.append(" ".join(cur))
+    return "\n\n".join(paragraphs)
+
+
+def _parse_snap_channel_line(rest: str) -> tuple[str, str, str]:
+    tokens = rest.split()
+    if not tokens or tokens[0] in ("–", "—", "-", "↑"):
+        return "", "", ""
+    version = tokens[0]
+    size = ""
+    confinement = ""
+    for tok in tokens[1:]:
+        clean = tok.strip(",;")
+        if not size and _SNAP_SIZE_TOKEN_RE.match(clean):
+            size = clean
+        if clean.lower() in _SNAP_CONFINEMENTS:
+            confinement = clean.lower()
+    return version, size, confinement
+
+
+def parse_snap_info(stdout: str, package: str = "") -> AppDetails:
+    text = (stdout or "").replace("\r\n", "\n").replace("\xa0", " ").strip()
+    if not text:
+        return AppDetails(pkg_kind="snap", package=package)
+    fields: dict[str, str] = {}
+    desc_lines: list[str] = []
+    channel_lines: list[tuple[str, str]] = []
+    section = ""
+    for line in text.splitlines():
+        if section == "description":
+            if line[:1] in (" ", "\t") or not line.strip():
+                desc_lines.append(line)
+                continue
+            section = ""
+        elif section == "channels":
+            if line[:1] in (" ", "\t"):
+                stripped = line.strip()
+                if ":" in stripped:
+                    ch, rest = stripped.split(":", 1)
+                    channel_lines.append((ch.strip(), rest.strip()))
+                continue
+            section = ""
+
+        if not line.strip() or ":" not in line or line[:1] in (" ", "\t"):
+            continue
+        key, val = line.split(":", 1)
+        k = key.strip().lower()
+        v = val.strip()
+        if k == "description":
+            if v in ("|", ">", "|-", ">-"):
+                section = "description"
+            elif v:
+                desc_lines.append(v)
+        elif k == "channels":
+            section = "channels"
+        elif k not in fields:
+            fields[k] = v
+
+    version = ""
+    dl_size = ""
+    confinement = ""
+    preferred = [rest for ch, rest in channel_lines if ch == "latest/stable"]
+    fallback = [rest for _ch, rest in channel_lines if rest and not rest.startswith("↑")]
+    for rest in preferred + fallback:
+        v, sz, conf = _parse_snap_channel_line(rest)
+        if v:
+            version, dl_size, confinement = v, sz, conf
+            break
+
+    lic = fields.get("license", "")
+    if lic.lower() == "unset":
+        lic = ""
+    homepage = _http_url_or_empty(fields.get("contact", "")) or _http_url_or_empty(fields.get("store-url", ""))
+
+    return AppDetails(
+        pkg_kind="snap",
+        package=fields.get("name") or package,
+        summary=fields.get("summary", ""),
+        description=_format_snap_description(desc_lines),
+        version=version,
+        origin=fields.get("publisher", ""),
+        maintainer=fields.get("publisher", ""),
+        license=lic,
+        homepage=homepage,
+        download_size=dl_size,
+        confinement=confinement,
+    )
+
+
+_XML_LANG_ATTR = "{http://www.w3.org/XML/1998/namespace}lang"
+
+
+def _lang_match_score(elem_lang: str, target_lang: str) -> int:
+    if not target_lang:
+        return 1 if not elem_lang else 0
+    tl = target_lang.replace("_", "-").lower()
+    t_base = tl.split("-", 1)[0]
+    el = elem_lang.replace("_", "-").lower()
+    if el == tl:
+        return 4
+    if el == t_base:
+        return 3
+    if not el:
+        return 2
+    if el.split("-", 1)[0] == t_base:
+        return 1
+    return 0
+
+
+def _pick_appstream_elem(elems: list[ET.Element], lang: str = "") -> ET.Element | None:
+    if not elems:
+        return None
+    best: ET.Element | None = None
+    best_score = -1
+    for el in elems:
+        score = _lang_match_score(el.attrib.get(_XML_LANG_ATTR, ""), lang)
+        if score > best_score:
+            best_score = score
+            best = el
+    return best if best_score > 0 else next((e for e in elems if _XML_LANG_ATTR not in e.attrib), elems[0])
+
+
+def _format_appstream_description(desc_elem: ET.Element, lang: str = "") -> str:
+    blocks: list[str] = []
+    # Group paragraphs/list items matching the best available xml:lang.
+    children = list(desc_elem)
+    if not children:
+        return " ".join((desc_elem.text or "").split())
+    best_score = max(_lang_match_score(c.attrib.get(_XML_LANG_ATTR, ""), lang) for c in children)
+    use_default_only = best_score <= 0
+    for child in children:
+        c_lang = child.attrib.get(_XML_LANG_ATTR, "")
+        if use_default_only:
+            if c_lang:
+                continue
+        elif _lang_match_score(c_lang, lang) != best_score:
+            continue
+        tag = child.tag.lower()
+        if tag == "p":
+            txt = " ".join("".join(child.itertext()).split())
+            if txt:
+                blocks.append(txt)
+        elif tag in ("ul", "ol"):
+            for li in child.findall("li"):
+                txt = " ".join("".join(li.itertext()).split())
+                if txt:
+                    blocks.append(f"- {txt}")
+    return "\n\n".join(blocks)
+
+
+def parse_flatpak_appstream_component(
+    xml_bytes: bytes,
+    package: str = "",
+    remote: str = "",
+    lang: str = "",
+) -> AppDetails | None:
+    try:
+        root = ET.fromstring(xml_bytes)
+    except ET.ParseError:
+        return None
+    comp_id = (root.findtext("id") or "").strip()
+    if comp_id.endswith(".desktop") and package and not package.endswith(".desktop"):
+        comp_id = comp_id[:-8]
+    summary_el = _pick_appstream_elem(root.findall("summary"), lang)
+    summary = " ".join("".join(summary_el.itertext()).split()) if summary_el is not None else ""
+    desc_el = root.find("description")
+    description = _format_appstream_description(desc_el, lang) if desc_el is not None else ""
+    lic = (root.findtext("project_license") or "").strip()
+
+    maintainer = (root.findtext("developer_name") or "").strip()
+    if not maintainer:
+        dev_el = root.find("developer")
+        if dev_el is not None:
+            name_el = _pick_appstream_elem(dev_el.findall("name"), lang)
+            if name_el is not None:
+                maintainer = " ".join("".join(name_el.itertext()).split())
+
+    homepage = ""
+    for url_el in root.findall("url"):
+        if url_el.attrib.get("type") == "homepage":
+            homepage = _http_url_or_empty("".join(url_el.itertext()))
+            if homepage:
+                break
+
+    version = ""
+    releases_el = root.find("releases")
+    if releases_el is not None:
+        rels = releases_el.findall("release")
+        stable = next((r for r in rels if r.attrib.get("type") == "stable" and r.attrib.get("version")), None)
+        chosen = stable if stable is not None else next((r for r in rels if r.attrib.get("version")), None)
+        if chosen is not None:
+            version = chosen.attrib.get("version", "").strip()
+
+    arch = ""
+    bundle_text = (root.findtext("bundle") or "").strip()
+    if "/" in bundle_text:
+        parts = bundle_text.split("/")
+        if len(parts) >= 3:
+            arch = parts[2].strip()
+
+    return AppDetails(
+        pkg_kind="flatpak",
+        package=comp_id or package,
+        summary=summary,
+        description=description,
+        version=version,
+        arch=arch,
+        origin=remote,
+        maintainer=maintainer,
+        license=lic,
+        homepage=homepage,
+    )
+
+
+def _extract_appstream_component_bytes(xml_path: Path, app_id: str) -> bytes | None:
+    needles = (
+        f"<id>{app_id}</id>".encode(),
+        f"<id>{app_id}.desktop</id>".encode(),
+    )
+    try:
+        with open(xml_path, "rb") as f:
+            if xml_path.stat().st_size == 0:
+                return None
+            with mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as mm:
+                idx = -1
+                for needle in needles:
+                    idx = mm.find(needle)
+                    if idx != -1:
+                        break
+                if idx == -1:
+                    return None
+                start = mm.rfind(b"<component", 0, idx)
+                end = mm.find(b"</component>", idx)
+                if start == -1 or end == -1:
+                    return None
+                return mm[start : end + len(b"</component>")]
+    except (OSError, ValueError):
+        return None
+
+
+def lookup_flatpak_appstream_details(app_id: str, remote: str = "", lang: str = "") -> AppDetails | None:
+    """Read a single Flatpak component directly from local AppStream XML via mmap."""
+    if not app_id or "/" in app_id or "\\" in app_id or ".." in app_id:
+        return None
+    if remote and ("/" in remote or "\\" in remote or ".." in remote):
+        return None
+    roots = [Path.home() / ".local/share/flatpak/appstream", Path("/var/lib/flatpak/appstream")]
+    target_remotes = [remote] if remote else []
+    for root in roots:
+        if not root.is_dir():
+            continue
+        try:
+            cand_remotes = target_remotes or [p.name for p in root.iterdir() if p.is_dir()]
+        except OSError:
+            continue
+        for rem in cand_remotes:
+            if "/" in rem or "\\" in rem or ".." in rem:
+                continue
+            rem_dir = root / rem
+            if not rem_dir.is_dir():
+                continue
+            try:
+                xml_files = sorted(rem_dir.glob("*/active/appstream.xml"))
+            except OSError:
+                continue
+            for xml_path in xml_files:
+                chunk = _extract_appstream_component_bytes(xml_path, app_id)
+                if chunk is not None:
+                    parsed = parse_flatpak_appstream_component(chunk, package=app_id, remote=rem, lang=lang)
+                    if parsed is not None:
+                        return parsed
+    return None
+
+
+def fetch_apt_details_batch(packages: list[str]) -> dict[str, AppDetails]:
+    """Fetch APT metadata for multiple packages in a single apt-cache show call."""
+    clean_pkgs: list[str] = []
+    seen: set[str] = set()
+    for raw in packages:
+        pkg = (raw or "").strip()
+        if pkg and pkg not in seen and _SAFE_PKG_RE.match(pkg):
+            seen.add(pkg)
+            clean_pkgs.append(pkg)
+    if not clean_pkgs or not shutil.which("apt-cache"):
+        return {}
+    try:
+        res = subprocess.run(
+            ["apt-cache", "show", "--", *clean_pkgs],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=_clean_c_env(),
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    if not res.stdout.strip():
+        return {}
+    out: dict[str, AppDetails] = {}
+    for stanza in re.split(r"\r?\n\s*\r?\n", res.stdout.strip()):
+        if not stanza.strip():
+            continue
+        parsed = parse_apt_show_details(stanza)
+        if parsed.package and parsed.package not in out:
+            out[parsed.package] = parsed
+    return out
+
+
+def fetch_app_details(item: SearchResult, lang: str = "") -> AppDetails:
+    """Fetch extended metadata for a single search result (cached/local first)."""
+    if item.cached_details is not None:
+        return item.cached_details
+    pkg = (item.package or "").strip()
+    kind = item.pkg_kind
+    if not pkg or not _SAFE_PKG_RE.match(pkg):
+        return AppDetails(pkg_kind=kind, package=pkg, error=_("Invalid package identifier"))
+
+    env = _clean_c_env()
+    if kind == "deb":
+        if not shutil.which("apt-cache"):
+            return AppDetails(pkg_kind=kind, package=pkg, error=_("apt-cache is not available"))
+        try:
+            res = subprocess.run(
+                ["apt-cache", "show", "--", pkg],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                env=env,
+                timeout=10,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            return AppDetails(pkg_kind=kind, package=pkg, error=str(exc))
+        if res.returncode != 0 or not res.stdout.strip():
+            err = res.stderr.strip() or res.stdout.strip() or _("No package details found")
+            return AppDetails(pkg_kind=kind, package=pkg, error=err)
+        return parse_apt_show_details(res.stdout, package=pkg)
+
+    if kind == "flatpak":
+        remote = (item.origin or "flathub").strip()
+        if not _SAFE_REMOTE_RE.match(remote):
+            remote = "flathub"
+        local = lookup_flatpak_appstream_details(pkg, remote=remote, lang=lang)
+        if local is not None:
+            return local
+        if not shutil.which("flatpak"):
+            return AppDetails(pkg_kind=kind, package=pkg, error=_("Flatpak is not available"))
+        last_err = ""
+        for scope in ("--user", "--system"):
+            try:
+                res = subprocess.run(
+                    ["flatpak", "remote-info", scope, "--", remote, pkg],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    env=env,
+                    timeout=15,
+                    check=False,
+                )
+            except (OSError, subprocess.SubprocessError) as exc:
+                last_err = str(exc)
+                continue
+            if res.returncode == 0 and res.stdout.strip():
+                return parse_flatpak_remote_info(res.stdout, package=pkg, remote=remote)
+            last_err = res.stderr.strip() or res.stdout.strip()
+        return AppDetails(
+            pkg_kind=kind,
+            package=pkg,
+            origin=remote,
+            error=last_err or _("No package details found"),
+        )
+
+    if kind == "snap":
+        if not shutil.which("snap"):
+            return AppDetails(pkg_kind=kind, package=pkg, error=_("Snap is not available"))
+        try:
+            res = subprocess.run(
+                ["snap", "info", "--color=never", "--", pkg],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                env=env,
+                timeout=15,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            return AppDetails(pkg_kind=kind, package=pkg, error=str(exc))
+        if res.returncode != 0 or not res.stdout.strip():
+            err = res.stderr.strip() or res.stdout.strip() or _("No package details found")
+            return AppDetails(pkg_kind=kind, package=pkg, error=err)
+        return parse_snap_info(res.stdout, package=pkg)
+
+    return AppDetails(pkg_kind=kind, package=pkg, error=_("Unsupported package type"))

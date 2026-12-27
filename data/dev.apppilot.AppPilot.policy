@@ -17,16 +17,16 @@
     <description xml:lang="ru">Запустить помощник управления пакетами AppPilot</description>
     <description xml:lang="zh_CN">运行 AppPilot 软件包管理助手</description>
     <description xml:lang="zh_TW">執行 AppPilot 套件管理輔助程式</description>
-    <message>Authentication is required to install, remove, or repair Debian packages</message>
-    <message xml:lang="de">Zum Installieren, Entfernen oder Reparieren von Debian-Paketen ist eine Authentifizierung erforderlich</message>
-    <message xml:lang="es">Se requiere autenticación para instalar, eliminar o reparar paquetes Debian</message>
-    <message xml:lang="fr">Une authentification est requise pour installer, supprimer ou réparer des paquets Debian</message>
-    <message xml:lang="ja">Debian パッケージのインストール、削除、または修復には認証が必要です</message>
-    <message xml:lang="ko">Debian 패키지를 설치, 제거 또는 복구하려면 인증이 필요합니다</message>
-    <message xml:lang="pt_BR">É necessária autenticação para instalar, remover ou reparar pacotes Debian</message>
-    <message xml:lang="ru">Для установки, удаления или восстановления пакетов Debian требуется аутентификация</message>
-    <message xml:lang="zh_CN">安装、卸载或修复 .deb 软件包需要管理员授权</message>
-    <message xml:lang="zh_TW">安裝、移除或修復 .deb 套件需要管理員授權</message>
+    <message>Authentication is required to install, update, remove, or repair software packages</message>
+    <message xml:lang="de">Zum Installieren, Aktualisieren, Entfernen oder Reparieren von Softwarepaketen ist eine Authentifizierung erforderlich</message>
+    <message xml:lang="es">Se requiere autenticación para instalar, actualizar, eliminar o reparar paquetes de software</message>
+    <message xml:lang="fr">Une authentification est requise pour installer, mettre à jour, supprimer ou réparer des paquets logiciels</message>
+    <message xml:lang="ja">ソフトウェアパッケージのインストール、更新、削除、または修復には認証が必要です</message>
+    <message xml:lang="ko">소프트웨어 패키지를 설치, 업데이트, 제거 또는 복구하려면 인증이 필요합니다</message>
+    <message xml:lang="pt_BR">É necessária autenticação para instalar, atualizar, remover ou reparar pacotes de software</message>
+    <message xml:lang="ru">Для установки, обновления, удаления или восстановления пакетов программ требуется аутентификация</message>
+    <message xml:lang="zh_CN">安装、更新、卸载或修复软件包需要管理员授权</message>
+    <message xml:lang="zh_TW">安裝、更新、移除或修復軟體套件需要管理員授權</message>
     <defaults>
       <allow_any>auth_admin</allow_any>
       <allow_inactive>auth_admin</allow_inactive>

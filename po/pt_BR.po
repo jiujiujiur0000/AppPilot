@@ -1731,6 +1731,57 @@ msgstr "Aplicativos ({count})"
 msgid "System & Dependencies ({count})"
 msgstr "Sistema e dependências ({count})"
 
+msgid "Back"
+msgstr "Voltar"
+
+msgid "Classic confinement has full access to your system (not sandboxed)."
+msgstr "O confinamento clássico tem acesso total ao sistema (sem sandbox)."
+
+msgid "Loading details…"
+msgstr "Carregando detalhes…"
+
+msgid "Package ID"
+msgstr "ID do pacote"
+
+msgid "License"
+msgstr "Licença"
+
+msgid "Confinement"
+msgstr "Confinamento"
+
+msgid "Homepage"
+msgstr "Página inicial"
+
+msgid "Download {dl} / Installed {inst}"
+msgstr "Download {dl} / Instalado {inst}"
+
+msgid "Download {size}"
+msgstr "Download {size}"
+
+msgid "Installed {size}"
+msgstr "Instalado {size}"
+
+msgid "Invalid package identifier"
+msgstr "Identificador de pacote inválido"
+
+msgid "apt-cache is not available"
+msgstr "apt-cache não está disponível"
+
+msgid "No package details found"
+msgstr "Nenhum detalhe do pacote encontrado"
+
+msgid "Flatpak is not available"
+msgstr "Flatpak não está disponível"
+
+msgid "Snap is not available"
+msgstr "Snap não está disponível"
+
+msgid "Unsupported package type"
+msgstr "Tipo de pacote não suportado"
+
+msgid "Shortcuts"
+msgstr "Atalhos"
+
 #~ msgid "Checking dependent .deb packages affected by removal…"
 #~ msgstr "Verificando pacotes .deb dependentes…"
 
@@ -1795,9 +1846,6 @@ msgstr "Sistema e dependências ({count})"
 
 #~ msgid "Menu"
 #~ msgstr "Menu"
-
-#~ msgid "Back"
-#~ msgstr "Voltar"
 
 #~ msgid "Open package or folder"
 #~ msgstr "Abrir pacote ou pasta"
@@ -1947,3 +1995,19 @@ msgstr "Sistema e dependências ({count})"
 #, python-brace-format
 #~ msgid "Include {count} related suite packages"
 #~ msgstr "Incluir {count} pacotes relacionados da suíte"
+
+#: bin/apppilot (secondary action for installed packages)
+msgid "Reinstall"
+msgstr "Reinstalar"
+
+#: bin/apppilot (cancel action in progress button)
+msgid "Action cancelled"
+msgstr "Ação cancelada"
+
+#: bin/apppilot (in-progress cancel state in progress button)
+msgid "Cancelling…"
+msgstr "Cancelando…"
+
+#: bin/apppilot (tooltip hint for dismissing error button)
+msgid "Click to dismiss"
+msgstr "Clique para fechar"
