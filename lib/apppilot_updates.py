@@ -1601,6 +1601,9 @@ def download_github_asset(
             if total > _MAX_APPIMAGE_DOWNLOAD_BYTES:
                 raise OSError(_("Downloaded file exceeds maximum allowed size"))
             written = 0
+            last_emit_at = 0.0
+            last_emit_pct = -1
+            dl_label = _("Downloading {name}…").format(name=safe_name)
             with os.fdopen(fd, "wb") as fh:
                 fd = -1
                 while True:
@@ -1611,8 +1614,23 @@ def download_github_asset(
                     if written > _MAX_APPIMAGE_DOWNLOAD_BYTES:
                         raise OSError(_("Downloaded file exceeds maximum allowed size"))
                     fh.write(chunk)
-                    if progress_cb and total > 0:
-                        progress_cb(min(0.99, written / total), _("Downloading {name}…").format(name=safe_name))
+                    if progress_cb:
+                        now = time.monotonic()
+                        if total > 0:
+                            frac = min(0.99, written / total)
+                            pct_int = int(frac * 100)
+                            if (
+                                last_emit_pct < 0
+                                or pct_int != last_emit_pct
+                                or (now - last_emit_at) >= 0.1
+                                or written >= total
+                            ):
+                                last_emit_at = now
+                                last_emit_pct = pct_int
+                                progress_cb(frac, f"{dl_label} ({_fmt_gh_bytes(written)} / {_fmt_gh_bytes(total)})")
+                        elif last_emit_at == 0.0 or (now - last_emit_at) >= 0.15:
+                            last_emit_at = now
+                            progress_cb(None, f"{dl_label} ({_fmt_gh_bytes(written)})")
         if written < 20:
             raise OSError(_("Downloaded file is empty"))
         if total > 0 and written != total:

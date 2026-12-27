@@ -3320,6 +3320,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._pending_progress_dialog_title: str = ""
         self._progress_dialog_heading: Gtk.Label | None = None
         self._progress_dialog_bar: Gtk.ProgressBar | None = None
+        self._progress_dialog_status: Gtk.Label | None = None
+        self._progress_dialog_pct_label: Gtk.Label | None = None
         self.banner_action_kind = ""
         self.conffile_prompt_open = False
         self._load_seq = 0
@@ -5224,7 +5226,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 if err:
                     notes["github"] = err
                 elif rel is not None and not rel.assets:
-                    notes["github"] = _("No compatible .deb or .AppImage assets found for this architecture")
+                    notes["github"] = _("No compatible package found for this architecture (.deb / .AppImage)")
                 elif rel is not None:
                     deb_cands: list[str] = []
                     for asset in rel.assets:
@@ -5299,6 +5301,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.search_loading_box.set_visible(self.search_loading)
         if self.search_loading:
             self.search_spinner.start()
+            self.search_notice_card.set_visible(False)
             self.search_empty_card.set_visible(False)
             self.search_results_list.set_visible(False)
         else:
@@ -5508,28 +5511,35 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         ):
             err = self.search_notes.get(key, "")
             if err:
-                errs.append(f"{label}: {err}")
-        if errs:
-            self.search_notice_label.set_text("\n".join(errs))
-            self.search_notice_card.set_visible(True)
-        else:
-            self.search_notice_card.set_visible(False)
-
+                if key == "github" and "github" in err.lower():
+                    errs.append(err)
+                else:
+                    errs.append(f"{label}: {err}")
         while (child := self.search_results_list.get_first_child()) is not None:
             self.search_results_list.remove(child)
 
         if self.search_loading:
             return
         if not self.search_loaded:
+            self.search_notice_card.set_visible(False)
             self.search_empty_card.set_visible(False)
             self.search_results_list.set_visible(False)
             return
         if not self.search_results:
-            self.search_empty_label.set_text(_("No matching apps found"))
+            self.search_notice_card.set_visible(False)
+            if errs:
+                self.search_empty_label.set_text("\n".join(errs))
+            else:
+                self.search_empty_label.set_text(_("No matching apps found"))
             self.search_empty_card.set_visible(True)
             self.search_results_list.set_visible(False)
             return
 
+        if errs:
+            self.search_notice_label.set_text("\n".join(errs))
+            self.search_notice_card.set_visible(True)
+        else:
+            self.search_notice_card.set_visible(False)
         self.search_empty_card.set_visible(False)
         self.search_results_list.set_visible(True)
 
@@ -7037,7 +7047,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 return 1
             asset = next((a for a in rel.assets if a.kind == binding.asset_kind), None)
             if asset is None:
-                emit_log(_("No compatible .deb or .AppImage assets found for this architecture"), True)
+                emit_log(_("No compatible package found for this architecture (.deb / .AppImage)"), True)
                 return 1
             if asset.kind == "appimage":
                 if not binding.appimage_path or not os.path.isfile(binding.appimage_path):
@@ -7158,6 +7168,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                     frac, clean = fmt.parse_flatpak_progress(line)
                     if frac is not None:
                         emit_progress(frac, clean)
+                    elif clean.startswith(("Installing ", "Updating ", "Downloading ")):
+                        emit_progress(None, clean)
             finally:
                 try:
                     proc.stdout.close()
@@ -7535,6 +7547,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                     frac, clean = fmt.parse_flatpak_progress(line)
                     if frac is not None:
                         emit_progress(frac, clean)
+                    elif clean.startswith(("Installing ", "Updating ", "Downloading ")):
+                        emit_progress(None, clean)
             finally:
                 try:
                     proc.stdout.close()
@@ -10692,12 +10706,12 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             if self._progress_dialog_heading is not None:
                 self._progress_dialog_heading.set_text(title)
             return
-        dlg = Adw.Dialog(title=title, can_close=False, content_width=380)
+        dlg = Adw.Dialog(title=title, can_close=False, content_width=400)
         box = Gtk.Box(
             orientation=Gtk.Orientation.VERTICAL,
-            spacing=16,
+            spacing=12,
             margin_top=22,
-            margin_bottom=24,
+            margin_bottom=22,
             margin_start=24,
             margin_end=24,
         )
@@ -10708,10 +10722,40 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         bar = Gtk.ProgressBar(hexpand=True)
         box.append(bar)
 
+        meta_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12, valign=Gtk.Align.CENTER)
+        status_lbl = Gtk.Label(
+            label=self.progress_text or "",
+            xalign=0,
+            hexpand=True,
+            ellipsize=Pango.EllipsizeMode.MIDDLE,
+            single_line_mode=True,
+        )
+        status_lbl.add_css_class("caption")
+        status_lbl.add_css_class("dim-label")
+        status_lbl.set_visible(bool(self.progress_text))
+        if self.progress_text:
+            status_lbl.set_tooltip_text(self.progress_text)
+        meta_row.append(status_lbl)
+
+        pct_lbl = Gtk.Label(xalign=1, valign=Gtk.Align.CENTER)
+        pct_lbl.add_css_class("caption")
+        pct_lbl.add_css_class("dim-label")
+        pct_lbl.add_css_class("numeric")
+        if self.progress_fraction is not None:
+            pct_str = f"{round(max(0.0, min(1.0, self.progress_fraction)) * 100)}%"
+            pct_lbl.set_text(pct_str)
+            pct_lbl.set_visible(True)
+        else:
+            pct_lbl.set_visible(False)
+        meta_row.append(pct_lbl)
+        box.append(meta_row)
+
         dlg.set_child(box)
         self._progress_dialog = dlg
         self._progress_dialog_heading = heading_lbl
         self._progress_dialog_bar = bar
+        self._progress_dialog_status = status_lbl
+        self._progress_dialog_pct_label = pct_lbl
         self.progress_box.set_visible(False)
         self.log_group.set_visible(False)
         self._sync_btn_progress_layer()
@@ -10725,6 +10769,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._progress_dialog = None
         self._progress_dialog_heading = None
         self._progress_dialog_bar = None
+        self._progress_dialog_status = None
+        self._progress_dialog_pct_label = None
         dlg.force_close()
 
     def _fallback_from_progress_dialog(self) -> None:
@@ -10807,6 +10853,10 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self.progress_icon.remove_css_class(cls)
 
         self.progress_label.set_text(self.progress_text)
+        if self._progress_dialog_status is not None:
+            self._progress_dialog_status.set_text(self.progress_text)
+            self._progress_dialog_status.set_tooltip_text(self.progress_text or None)
+            self._progress_dialog_status.set_visible(bool(self.progress_text))
 
         if mode in ("running", "finishing"):
             self.progress_spinner.set_visible(True)
@@ -10825,6 +10875,9 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 self.progress_bar.set_fraction(bar_frac)
                 self.progress_pct_label.set_text(pct_str)
                 self.progress_pct_label.set_visible(True)
+                if self._progress_dialog_pct_label is not None:
+                    self._progress_dialog_pct_label.set_text(pct_str)
+                    self._progress_dialog_pct_label.set_visible(True)
                 if self._progress_dialog_bar is not None:
                     self._progress_dialog_bar.set_fraction(bar_frac)
                     self._progress_dialog_bar.set_tooltip_text(
@@ -10832,6 +10885,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                     )
             else:
                 self.progress_pct_label.set_visible(False)
+                if self._progress_dialog_pct_label is not None:
+                    self._progress_dialog_pct_label.set_visible(False)
                 if self._progress_dialog_bar is not None:
                     self._progress_dialog_bar.set_tooltip_text(self.progress_text or None)
                 boost_frac = self._bar_display_fraction(None) if mode == "running" else None
@@ -11421,6 +11476,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                     frac, clean = fmt.parse_flatpak_progress(line)
                     if frac is not None:
                         emit_progress(frac, clean)
+                    elif clean.startswith(("Installing ", "Updating ", "Downloading ")):
+                        emit_progress(None, clean)
             finally:
                 try:
                     proc.stdout.close()
@@ -11466,6 +11523,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                     frac, clean = fmt.parse_flatpak_progress(line)
                     if frac is not None:
                         emit_progress(frac, clean)
+                    elif clean.startswith(("Installing ", "Updating ", "Downloading ")):
+                        emit_progress(None, clean)
             finally:
                 try:
                     proc.stdout.close()
@@ -11686,6 +11745,10 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             text = msg.get("text", "")
             newline = bool(msg.get("newline", True))
             self._append_log(text, newline)
+            if self.last_action in ("snap-install", "snap-install-classic", "snap-update") and text.strip():
+                snap_frac, snap_clean = _get_upd().parse_snap_progress(text)
+                if snap_frac is not None:
+                    self._set_progress_state("running", snap_clean, snap_frac)
             if not newline and text.strip():
                 if CONFFILE_PROMPT_RE.search(text):
                     self._show_conffile_dialog(_("(Configuration file conflict detected; inspect log or choose an action)"))
@@ -11701,6 +11764,19 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                         _("Terminal prompt waiting for input — enter response in the log bar below"),
                         self.progress_fraction,
                     )
+        elif mtype == "progress":
+            next_text = msg.get("text")
+            raw_frac = msg.get("fraction")
+            next_frac = (
+                float(raw_frac)
+                if isinstance(raw_frac, (int, float)) and not isinstance(raw_frac, bool)
+                else None
+            )
+            self._set_progress_state(
+                "running",
+                str(next_text) if next_text is not None else self.progress_text,
+                next_frac,
+            )
         elif mtype == "status":
             self._parse_apt_status(msg.get("line", ""))
         elif mtype == "debconf_go":

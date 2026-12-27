@@ -1801,8 +1801,8 @@ msgstr ""
 "APT・Flatpak・Snap アプリを検索\n"
 "または GitHub リポジトリを入力（所有者/リポジトリ、HTTPS または SSH リンク）"
 
-msgid "No compatible .deb or .AppImage assets found for this architecture"
-msgstr "このアーキテクチャに対応する .deb または .AppImage が見つかりませんでした"
+msgid "No compatible package found for this architecture (.deb / .AppImage)"
+msgstr "このアーキテクチャに対応するパッケージが見つかりませんでした（.deb / .AppImage）"
 
 msgid "Unlink"
 msgstr "連携解除"

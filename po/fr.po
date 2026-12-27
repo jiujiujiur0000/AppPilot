@@ -1801,8 +1801,8 @@ msgstr ""
 "Rechercher des applications APT, Flatpak ou Snap\n"
 "ou saisir un dépôt GitHub (propriétaire/dépôt, lien HTTPS ou SSH)"
 
-msgid "No compatible .deb or .AppImage assets found for this architecture"
-msgstr "Aucun fichier .deb ou .AppImage compatible trouvé pour cette architecture"
+msgid "No compatible package found for this architecture (.deb / .AppImage)"
+msgstr "Aucun paquet compatible trouvé pour cette architecture (.deb / .AppImage)"
 
 msgid "Unlink"
 msgstr "Dissocier"

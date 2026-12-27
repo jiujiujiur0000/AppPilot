@@ -1801,8 +1801,8 @@ msgstr ""
 "Поиск приложений APT, Flatpak или Snap\n"
 "или введите репозиторий GitHub (владелец/репозиторий, HTTPS- или SSH-ссылка)"
 
-msgid "No compatible .deb or .AppImage assets found for this architecture"
-msgstr "Совместимые файлы .deb или .AppImage для этой архитектуры не найдены"
+msgid "No compatible package found for this architecture (.deb / .AppImage)"
+msgstr "Совместимый пакет для этой архитектуры не найден (.deb / .AppImage)"
 
 msgid "Unlink"
 msgstr "Отвязать"

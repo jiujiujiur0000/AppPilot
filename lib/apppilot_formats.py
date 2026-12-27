@@ -1671,7 +1671,9 @@ def inspect_flatpak_file(path: str) -> FlatpakInfo:
 
 def parse_flatpak_progress(line: str) -> tuple[float | None, str]:
     """Extract (fraction_0_to_1, cleaned_message) from flatpak CLI output."""
-    clean = ANSI_RE.sub("", line or "").strip()
+    clean = ANSI_RE.sub("", line or "")
+    clean = re.sub(r"[█▏▎▍▌▋▊▉░▓]+", " ", clean)
+    clean = re.sub(r"\s{2,}", " ", clean).strip()
     if not clean:
         return None, ""
     m = re.search(r"\b(\d{1,3})%", clean)

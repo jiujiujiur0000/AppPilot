@@ -1813,8 +1813,8 @@ msgstr ""
 "搜尋 APT、Flatpak、Snap 應用程式\n"
 "或輸入 GitHub 儲存庫（擁有者/儲存庫、HTTPS 或 SSH 連結）"
 
-msgid "No compatible .deb or .AppImage assets found for this architecture"
-msgstr "找不到符合目前架構的 .deb 或 .AppImage 安裝檔"
+msgid "No compatible package found for this architecture (.deb / .AppImage)"
+msgstr "找不到符合目前架構的安裝包（支援 .deb / .AppImage）"
 
 msgid "Unlink"
 msgstr "解除關聯"

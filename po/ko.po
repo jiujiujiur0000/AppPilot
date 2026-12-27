@@ -1801,8 +1801,8 @@ msgstr ""
 "APT, Flatpak, Snap 앱 검색\n"
 "또는 GitHub 저장소 입력(소유자/저장소, HTTPS 또는 SSH 링크)"
 
-msgid "No compatible .deb or .AppImage assets found for this architecture"
-msgstr "이 아키텍처와 호환되는 .deb 또는 .AppImage 파일을 찾지 못했습니다"
+msgid "No compatible package found for this architecture (.deb / .AppImage)"
+msgstr "이 아키텍처와 호환되는 패키지를 찾지 못했습니다 (.deb / .AppImage)"
 
 msgid "Unlink"
 msgstr "연결 해제"

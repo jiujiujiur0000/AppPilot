@@ -2579,9 +2579,11 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                 self.assertEqual(discovered[0]["install_scope"], "user")
                 self.assertEqual(discovered[0]["installed_size_bytes"], 128500000)
 
-            frac, txt = fmt.parse_flatpak_progress("\x1b[32mInstalling 4/6… 75%\x1b[0m")
+            frac, txt = fmt.parse_flatpak_progress("\x1b[32mInstalling 4/6… ██████   75%  2.1 MB/s\x1b[0m")
             self.assertAlmostEqual(frac or 0.0, 0.75)
             self.assertIn("75%", txt)
+            self.assertIn("2.1 MB/s", txt)
+            self.assertNotIn("█", txt)
             self.assertNotIn("\x1b", txt)
 
     def test_root_helper_appimage_and_flatpak_actions(self) -> None:
@@ -3898,22 +3900,30 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                 self.assertEqual(win._pulse_timer_id, 0)
                 self.assertAlmostEqual(win._progress_dialog_bar.get_fraction(), 0.08, places=3)
                 self.assertEqual(win._progress_dialog_bar.get_tooltip_text(), "Removing demo…")
+                assert win._progress_dialog_status is not None
+                assert win._progress_dialog_pct_label is not None
+                self.assertEqual(win._progress_dialog_status.get_text(), "Removing demo…")
+                self.assertTrue(win._progress_dialog_status.get_visible())
+                self.assertFalse(win._progress_dialog_pct_label.get_visible())
                 self.assertFalse(win.progress_box.get_visible())
                 self.assertFalse(win.log_group.get_visible())
-                # Real progress below 8% stays anchored at 8% visually (no backward jump) while tooltip stays honest.
+                # Real progress below 8% stays anchored at 8% visually (no backward jump) while tooltip/pct stay honest.
                 win._set_progress_state("running", "Removing…", 0.04)
                 self.assertAlmostEqual(win._progress_dialog_bar.get_fraction(), 0.08, places=3)
                 self.assertEqual(win._progress_dialog_bar.get_tooltip_text(), "4% · Removing…")
+                self.assertEqual(win._progress_dialog_pct_label.get_text(), "4%")
+                self.assertTrue(win._progress_dialog_pct_label.get_visible())
                 win._set_progress_state("running", "Removing…", 0.4)
                 self.assertFalse(win.progress_box.get_visible())
-                self.assertFalse(hasattr(win, "_progress_dialog_label"))
-                self.assertFalse(hasattr(win, "_progress_dialog_pct"))
                 self.assertFalse(hasattr(win, "_progress_dialog_spinner"))
                 self.assertAlmostEqual(win._progress_dialog_bar.get_fraction(), 0.4, places=3)
                 self.assertEqual(win._progress_dialog_bar.get_tooltip_text(), "40% · Removing…")
+                self.assertEqual(win._progress_dialog_status.get_text(), "Removing…")
+                self.assertEqual(win._progress_dialog_pct_label.get_text(), "40%")
                 win._finalize_completion_success()
 
-                # Snap actions (no percentage output) switch from gray pulsing to orange pulsing (not stuck at 8%).
+                # Snap actions (no percentage output) switch from gray pulsing to orange pulsing (not stuck at 8%),
+                # and transition cleanly to a real bar when a helper progress event arrives.
                 win._open_progress_dialog("Uninstalling Demo Snap…")
                 win.last_action = "snap-remove"
                 win._awaiting_priv_auth = True
@@ -3921,14 +3931,33 @@ class TestAppImageAndFlatpak(unittest.TestCase):
                 win._helper_from_auth = False
                 win._set_busy(True, wait_message="Waiting for administrator authorization…")
                 assert win._progress_dialog_bar is not None
+                assert win._progress_dialog_status is not None
+                assert win._progress_dialog_pct_label is not None
                 self.assertTrue(win._progress_dialog_bar.has_css_class("auth-waiting"))
+                self.assertEqual(win._progress_dialog_status.get_text(), "Waiting for administrator authorization…")
                 win._handle_helper_msg({"type": "phase", "stage": "remove", "text": "Removing snap…"})
                 self.assertFalse(win._progress_dialog_bar.has_css_class("auth-waiting"))
                 self.assertNotEqual(win._pulse_timer_id, 0)
+                win._handle_helper_msg({"type": "progress", "text": "Downloading vlc… (5.0 MB / 10.0 MB)", "fraction": 0.5})
+                self.assertEqual(win._pulse_timer_id, 0)
+                self.assertAlmostEqual(win._progress_dialog_bar.get_fraction(), 0.5, places=3)
+                self.assertEqual(win._progress_dialog_status.get_text(), "Downloading vlc… (5.0 MB / 10.0 MB)")
+                self.assertEqual(win._progress_dialog_pct_label.get_text(), "50%")
                 win._finalize_completion_success()
                 self.assertIsNone(win._progress_dialog)
                 self.assertFalse(win.progress_box.get_visible())
                 self.assertFalse(win.log_group.get_visible())
+
+                # Snap stdout percentage fallback updates the progress dialog when installing/updating.
+                win._open_progress_dialog("Installing vlc…")
+                win.last_action = "snap-install"
+                win._set_busy(True, wait_message="Waiting for administrator authorization…")
+                win._handle_helper_msg({"type": "log", "text": "Download snap vlc 42%", "newline": True})
+                assert win._progress_dialog_pct_label is not None
+                assert win._progress_dialog_status is not None
+                self.assertEqual(win._progress_dialog_pct_label.get_text(), "42%")
+                self.assertEqual(win._progress_dialog_status.get_text(), "Download snap vlc 42%")
+                win._finalize_completion_success()
 
                 win._open_progress_dialog("Uninstalling Demo…")
                 win._set_busy(True, wait_message="Removing…")
@@ -4077,7 +4106,7 @@ class TestSoftwareUpdater(unittest.TestCase):
                 calls.append(list(cmd))
                 return 0, ""
 
-            def fake_run_pipe_cmd(cmd, env):
+            def fake_run_pipe_cmd(cmd, env, **_kwargs):
                 calls.append(list(cmd))
                 return 0, ""
 
@@ -4808,6 +4837,66 @@ class TestRepoSearch(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(calls, [["snap", "install", "code", "--classic"]])
 
+        # Snapd change progress selection picks download byte progress and ignores unrelated/old changes.
+        snap_changes = [
+            {
+                "id": "1",
+                "kind": "install-snap",
+                "summary": 'Install "old" snap',
+                "tasks": [
+                    {
+                        "kind": "download-snap",
+                        "summary": 'Download snap "old"',
+                        "status": "Doing",
+                        "progress": {"label": "old", "done": 1, "total": 10},
+                    }
+                ],
+            },
+            {
+                "id": "2",
+                "kind": "install-snap",
+                "summary": 'Install "vlc" snap',
+                "tasks": [
+                    {
+                        "kind": "download-snap",
+                        "summary": 'Download snap "vlc"',
+                        "status": "Doing",
+                        "progress": {"label": "vlc", "done": 5 * 1024 * 1024, "total": 10 * 1024 * 1024},
+                    },
+                    {
+                        "kind": "mount-snap",
+                        "summary": 'Mount snap "vlc"',
+                        "status": "Do",
+                        "progress": {"label": "", "done": 0, "total": 1},
+                    },
+                ],
+            },
+        ]
+        picked = helper_mod._select_snapd_progress(snap_changes, {"install-snap"}, ["vlc"], {"1"})
+        assert picked is not None
+        self.assertAlmostEqual(picked[0] or 0.0, 0.5, places=3)
+        self.assertIn("5.0 MB / 10.0 MB", picked[1])
+        self.assertIn("vlc", picked[1])
+        self.assertIsNone(helper_mod._select_snapd_progress([snap_changes[0]], {"install-snap"}, ["vlc"], {"1"}))
+
+        mount_only = [
+            {
+                "id": "3",
+                "kind": "install-snap",
+                "summary": 'Install "vlc" snap',
+                "tasks": [
+                    {
+                        "kind": "mount-snap",
+                        "summary": 'Mount snap "vlc"',
+                        "status": "Doing",
+                        "progress": {"label": "", "done": 0, "total": 1},
+                    }
+                ],
+            }
+        ]
+        picked_mount = helper_mod._select_snapd_progress(mount_only, {"install-snap"}, ["vlc"], set())
+        self.assertEqual(picked_mount, (None, 'Mount snap "vlc"'))
+
     def test_parse_and_fetch_app_details(self) -> None:
         import apppilot_search as srch
 
@@ -5127,6 +5216,42 @@ class TestRepoSearch(unittest.TestCase):
                     srch.SearchResult(pkg_kind="deb", package="vlc", name="VLC", summary="Media player", is_desktop_app=True),
                     srch.SearchResult(pkg_kind="snap", package="code", name="code", summary="Editor", snap_classic=True, is_desktop_app=True),
                 ]
+                win._search_seq += 1
+                win._on_search_results_loaded(
+                    win._search_seq,
+                    "git@github.com:acme/empty.git",
+                    [],
+                    {"github": "No compatible package found for this architecture (.deb / .AppImage)"},
+                )
+                self.assertFalse(win.search_notice_card.get_visible())
+                self.assertTrue(win.search_empty_card.get_visible())
+                self.assertEqual(
+                    win.search_empty_label.get_text(),
+                    "GitHub: No compatible package found for this architecture (.deb / .AppImage)",
+                )
+
+                # Errors that already mention GitHub should not repeat the "GitHub: " prefix.
+                win._search_seq += 1
+                win._on_search_results_loaded(
+                    win._search_seq,
+                    "acme/missing",
+                    [],
+                    {"github": "GitHub repository or release not found"},
+                )
+                self.assertFalse(win.search_notice_card.get_visible())
+                self.assertTrue(win.search_empty_card.get_visible())
+                self.assertEqual(
+                    win.search_empty_label.get_text(),
+                    "GitHub repository or release not found",
+                )
+
+                win._search_seq += 1
+                win._on_search_results_loaded(win._search_seq, "vlc", results, {"flatpak": "timeout"})
+                self.assertTrue(win.search_notice_card.get_visible())
+                self.assertEqual(win.search_notice_label.get_text(), "Flatpak: timeout")
+                self.assertFalse(win.search_empty_card.get_visible())
+                self.assertTrue(win.search_results_list.get_visible())
+
                 win._search_seq += 1
                 win._on_search_results_loaded(win._search_seq, "vlc", results, {})
                 self.assertEqual(win.search_clamp.get_valign(), Gtk.Align.FILL)
@@ -5742,11 +5867,45 @@ class TestGitHubReleases(unittest.TestCase):
                 ok, msg = upd.download_github_asset("https://example.com/a.deb", dest, "a.deb", kind="deb")
             self.assertFalse(ok)
             self.assertEqual(msg, upd._("Downloaded file is not a valid .deb package"))
+            class _LenResp(_FakeResp):
+                def __init__(self, body: bytes, status: int = 200) -> None:
+                    super().__init__(body, status)
+                    self.headers = {"Content-Length": str(len(body))}
+
             valid_deb = b"!<arch>\n" + b"0" * 32
-            with mock.patch.object(upd, "_open_https_strict", return_value=_FakeResp(valid_deb, 200)):
-                ok, out_path = upd.download_github_asset("https://example.com/a.deb", dest, "a.deb", kind="deb")
+            dl_events: list[tuple[float | None, str]] = []
+            with mock.patch.object(upd, "_open_https_strict", return_value=_LenResp(valid_deb, 200)):
+                ok, out_path = upd.download_github_asset(
+                    "https://example.com/a.deb",
+                    dest,
+                    "a.deb",
+                    kind="deb",
+                    progress_cb=lambda f, t: dl_events.append((f, t)),
+                )
             self.assertTrue(ok)
             self.assertTrue(Path(out_path).is_file())
+            self.assertTrue(dl_events)
+            self.assertAlmostEqual(dl_events[-1][0] or 0.0, 0.99, places=2)
+            self.assertIn("40 B / 40 B", dl_events[-1][1])
+
+            class _NoLenResp(_FakeResp):
+                def __init__(self, body: bytes, status: int = 200) -> None:
+                    super().__init__(body, status)
+                    self.headers = {}
+
+            dl_nolen: list[tuple[float | None, str]] = []
+            with mock.patch.object(upd, "_open_https_strict", return_value=_NoLenResp(valid_deb, 200)):
+                ok, out_path = upd.download_github_asset(
+                    "https://example.com/a.deb",
+                    dest,
+                    "a.deb",
+                    kind="deb",
+                    progress_cb=lambda f, t: dl_nolen.append((f, t)),
+                )
+            self.assertTrue(ok)
+            self.assertTrue(dl_nolen)
+            self.assertIsNone(dl_nolen[0][0])
+            self.assertIn("40 B", dl_nolen[0][1])
 
             # Bindings store + discover_github_updates + is_runtime_or_system_update
             cfg_file = dest / "github_sources.json"

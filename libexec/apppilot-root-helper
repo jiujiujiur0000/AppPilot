@@ -454,7 +454,167 @@ def _consume_stdin_cancel(stdin_fd: int, stdin_buf: bytearray) -> tuple[bool, bo
     return False, cancelled
 
 
-def run_pipe_cmd(cmd_args: list[str], env: dict[str, str]) -> tuple[int, str]:
+def _fmt_bytes_short(size: int) -> str:
+    val = float(max(0, size))
+    for unit in ("B", "KB", "MB", "GB"):
+        if val < 1024.0 or unit == "GB":
+            return f"{int(val)} B" if unit == "B" else f"{val:.1f} {unit}"
+        val /= 1024.0
+    return f"{val:.1f} GB"
+
+
+def _query_snapd_changes(sock_path: str = "/run/snapd.socket") -> list[dict] | None:
+    if not os.path.exists(sock_path):
+        return None
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(0.5)
+            sock.connect(sock_path)
+            sock.sendall(
+                b"GET /v2/changes?select=in-progress HTTP/1.0\r\nHost: localhost\r\n\r\n"
+            )
+            chunks: list[bytes] = []
+            total = 0
+            while True:
+                chunk = sock.recv(65536)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > 4 * 1024 * 1024:
+                    return None
+                chunks.append(chunk)
+        raw = b"".join(chunks)
+        hdr_b, sep, body_b = raw.partition(b"\r\n\r\n")
+        if not sep:
+            return None
+        status_line = hdr_b.split(b"\r\n", 1)[0].decode("ascii", errors="replace")
+        parts = status_line.split(None, 2)
+        if len(parts) < 2 or parts[1] != "200":
+            return None
+        payload = json.loads(body_b.decode("utf-8", errors="replace"))
+        result = payload.get("result") if isinstance(payload, dict) else None
+        return result if isinstance(result, list) else None
+    except (OSError, json.JSONDecodeError, ValueError):
+        return None
+
+
+def _select_snapd_progress(
+    changes: list[dict],
+    expected_kinds: set[str],
+    target_names: list[str],
+    ignored_ids: set[str],
+) -> tuple[float | None, str] | None:
+    candidates: list[dict] = []
+    matched: dict | None = None
+    for ch in changes:
+        if not isinstance(ch, dict):
+            continue
+        cid = str(ch.get("id") or "")
+        if cid in ignored_ids:
+            continue
+        kind = str(ch.get("kind") or "")
+        if expected_kinds and kind not in expected_kinds:
+            continue
+        candidates.append(ch)
+        summary = str(ch.get("summary") or "")
+        if target_names and any(f'"{name}"' in summary for name in target_names):
+            matched = ch
+            break
+    if matched is None and len(candidates) == 1:
+        matched = candidates[0]
+    if matched is None:
+        return None
+    tasks = matched.get("tasks")
+    if not isinstance(tasks, list):
+        return None
+    doing = [t for t in tasks if isinstance(t, dict) and str(t.get("status") or "") == "Doing"]
+    if not doing:
+        return None
+    dl_doing = []
+    for t in doing:
+        t_kind = str(t.get("kind") or "").lower()
+        t_sum = str(t.get("summary") or "")
+        if "download" in t_kind or t_sum.lower().startswith("download "):
+            dl_doing.append(t)
+    if dl_doing:
+        done_sum = 0
+        total_sum = 0
+        active_label = ""
+        for t in dl_doing:
+            prog = t.get("progress")
+            if isinstance(prog, dict):
+                d = prog.get("done")
+                tot = prog.get("total")
+                if (
+                    isinstance(d, int)
+                    and isinstance(tot, int)
+                    and not isinstance(d, bool)
+                    and not isinstance(tot, bool)
+                    and tot > 1
+                ):
+                    done_sum += max(0, min(d, tot))
+                    total_sum += tot
+                    if not active_label:
+                        active_label = str(prog.get("label") or "").strip()
+        if total_sum > 1:
+            frac = max(0.0, min(1.0, done_sum / total_sum))
+            sizes = f"{_fmt_bytes_short(done_sum)} / {_fmt_bytes_short(total_sum)}"
+            if active_label:
+                text = _("Downloading {name}…").format(name=active_label) + f" ({sizes})"
+            else:
+                text = _("Downloading…") + f" ({sizes})"
+            return frac, text
+        first_sum = str(dl_doing[0].get("summary") or "").strip()
+        return None, first_sum or _("Downloading…")
+    first = doing[0]
+    t_sum = str(first.get("summary") or "").strip()
+    prog = first.get("progress")
+    if isinstance(prog, dict):
+        d = prog.get("done")
+        tot = prog.get("total")
+        if (
+            isinstance(d, int)
+            and isinstance(tot, int)
+            and not isinstance(d, bool)
+            and not isinstance(tot, bool)
+            and tot > 1
+        ):
+            frac = max(0.0, min(1.0, d / tot))
+            return frac, t_sum
+    return None, t_sum
+
+
+def _make_snapd_progress_ticker(expected_kinds: set[str], target_names: list[str]):
+    initial = _query_snapd_changes()
+    if initial is None:
+        return None
+    ignored_ids = {str(ch.get("id") or "") for ch in initial if isinstance(ch, dict)}
+    last_poll = 0.0
+    last_sent: tuple[float | None, str] | None = None
+
+    def tick() -> None:
+        nonlocal last_poll, last_sent
+        now = time.monotonic()
+        if (now - last_poll) < 0.35:
+            return
+        last_poll = now
+        changes = _query_snapd_changes()
+        if not changes:
+            return
+        picked = _select_snapd_progress(changes, expected_kinds, target_names, ignored_ids)
+        if picked is None:
+            return
+        frac, text = picked
+        key = (round(frac, 3) if frac is not None else None, text)
+        if key == last_sent:
+            return
+        last_sent = key
+        emit({"type": "progress", "text": text, "fraction": frac})
+
+    return tick
+
+
+def run_pipe_cmd(cmd_args: list[str], env: dict[str, str], on_tick=None) -> tuple[int, str]:
     """Run non-interactive commands (Flatpak/Snap) without PTY spinner/CR redraw clutter."""
     emit({"type": "log", "text": f"$ {' '.join(cmd_args)}", "newline": True})
     captured_tail: list[str] = []
@@ -502,6 +662,8 @@ def run_pipe_cmd(cmd_args: list[str], env: dict[str, str]) -> tuple[int, str]:
             if _STOP_REQUESTED and proc.poll() is None:
                 proc.terminate()
                 break
+            if on_tick is not None:
+                on_tick()
             events = sel.select(timeout=0.12)
             for key, _ev in events:
                 if key.data == "gui_stdin":
@@ -1163,7 +1325,8 @@ def main() -> int:
         cmd = ["snap", "install", snap_name]
         if action == "snap-install-classic":
             cmd.append("--classic")
-        rc, _log_text = run_pipe_cmd(cmd, env)
+        ticker = _make_snapd_progress_ticker({"install-snap"}, [snap_name])
+        rc, _log_text = run_pipe_cmd(cmd, env, on_tick=ticker) if ticker is not None else run_pipe_cmd(cmd, env)
         emit({"type": "exit", "code": rc})
         return rc
 
@@ -1244,7 +1407,8 @@ def main() -> int:
         )
         emit({"type": "phase", "stage": "install", "text": phase_text})
         cmd = ["snap", "refresh", *targets]
-        rc, _log_text = run_pipe_cmd(cmd, env)
+        ticker = _make_snapd_progress_ticker({"refresh-snap"}, list(targets))
+        rc, _log_text = run_pipe_cmd(cmd, env, on_tick=ticker) if ticker is not None else run_pipe_cmd(cmd, env)
         emit({"type": "exit", "code": rc})
         return rc
 
