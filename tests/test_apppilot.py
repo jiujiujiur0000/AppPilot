@@ -4313,6 +4313,41 @@ class TestSoftwareUpdater(unittest.TestCase):
                 self.assertFalse(win.updates_apply_btn.has_css_class("suggested-action"))
                 self.assertEqual(win.updates_apply_content.get_label(), gui._("Update All"))
 
+                # Re-checking from empty state replaces the empty card with the bottom loading card
+                win.updates_loading = True
+                win._updates_show_sync = True
+                win._sync_updates_loading_ui()
+                self.assertTrue(win.updates_loading_box.get_visible())
+                self.assertFalse(win.updates_empty_card.get_visible())
+                self.assertFalse(win.updates_sync_box.get_visible())
+                win.updates_loading = False
+                win._updates_show_sync = False
+                win._sync_updates_loading_ui()
+                win._render_updates_list()
+                self.assertFalse(win.updates_loading_box.get_visible())
+                self.assertTrue(win.updates_empty_card.get_visible())
+
+                # Re-checking with existing updates keeps the list visible and uses the toolbar spinner
+                win.updates_items = [
+                    upd.UpdateItem(
+                        pkg_kind="deb",
+                        package="curl",
+                        name="curl",
+                        current_version="8.0",
+                        new_version="8.1",
+                    )
+                ]
+                win.updates_loading = True
+                win._updates_show_sync = True
+                win._sync_updates_loading_ui()
+                self.assertFalse(win.updates_loading_box.get_visible())
+                self.assertTrue(win.updates_sync_box.get_visible())
+                win.updates_loading = False
+                win._updates_show_sync = False
+                win._sync_updates_loading_ui()
+                win.updates_items = []
+                win._render_updates_list()
+
                 # Terminal input bar stays hidden by default and on snap prompts; closes modal & appears on APT TTY prompts
                 win.last_action = "snap-update"
                 win._set_busy(True)

@@ -4406,15 +4406,31 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.updates_progress_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
 
         self.updates_loading_box = Gtk.Box(
-            orientation=Gtk.Orientation.HORIZONTAL,
+            orientation=Gtk.Orientation.VERTICAL,
             spacing=10,
-            halign=Gtk.Align.CENTER,
+            halign=Gtk.Align.FILL,
+            valign=Gtk.Align.START,
         )
         self.updates_loading_box.add_css_class("card")
-        self.updates_loading_box.add_css_class("installed-empty-card")
-        self.updates_spinner = Gtk.Spinner()
-        self.updates_loading_box.append(self.updates_spinner)
-        self.updates_loading_box.append(Gtk.Label(label=_("Checking for available updates…")))
+        self.updates_loading_box.add_css_class("updates-empty-card")
+        upd_spin_slot = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+        upd_spin_slot.set_size_request(44, 44)
+        self.updates_spinner = Gtk.Spinner(
+            halign=Gtk.Align.CENTER,
+            valign=Gtk.Align.CENTER,
+            margin_start=8,
+            margin_end=8,
+        )
+        self.updates_spinner.set_size_request(28, 28)
+        upd_spin_slot.append(self.updates_spinner)
+        self.updates_loading_box.append(upd_spin_slot)
+        upd_loading_lbl = Gtk.Label(
+            label=_("Checking for available updates…"),
+            wrap=True,
+            justify=Gtk.Justification.CENTER,
+        )
+        upd_loading_lbl.add_css_class("heading")
+        self.updates_loading_box.append(upd_loading_lbl)
         self.updates_loading_box.set_visible(False)
         upd_content.append(self.updates_loading_box)
 
@@ -4980,10 +4996,11 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self.updates_badge_label.set_visible(count > 0)
 
     def _sync_updates_loading_ui(self) -> None:
-        first_loading = self.updates_loading and not self.updates_loaded
-        bg_sync = self.updates_loading and self.updates_loaded and self._updates_show_sync
-        self.updates_loading_box.set_visible(first_loading)
-        if first_loading:
+        has_items = bool(self.updates_items)
+        show_card_loading = self.updates_loading and (not self.updates_loaded or not has_items)
+        bg_sync = self.updates_loading and self.updates_loaded and has_items and self._updates_show_sync
+        self.updates_loading_box.set_visible(show_card_loading)
+        if show_card_loading:
             self.updates_spinner.start()
             self.updates_empty_card.set_visible(False)
             self.updates_sections_box.set_visible(False)
