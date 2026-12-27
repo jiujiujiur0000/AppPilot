@@ -293,6 +293,9 @@ msgstr "详细列表"
 msgid "Release Notes"
 msgstr "更新说明"
 
+msgid "Released"
+msgstr "发布日期"
+
 #: bin/apppilot:3414
 msgid "Operation Log"
 msgstr "操作日志"

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime
 import glob
 import hashlib
 import html
@@ -909,6 +910,7 @@ class AppDetails:
     download_size: str = ""
     installed_size: str = ""
     confinement: str = ""
+    release_date: str = ""
     error: str = ""
 
 
@@ -1062,20 +1064,26 @@ def _format_snap_description(lines: list[str]) -> str:
     return "\n\n".join(paragraphs)
 
 
-def _parse_snap_channel_line(rest: str) -> tuple[str, str, str]:
+_SNAP_DATE_TOKEN_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _parse_snap_channel_line(rest: str) -> tuple[str, str, str, str]:
     tokens = rest.split()
     if not tokens or tokens[0] in ("–", "—", "-", "↑"):
-        return "", "", ""
+        return "", "", "", ""
     version = tokens[0]
     size = ""
     confinement = ""
+    release_date = ""
     for tok in tokens[1:]:
         clean = tok.strip(",;")
+        if not release_date and _SNAP_DATE_TOKEN_RE.match(clean):
+            release_date = clean
         if not size and _SNAP_SIZE_TOKEN_RE.match(clean):
             size = clean
         if clean.lower() in _SNAP_CONFINEMENTS:
             confinement = clean.lower()
-    return version, size, confinement
+    return version, size, confinement, release_date
 
 
 def parse_snap_info(stdout: str, package: str = "") -> AppDetails:
@@ -1119,12 +1127,21 @@ def parse_snap_info(stdout: str, package: str = "") -> AppDetails:
     version = ""
     dl_size = ""
     confinement = ""
-    preferred = [rest for ch, rest in channel_lines if ch == "latest/stable"]
+    release_date = ""
+    tracking = fields.get("tracking", "").strip()
+    track_keys: list[str] = []
+    if tracking:
+        track_keys.append(tracking)
+        parts = tracking.split("/")
+        if len(parts) >= 2:
+            track_keys.append("/".join(parts[:2]))
+    preferred = [rest for ch, rest in channel_lines if ch in track_keys]
+    stable = [rest for ch, rest in channel_lines if ch == "latest/stable" and ch not in track_keys]
     fallback = [rest for _ch, rest in channel_lines if rest and not rest.startswith("↑")]
-    for rest in preferred + fallback:
-        v, sz, conf = _parse_snap_channel_line(rest)
+    for rest in preferred + stable + fallback:
+        v, sz, conf, rel_date = _parse_snap_channel_line(rest)
         if v:
-            version, dl_size, confinement = v, sz, conf
+            version, dl_size, confinement, release_date = v, sz, conf, rel_date
             break
 
     lic = fields.get("license", "")
@@ -1144,6 +1161,7 @@ def parse_snap_info(stdout: str, package: str = "") -> AppDetails:
         homepage=homepage,
         download_size=dl_size,
         confinement=confinement,
+        release_date=release_date,
     )
 
 
@@ -1243,6 +1261,7 @@ def parse_flatpak_appstream_component(
                 break
 
     version = ""
+    release_date = ""
     releases_el = root.find("releases")
     if releases_el is not None:
         rels = releases_el.findall("release")
@@ -1250,6 +1269,15 @@ def parse_flatpak_appstream_component(
         chosen = stable if stable is not None else next((r for r in rels if r.attrib.get("version")), None)
         if chosen is not None:
             version = chosen.attrib.get("version", "").strip()
+            ts = chosen.attrib.get("timestamp", "").strip()
+            raw_date = chosen.attrib.get("date", "").strip()
+            if ts.isdigit():
+                try:
+                    release_date = datetime.datetime.fromtimestamp(int(ts), tz=datetime.UTC).strftime("%Y-%m-%d")
+                except (OSError, OverflowError, ValueError):
+                    release_date = ""
+            elif raw_date and re.match(r"^\d{4}-\d{2}-\d{2}", raw_date):
+                release_date = raw_date[:10]
 
     arch = ""
     bundle_text = (root.findtext("bundle") or "").strip()
@@ -1269,6 +1297,7 @@ def parse_flatpak_appstream_component(
         maintainer=maintainer,
         license=lic,
         homepage=homepage,
+        release_date=release_date,
     )
 
 

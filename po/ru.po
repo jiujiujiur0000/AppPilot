@@ -293,6 +293,9 @@ msgstr "Подробности"
 msgid "Release Notes"
 msgstr "Примечания к выпуску"
 
+msgid "Released"
+msgstr "Дата выпуска"
+
 #: bin/apppilot:3414
 msgid "Operation Log"
 msgstr "Журнал операций"

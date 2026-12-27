@@ -293,6 +293,9 @@ msgstr "Détails"
 msgid "Release Notes"
 msgstr "Notes de version"
 
+msgid "Released"
+msgstr "Publié"
+
 #: bin/apppilot:3414
 msgid "Operation Log"
 msgstr "Journal d'opération"

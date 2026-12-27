@@ -5017,7 +5017,7 @@ class TestRepoSearch(unittest.TestCase):
             b'<name>Code &amp; Pad</name>'
             b'<name xml:lang="de">Code DE</name>'
             b'<summary>Fast editor</summary>'
-            b'<releases><release type="stable" version="2.4"/></releases>'
+            b'<releases><release type="stable" version="2.4" timestamp="1797897600"/></releases>'
             b'</component>'
             b'<component type="addon"><id>org.example.Addon</id><name>Code Addon</name></component>'
             b'</components>'
@@ -5030,6 +5030,26 @@ class TestRepoSearch(unittest.TestCase):
         self.assertEqual(hits[0].name, "Code & Pad")
         self.assertEqual(hits[0].version, "2.4")
         self.assertEqual(hits[0].origin, "flathub")
+        comp_start = idx_xml.index(b'<component type="desktop-application">')
+        comp_end = idx_xml.index(b'</component>', comp_start) + len(b'</component>')
+        comp_det = srch.parse_flatpak_appstream_component(
+            idx_xml[comp_start:comp_end],
+            package="org.example.CodePad",
+            remote="flathub",
+        )
+        assert comp_det is not None
+        self.assertEqual(comp_det.release_date, "2026-12-22")
+
+        snap_det = srch.parse_snap_info(
+            "name: demo-snap\n"
+            "tracking: 2/stable/ubuntu-26.04\n"
+            "channels:\n"
+            "  2/stable: 1.5.0 2026-12-02 (12) 10.0MB -\n"
+            "  latest/stable: 1.4.0 2026-10-21 (10) 9.5MB -\n",
+            package="demo-snap",
+        )
+        self.assertEqual(snap_det.version, "1.5.0")
+        self.assertEqual(snap_det.release_date, "2026-12-02")
         with (
             mock.patch.object(srch, "_ensure_flatpak_search_index", return_value=rows),
             mock.patch.object(srch.subprocess, "run") as m_run,
@@ -5902,6 +5922,19 @@ class TestGitHubReleases(unittest.TestCase):
         finally:
             gui.set_language()
             tmp_obj.cleanup()
+        rel = upd.GitHubRelease(
+            repo="owner/demo",
+            tag_name="v1.0.0",
+            version="1.0.0",
+            name="Demo",
+            body="notes",
+            html_url="https://github.com/owner/demo/releases/tag/v1.0.0",
+            assets=[],
+            published_at="2026-12-15",
+        )
+        rt = upd._release_from_cache_dict(upd._release_to_cache_dict(rel))
+        assert rt is not None
+        self.assertEqual(rt.published_at, "2026-12-15")
         self.assertEqual(rc, 0)
         if errors:
             raise errors[0]

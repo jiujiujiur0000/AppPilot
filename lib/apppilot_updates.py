@@ -1211,6 +1211,7 @@ class GitHubRelease:
     html_url: str
     assets: list[GitHubAsset]
     etag: str = ""
+    published_at: str = ""
 
 
 @dataclass
@@ -1443,6 +1444,7 @@ def _release_to_cache_dict(rel: GitHubRelease) -> dict:
         "body": rel.body[:16384],
         "html_url": rel.html_url,
         "assets": [asdict(a) for a in rel.assets],
+        "published_at": rel.published_at,
     }
 
 
@@ -1475,6 +1477,7 @@ def _release_from_cache_dict(raw: dict | None, etag: str = "") -> GitHubRelease 
         html_url=str(raw.get("html_url") or f"https://github.com/{repo}/releases"),
         assets=assets,
         etag=etag,
+        published_at=str(raw.get("published_at") or "")[:10],
     )
 
 
@@ -1546,6 +1549,8 @@ def fetch_github_latest_release(
     raw_html = str(data.get("html_url") or "")
     html_url = raw_html if raw_html.startswith("https://") else f"https://github.com/{norm_repo}/releases"
     assets = select_github_release_assets(data.get("assets") or [], arch=arch)
+    raw_pub = str(data.get("published_at") or "").strip()
+    published_at = raw_pub[:10] if re.match(r"^\d{4}-\d{2}-\d{2}", raw_pub) else ""
     rel = GitHubRelease(
         repo=norm_repo,
         tag_name=tag_name,
@@ -1555,6 +1560,7 @@ def fetch_github_latest_release(
         html_url=html_url,
         assets=assets,
         etag=new_etag,
+        published_at=published_at,
     )
     return rel, ""
 

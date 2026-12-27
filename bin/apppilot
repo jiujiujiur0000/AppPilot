@@ -5162,6 +5162,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                                     origin="GitHub",
                                     homepage=rel.html_url,
                                     download_size=asset.size_text,
+                                    release_date=rel.published_at,
                                 ),
                             )
                         )
@@ -5645,6 +5646,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.search_detail_info_group = Adw.PreferencesGroup(title=_("Package Information"))
         self.search_detail_row_pkg_id = self._make_info_row(_("Package ID"))
         self.search_detail_row_version = self._make_info_row(_("Version"))
+        self.search_detail_row_released = self._make_info_row(_("Released"))
         self.search_detail_row_arch = self._make_info_row(_("Architecture"))
         self.search_detail_row_size = self._make_info_row(_("Size"))
         self.search_detail_row_source = self._make_info_row(_("Source"))
@@ -5684,14 +5686,15 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.search_detail_row_homepage.add_suffix(Gtk.Image.new_from_icon_name("external-link-symbolic"))
         self.search_detail_row_homepage.connect("activated", self._on_search_detail_homepage_activated)
         for info_row in (
-            self.search_detail_row_pkg_id,
             self.search_detail_row_version,
-            self.search_detail_row_arch,
+            self.search_detail_row_released,
             self.search_detail_row_size,
+            self.search_detail_row_arch,
             self.search_detail_row_source,
             self.search_detail_row_maintainer,
             self.search_detail_row_license,
             self.search_detail_row_confinement,
+            self.search_detail_row_pkg_id,
             self.search_detail_row_path,
             self.search_detail_row_shortcuts,
             self.search_detail_row_homepage,
@@ -5867,6 +5870,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                         download_size=remote.download_size or base.download_size,
                         installed_size=remote.installed_size or base.installed_size,
                         confinement=remote.confinement or base.confinement,
+                        release_date=remote.release_date or base.release_date,
                     )
                     GLib.idle_add(self._on_search_detail_loaded, seq, merged)
 
@@ -6056,9 +6060,16 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         )
         pkg_id_val = (details.package if (details and item.pkg_kind == "github") else "") or item.package
 
+        cached_gh_pub = (
+            str(gh_binding.cached_release.get("published_at") or "").strip()[:10]
+            if (gh_binding is not None and isinstance(gh_binding.cached_release, dict))
+            else ""
+        )
+        release_date_val = (details.release_date if details else "") or cached_gh_pub
         any_info = False
         any_info |= self._set_detail_info_row(self.search_detail_row_pkg_id, pkg_id_val)
         any_info |= self._set_detail_info_row(self.search_detail_row_version, version)
+        any_info |= self._set_detail_info_row(self.search_detail_row_released, release_date_val)
         any_info |= self._set_detail_info_row(self.search_detail_row_arch, arch)
         any_info |= self._set_detail_info_row(self.search_detail_row_size, size_text)
         any_info |= self._set_detail_info_row(self.search_detail_row_source, source_val)
