@@ -1,3 +1,13 @@
+apppilot (0.7.8-1) unstable; urgency=medium
+
+  * 新增：详情页支持 Flatpak（AppStream）与 Snap（Snap Store v2 API）应用截图单张居中轮播（`Gtk.Stack` 左右滑切、贴边 `Adw.Clamp` 圆角、外置浅色 `<`/`>` 按钮、可点击圆点与大图灯箱），并接入前 8 条第 1 张图独立后台预取、磁盘缓存首帧直出与占位防跳动
+  * 新增：详情页新增「发布日期」行（Flatpak `timestamp`/`date`、Snap `tracking` 频道发布日、GitHub `published_at` 缓存持久化；无上游日期的 `.deb` 自动隐藏），并优化「软件包信息」展示顺序
+  * 优化：「已安装」详情页改为 `dpkg-query -s` 批量预热（全量 60 包约 28 ms）与本地 `snap.yaml` 秒开（约 0.1 ms）后再静默补全，页面切换淡入淡出缩短至 `100 ms`
+  * 优化：「已安装」列表改为左侧两列等宽数字对齐（`大小` + `版本`）、来源移至右侧格式徽章旁，系统源按 `/etc/os-release` 显示发行版名并精简 `3rd-Party` 多语言译文
+  * 调整：「更新」页空态重新检查改为原位居中转圈卡片；GitHub 搜索结果副标题去掉重复仓库名；统一搜索页「已安装 / 安装 / 更新」胶囊尺寸为 `67×29 px`；锁定详情页宽度与截图区高度消除任何抖动
+
+ -- ren_pingjing <1458858779@qq.com>  Sun, 27 Dec 2026 21:16:22 +0800
+
 apppilot (0.7.7-1) unstable; urgency=medium
 
   * 新增：零后端 GitHub Releases 支持，搜索栏支持 `owner/repo`、HTTPS 与 SSH 仓库链接，自动匹配本机架构与发行版 `.deb` / `.AppImage` 资产并接入「更新」页并发检查（支持 `ETag` 缓存与本地 `github_sources.json` 持久化）
