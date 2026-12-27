@@ -10,16 +10,17 @@
 
 <p align="center">
   轻量级 GTK 4 / Libadwaita 应用管理器，面向 Debian / Ubuntu。<br />
-  支持 <code>.deb</code>、<code>APT</code>、<code>AppImage</code>、<code>Flatpak</code> 与 <code>Snap</code>。
+  支持 <code>.deb</code>、<code>APT</code>、<code>AppImage</code>、<code>Flatpak</code>、<code>Snap</code> 与 <code>GitHub Releases</code>。
 </p>
 
 ---
 
 ## 功能
 
-- **搜索安装**：统一搜索并安装 APT、Snap 与 Flatpak 应用。
+- **搜索安装**：统一搜索并安装 APT、Snap 与 Flatpak 应用，也支持输入 GitHub 仓库（`owner/repo`、HTTPS 或 SSH 链接）并一键关联本地应用更新。
+- **应用详情**：支持 Flatpak / Snap 截图轮播与大图预览、上游发布日期，以及 GitHub Releases 的 Markdown 更新日志。
 - **本地安装包**：安装 `.deb`、`.AppImage`、`.flatpakref` 和 `.flatpak`，自动预览图标。
-- **更新提醒**：集中更新 APT、Flatpak 与 Snap，默认开启定时通知。
+- **更新提醒**：集中更新 APT、Flatpak、Snap 与 GitHub Releases，按「应用程序 / 系统与依赖」分组，支持点击查看详情与单项更新，默认开启定时通知。
 - **图形化交互**：支持 `debconf` 弹窗、配置冲突对比及按需终端输入。
 - **应用管理**：筛选、搜索、卸载已安装的桌面应用。
 - **故障修复**：一键修复 `dpkg` 中断，定位锁进程。

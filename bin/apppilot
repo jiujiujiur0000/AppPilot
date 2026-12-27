@@ -3353,6 +3353,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._updates_load_seq = 0
         self._updates_show_sync = False
         self._updates_checks: dict[str, Gtk.CheckButton] = {}
+        self._updates_row_items: dict[Gtk.ListBoxRow, upd.UpdateItem] = {}
         self.search_results: list[srch.SearchResult] = []
         self.search_query = ""
         self.search_loaded = False
@@ -3363,6 +3364,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._search_detail_item: srch.SearchResult | None = None
         self._search_detail_data: srch.AppDetails | None = None
         self._search_detail_installed_app: InstalledDesktopApp | None = None
+        self._search_detail_update_item: upd.UpdateItem | None = None
         self._search_detail_return_page = "search"
         self._search_detail_loading = False
         self._search_detail_seq = 0
@@ -3706,9 +3708,9 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             pkg_row.set_visible(has_pkg)
         self._sidebar_syncing = True
         try:
-            if page_name == "search_detail" and self._search_detail_return_page == "installed":
+            if page_name == "search_detail" and self._search_detail_return_page in ("installed", "updates"):
                 self.sidebar_pkg_list.unselect_all()
-                target_row = self.sidebar_rows.get("installed")
+                target_row = self.sidebar_rows.get(self._search_detail_return_page)
                 if target_row is not None:
                     self.sidebar_list.select_row(target_row)
             elif page_name in ("main", "search", "search_detail"):
@@ -4551,6 +4553,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.updates_apps_heading.add_css_class("heading")
         self.updates_apps_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
         self.updates_apps_list.add_css_class("boxed-list")
+        self.updates_apps_list.connect("row-activated", self._on_update_app_row_activated)
         self.updates_apps_box.append(self.updates_apps_heading)
         self.updates_apps_box.append(self.updates_apps_list)
         self.updates_apps_box.set_visible(False)
@@ -4567,6 +4570,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.updates_sections_box.append(self.updates_deps_box)
 
         self._updates_checks = {}
+        self._updates_row_items = {}
         upd_content.append(self.updates_sections_box)
 
         self.updates_log_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -4616,7 +4620,9 @@ class DebInstallerWindow(Adw.ApplicationWindow):
 
         self.repo_search_entry = Gtk.Entry(
             placeholder_text=_("Search apps or enter a GitHub repo"),
-            tooltip_text=_("Search APT/Flatpak/Snap, or enter owner/repo, HTTPS, or SSH GitHub URL"),
+            tooltip_text=_(
+                "Search APT, Flatpak, or Snap apps\nor enter a GitHub repo (owner/repo, HTTPS or SSH link)"
+            ),
             hexpand=True,
             valign=Gtk.Align.CENTER,
         )
@@ -5101,10 +5107,21 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         by_key: dict[tuple[str, str], InstalledDesktopApp] = {}
         for app in apps:
             by_key[(app.pkg_kind, app.package)] = app
+        bindings_by_app = self._github_bindings_by_app
+        if not bindings_by_app and any(it.pkg_kind == "github" for it in items):
+            bindings = _get_upd().load_github_bindings()
+            bindings_by_app = {(b.asset_kind, b.package): b for b in bindings.values()}
+        by_gh_repo = {
+            b.repo.lower(): by_key.get((b.asset_kind, b.package))
+            for b in bindings_by_app.values()
+        }
         for item in items:
-            matched = by_key.get((item.pkg_kind, item.package))
-            if matched is None and item.pkg_kind == "deb" and ":" in item.package:
-                matched = by_key.get(("deb", item.package.split(":", 1)[0]))
+            if item.pkg_kind == "github":
+                matched = by_gh_repo.get(item.package.lower())
+            else:
+                matched = by_key.get((item.pkg_kind, item.package))
+                if matched is None and item.pkg_kind == "deb" and ":" in item.package:
+                    matched = by_key.get(("deb", item.package.split(":", 1)[0]))
             if matched is not None:
                 if matched.app_name:
                     item.name = matched.app_name
@@ -5408,15 +5425,19 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         matched: InstalledDesktopApp | None = None
         bound_ver = ""
         # 1. Exact existing GitHub binding for this repo & asset format
+        live_ver = ""
         for b in self._github_bindings_by_app.values():
             if b.repo.lower() == rel.repo.lower() and b.asset_kind == asset.kind:
                 cand = by_key.get((b.asset_kind, b.package))
                 if cand is not None:
                     matched = cand
                     bound_ver = b.version
+                    if b.asset_kind == "deb":
+                        live_entry = self._github_live_deb_versions.get(b.package.lower())
+                        if live_entry is not None:
+                            live_ver = live_entry[0]
                     break
         # 2. Conservative exact match against locally installed deb (live dpkg first, then cache) / AppImage
-        live_ver = ""
         if matched is None:
             cands = upd_mod.github_asset_candidate_names(asset.name, rel.repo)
             if asset.kind == "deb":
@@ -5931,6 +5952,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         seq = self._search_detail_seq
         self._search_detail_return_page = "search"
         self._search_detail_installed_app = None
+        self._search_detail_update_item = None
         self._search_detail_item = item
         lang = self._installed_scan_lang() or ""
         cached = item.cached_details or self._app_details_cache.get(self._detail_cache_key(item, lang))
@@ -6010,6 +6032,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         seq = self._search_detail_seq
         self._search_detail_return_page = "installed"
         self._search_detail_installed_app = app
+        self._search_detail_update_item = None
         self._search_detail_item = item
 
         if app.pkg_kind == "appimage":
@@ -6051,34 +6074,186 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 vadj = self.search_detail_scroll.get_vadjustment()
                 if vadj is not None:
                     vadj.set_value(0)
+                self._start_snap_detail_refresh(seq, item, local_snap, lang)
+                return
 
-                def snap_worker(base: srch.AppDetails = local_snap) -> None:
-                    try:
-                        remote = srch_mod.fetch_app_details(item, lang=lang)
-                    except Exception:  # noqa: BLE001
-                        return
-                    if remote.error:
-                        return
-                    merged = srch_mod.AppDetails(
-                        pkg_kind="snap",
-                        package=remote.package or base.package,
-                        summary=remote.summary or base.summary,
-                        description=remote.description or base.description,
-                        version=remote.version or base.version,
-                        arch=remote.arch or base.arch,
-                        origin=remote.origin or base.origin,
-                        maintainer=remote.maintainer or base.maintainer,
-                        homepage=remote.homepage or base.homepage,
-                        license=remote.license or base.license,
-                        download_size=remote.download_size or base.download_size,
-                        installed_size=remote.installed_size or base.installed_size,
-                        confinement=remote.confinement or base.confinement,
-                        release_date=remote.release_date or base.release_date,
-                        screenshots=remote.screenshots or base.screenshots,
-                    )
-                    GLib.idle_add(self._on_search_detail_loaded, seq, merged)
+        self._search_detail_data = None
+        self._search_detail_loading = True
+        self._render_search_detail()
+        self._switch_to_page("search_detail")
+        vadj = self.search_detail_scroll.get_vadjustment()
+        if vadj is not None:
+            vadj.set_value(0)
 
-                threading.Thread(target=snap_worker, daemon=True).start()
+        def worker() -> None:
+            try:
+                details = srch_mod.fetch_app_details(item, lang=lang, prefer_local=True)
+            except Exception as exc:  # noqa: BLE001
+                details = srch_mod.AppDetails(pkg_kind=item.pkg_kind, package=item.package, error=str(exc))
+            GLib.idle_add(self._on_search_detail_loaded, seq, details)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _find_github_binding_by_repo(self, repo: str) -> upd.GitHubBinding | None:
+        if not repo:
+            return None
+        repo_lc = repo.lower()
+        bindings_by_app = self._github_bindings_by_app
+        if not bindings_by_app:
+            bindings = _get_upd().load_github_bindings()
+            bindings_by_app = {(b.asset_kind, b.package): b for b in bindings.values()}
+        return next((b for b in bindings_by_app.values() if b.repo.lower() == repo_lc), None)
+
+    def _start_snap_detail_refresh(
+        self,
+        seq: int,
+        item: srch.SearchResult,
+        base: srch.AppDetails,
+        lang: str,
+    ) -> None:
+        srch_mod = _get_srch()
+
+        def snap_worker() -> None:
+            try:
+                remote = srch_mod.fetch_app_details(item, lang=lang)
+            except Exception:  # noqa: BLE001
+                return
+            if remote.error:
+                return
+            merged = srch_mod.AppDetails(
+                pkg_kind="snap",
+                package=remote.package or base.package,
+                summary=remote.summary or base.summary,
+                description=remote.description or base.description,
+                version=remote.version or base.version,
+                arch=remote.arch or base.arch,
+                origin=remote.origin or base.origin,
+                maintainer=remote.maintainer or base.maintainer,
+                homepage=remote.homepage or base.homepage,
+                license=remote.license or base.license,
+                download_size=remote.download_size or base.download_size,
+                installed_size=remote.installed_size or base.installed_size,
+                confinement=remote.confinement or base.confinement,
+                release_date=remote.release_date or base.release_date,
+                screenshots=remote.screenshots or base.screenshots,
+            )
+            GLib.idle_add(self._on_search_detail_loaded, seq, merged)
+
+        threading.Thread(target=snap_worker, daemon=True).start()
+
+    def _on_update_app_row_activated(self, _listbox: Gtk.ListBox, row: Gtk.ListBoxRow) -> None:
+        if self.busy:
+            return
+        upd_item = self._updates_row_items.get(row)
+        if upd_item is not None:
+            self._open_update_detail(upd_item)
+
+    def _open_update_detail(self, upd_item: upd.UpdateItem) -> None:
+        if self.busy:
+            return
+        srch_mod = _get_srch()
+        upd_mod = _get_upd()
+        apps = self.installed_apps
+        if not apps:
+            apps = load_installed_apps_cache(lang=self._installed_scan_lang()) or []
+        by_key: dict[tuple[str, str], InstalledDesktopApp] = {
+            (app.pkg_kind, app.package): app for app in apps
+        }
+        gh_binding: upd.GitHubBinding | None = None
+        inst_app: InstalledDesktopApp | None = None
+        if upd_item.pkg_kind == "github":
+            gh_binding = self._find_github_binding_by_repo(upd_item.package)
+            if gh_binding is not None:
+                inst_app = by_key.get((gh_binding.asset_kind, gh_binding.package))
+        else:
+            inst_app = by_key.get((upd_item.pkg_kind, upd_item.package))
+            if inst_app is None and upd_item.pkg_kind == "deb" and ":" in upd_item.package:
+                inst_app = by_key.get(("deb", upd_item.package.split(":", 1)[0]))
+
+        remote_origin = ""
+        if inst_app is not None and not (
+            inst_app.pkg_kind == "flatpak" and inst_app.origin_detail.strip().lower() in ("user", "system")
+        ):
+            remote_origin = inst_app.origin_detail
+        elif upd_item.origin:
+            remote_origin = upd_item.origin
+
+        item = srch_mod.SearchResult(
+            pkg_kind=upd_item.pkg_kind,
+            package=upd_item.package,
+            name=upd_item.name or (inst_app.app_name if inst_app else upd_item.package),
+            summary=upd_item.summary or (inst_app.summary if inst_app else ""),
+            version=upd_item.new_version or upd_item.current_version,
+            origin=remote_origin,
+            icon_hint=upd_item.icon_value or (inst_app.icon_value if inst_app else ""),
+            is_desktop_app=True,
+        )
+
+        self._search_detail_seq += 1
+        seq = self._search_detail_seq
+        self._search_detail_return_page = "updates"
+        self._search_detail_update_item = upd_item
+        self._search_detail_installed_app = inst_app
+        self._search_detail_item = item
+
+        if upd_item.pkg_kind == "github":
+            rel = (
+                upd_mod._release_from_cache_dict(gh_binding.cached_release, etag=gh_binding.etag)
+                if gh_binding is not None
+                else None
+            )
+            dl_sz = upd_item.size_text
+            if not dl_sz and rel is not None and gh_binding is not None:
+                matched_asset = next((a for a in rel.assets if a.name == gh_binding.asset_name), None)
+                if matched_asset is not None:
+                    dl_sz = matched_asset.size_text
+            inst_sz = inst_app.installed_size if (inst_app and inst_app.installed_size != _("Unknown")) else ""
+            arch = inst_app.arch if inst_app else ""
+            repo_name = gh_binding.repo if gh_binding is not None else upd_item.package
+            self._search_detail_data = srch_mod.AppDetails(
+                pkg_kind="github",
+                package=repo_name,
+                summary=item.summary,
+                description=rel.body if rel is not None else "",
+                version=upd_item.new_version or (rel.version if rel is not None else ""),
+                arch=arch,
+                origin="GitHub",
+                homepage=f"https://github.com/{repo_name}",
+                download_size=dl_sz,
+                installed_size=inst_sz,
+                release_date=(rel.published_at[:10] if (rel is not None and rel.published_at) else ""),
+            )
+            self._search_detail_loading = False
+            self._render_search_detail()
+            self._switch_to_page("search_detail")
+            vadj = self.search_detail_scroll.get_vadjustment()
+            if vadj is not None:
+                vadj.set_value(0)
+            return
+
+        lang = self._installed_scan_lang() or ""
+        cached = self._app_details_cache.get(self._detail_cache_key(item, lang))
+        if cached is not None:
+            self._search_detail_data = cached
+            self._search_detail_loading = False
+            self._render_search_detail()
+            self._switch_to_page("search_detail")
+            vadj = self.search_detail_scroll.get_vadjustment()
+            if vadj is not None:
+                vadj.set_value(0)
+            return
+
+        if upd_item.pkg_kind == "snap":
+            local_snap = srch_mod.lookup_local_snap_details(upd_item.package)
+            if local_snap is not None:
+                self._search_detail_data = local_snap
+                self._search_detail_loading = False
+                self._render_search_detail()
+                self._switch_to_page("search_detail")
+                vadj = self.search_detail_scroll.get_vadjustment()
+                if vadj is not None:
+                    vadj.set_value(0)
+                self._start_snap_detail_refresh(seq, item, local_snap, lang)
                 return
 
         self._search_detail_data = None
@@ -6157,9 +6332,15 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             "snap": (_("Snap"), "tag-snap"),
         }
         b_text, b_cls = kind_badges.get(item.pkg_kind, (item.pkg_kind, "tag-neutral"))
+        upd_item = self._search_detail_update_item if self._search_detail_return_page == "updates" else None
         if item.pkg_kind == "github":
             gh_pair = self._github_search_assets.get(item.package)
-            if gh_pair and gh_pair[1].kind == "appimage":
+            if gh_pair is not None:
+                is_gh_appimage = gh_pair[1].kind == "appimage"
+            else:
+                gh_b_badge = self._find_github_binding_by_repo(item.package)
+                is_gh_appimage = gh_b_badge is not None and gh_b_badge.asset_kind == "appimage"
+            if is_gh_appimage:
                 b_text, b_cls = (_("AppImage"), "tag-appimage")
             else:
                 b_text, b_cls = ("deb", "tag-neutral")
@@ -6168,7 +6349,11 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self.search_detail_kind_tag.remove_css_class(cls)
         self.search_detail_kind_tag.add_css_class(b_cls)
 
-        if is_installed:
+        if upd_item is not None:
+            self.search_detail_action_btn.set_label(_("Update"))
+            self.search_detail_action_btn.remove_css_class("destructive-action")
+            self.search_detail_action_btn.add_css_class("suggested-action")
+        elif is_installed:
             self.search_detail_action_btn.set_label(_("Uninstall"))
             self.search_detail_action_btn.remove_css_class("suggested-action")
             self.search_detail_action_btn.add_css_class("destructive-action")
@@ -6199,10 +6384,19 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         inst_ver = inst_app.version if (inst_app and inst_app.version != _("Unknown")) else ""
         inst_disk = inst_app.installed_size if (inst_app and inst_app.installed_size != _("Unknown")) else ""
         version = (details.version if details else "") or inst_ver or item.version
-        if item.pkg_kind == "github" and gh_state == "update" and inst_ver and version:
+        if upd_item is not None:
+            if upd_item.current_version and upd_item.new_version:
+                cur_disp = _format_display_version(upd_item.current_version)
+                new_disp = _format_display_version(upd_item.new_version)
+                if cur_disp == new_disp and upd_item.current_version != upd_item.new_version:
+                    cur_disp, new_disp = upd_item.current_version, upd_item.new_version
+                version = f"{cur_disp} → {new_disp}"
+            elif upd_item.new_version:
+                version = _format_display_version(upd_item.new_version)
+        elif item.pkg_kind == "github" and gh_state == "update" and inst_ver and version:
             version = f"{inst_ver} → {version}"
         arch = (details.arch if details else "") or (inst_app.arch if inst_app else "")
-        dl_sz = details.download_size if details else ""
+        dl_sz = (details.download_size if details else "") or (upd_item.size_text if upd_item is not None else "")
         inst_sz = (details.installed_size if details else "") or inst_disk
         if dl_sz and inst_sz:
             size_text = _("Download {dl} / Installed {inst}").format(dl=dl_sz, inst=inst_sz)
@@ -6218,27 +6412,47 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             if inst_app is not None
             else None
         )
+        if gh_binding is None and item.pkg_kind == "github":
+            gh_binding = self._find_github_binding_by_repo(item.package)
         self._search_detail_github_binding = gh_binding
+        inst_src = self._installed_app_source_label(inst_app) if inst_app is not None else ""
         if item.pkg_kind == "github":
             if gh_binding is not None:
-                origin = f"GitHub  ·  {gh_binding.repo}  ·  {_('Linked to updates')}"
-            elif inst_app is not None:
-                origin = f"GitHub  ·  {_('Not linked to updates')}"
+                origin = f"GitHub  ·  {gh_binding.repo}"
+            elif "::" in item.package and "/" in item.package.split("::", 1)[0]:
+                origin = f"GitHub  ·  {item.package.split('::', 1)[0]}"
+            elif "/" in item.package:
+                origin = f"GitHub  ·  {item.package}"
             else:
                 origin = "GitHub"
         elif gh_binding is not None:
-            origin = f"GitHub  ·  {gh_binding.repo}  ·  {_('Linked to updates')}"
+            origin = f"GitHub  ·  {gh_binding.repo}"
         elif item.pkg_kind == "appimage":
             origin = _("Local")
+        elif item.pkg_kind == "snap":
+            origin = _("Snap Store")
+        elif item.pkg_kind == "deb":
+            if inst_app is not None and inst_app.origin_kind == "third_party" and inst_app.origin_detail:
+                origin = f"{inst_src or _('3rd-Party')}  ·  {inst_app.origin_detail}"
+            else:
+                origin = (
+                    inst_src
+                    or (details.origin if details else "")
+                    or (inst_app.origin_detail if inst_app else "")
+                    or item.origin
+                )
         elif details and details.origin:
             origin = details.origin
         elif inst_app:
-            origin = self._installed_app_source_label(inst_app) or inst_app.origin_detail or item.origin
+            origin = inst_src or inst_app.origin_detail or item.origin
         else:
             origin = item.origin
-        self.search_detail_github_unlink_btn.set_visible(gh_binding is not None and not self.busy)
+        self.search_detail_github_unlink_btn.set_visible(
+            self._search_detail_return_page != "updates" and gh_binding is not None and not self.busy
+        )
         can_link_gh = (
-            item.pkg_kind == "github"
+            self._search_detail_return_page != "updates"
+            and item.pkg_kind == "github"
             and inst_app is not None
             and gh_binding is None
             and item.package in self._github_search_assets
@@ -6246,10 +6460,10 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         )
         self.search_detail_github_link_btn.set_visible(can_link_gh)
         maintainer = details.maintainer if details else ""
-        # Snap stores publisher in both origin and maintainer; display it once as Publisher.
-        source_val = "" if item.pkg_kind == "snap" else origin
+        # Snap stores publisher in origin/maintainer; show Snap Store as Source and publisher separately.
+        source_val = origin
         maint_val = (
-            (origin if item.pkg_kind == "snap" else "")
+            (((details.origin if details else "") or item.origin) if item.pkg_kind == "snap" else "")
             or _format_maintainer_display(maintainer)
         )
         self.search_detail_row_maintainer.set_title(
@@ -6603,18 +6817,26 @@ class DebInstallerWindow(Adw.ApplicationWindow):
     def _on_search_detail_back_clicked(self, _btn: Gtk.Button | None) -> None:
         if self.busy:
             return
-        target = self._search_detail_return_page if self._search_detail_return_page in ("search", "installed") else "search"
+        target = (
+            self._search_detail_return_page
+            if self._search_detail_return_page in ("search", "installed", "updates")
+            else "search"
+        )
         self._search_detail_seq += 1
         self._clear_search_detail_screenshots()
         self._search_detail_loading = False
         self._search_detail_item = None
         self._search_detail_data = None
         self._search_detail_installed_app = None
+        self._search_detail_update_item = None
         self._switch_to_page(target)
 
     def _on_search_detail_action_clicked(self, _btn: Gtk.Button) -> None:
         item = self._search_detail_item
         if self.busy or item is None:
+            return
+        if self._search_detail_return_page == "updates" and self._search_detail_update_item is not None:
+            self._apply_update_items([self._search_detail_update_item])
             return
         if self._search_detail_installed_app is not None and self._search_detail_return_page == "installed":
             self._open_installed_remove_dialog([self._search_detail_installed_app])
@@ -7096,6 +7318,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             while (child := list_w.get_first_child()) is not None:
                 list_w.remove(child)
         self._updates_checks = {}
+        self._updates_row_items = {}
 
         if not self.updates_loaded:
             return
@@ -7146,7 +7369,9 @@ class DebInstallerWindow(Adw.ApplicationWindow):
     ) -> Gtk.ListBoxRow:
         uid = _get_upd().update_item_uid(item)
         row = Gtk.ListBoxRow()
-        row.set_activatable(False)
+        row.set_activatable(item.is_app)
+        if item.is_app:
+            self._updates_row_items[row] = item
         hbox = Gtk.Box(
             orientation=Gtk.Orientation.HORIZONTAL,
             spacing=12,
@@ -7220,7 +7445,17 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             sec_lbl.add_css_class("status-tag")
             sec_lbl.add_css_class("tag-warning")
             badges_box.append(sec_lbl)
-        b_text, b_cls = kind_badges.get(item.pkg_kind, (item.pkg_kind, "tag-neutral"))
+        if item.pkg_kind == "github":
+            src_lbl = Gtk.Label(label="GitHub", valign=Gtk.Align.CENTER, margin_end=4)
+            src_lbl.add_css_class("installed-source-label")
+            badges_box.append(src_lbl)
+            gh_b = self._find_github_binding_by_repo(item.package)
+            if gh_b is not None and gh_b.asset_kind == "appimage":
+                b_text, b_cls = (_("AppImage"), "tag-appimage")
+            else:
+                b_text, b_cls = ("deb", "tag-neutral")
+        else:
+            b_text, b_cls = kind_badges.get(item.pkg_kind, (item.pkg_kind, "tag-neutral"))
         tag_lbl = Gtk.Label(label=b_text, valign=Gtk.Align.CENTER)
         tag_lbl.add_css_class("status-tag")
         tag_lbl.add_css_class(b_cls)
@@ -7234,7 +7469,10 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         if self.busy:
             return
         selected = [it for it in self.updates_items if _get_upd().update_item_uid(it) in self.updates_selected]
-        if not selected:
+        self._apply_update_items(selected)
+
+    def _apply_update_items(self, selected: list[upd.UpdateItem]) -> None:
+        if self.busy or not selected:
             return
         fp_user = list(dict.fromkeys(it.package for it in selected if it.pkg_kind == "flatpak" and it.install_scope == "user"))
         fp_sys = list(dict.fromkeys(it.package for it in selected if it.pkg_kind == "flatpak" and it.install_scope != "user"))
@@ -7255,7 +7493,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             queue.append(("github-update", repo))
         if not queue:
             return
-        if self.stack.get_visible_child_name() == "updates":
+        if self.stack.get_visible_child_name() in ("updates", "search_detail"):
             first_priv = queue[0][0] not in ("flatpak-user-update", "github-update")
             if len(selected) == 1:
                 self._open_progress_dialog(
@@ -11699,8 +11937,14 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         if self.last_action == "install" and self._pending_github_temp_deb:
             was_gh_deb = True
             if rc == 0 and self._pending_github_binding is not None:
-                _get_upd().upsert_github_binding(self._pending_github_binding)
+                pb = self._pending_github_binding
+                _get_upd().upsert_github_binding(pb)
                 self._reload_github_bindings_cache()
+                if pb.asset_kind == "deb" and pb.package and pb.version:
+                    pkg_lc = pb.package.lower()
+                    prev_live = self._github_live_deb_versions.get(pkg_lc)
+                    prev_arch = prev_live[1] if prev_live is not None else ""
+                    self._github_live_deb_versions[pkg_lc] = (pb.version, prev_arch)
             try:
                 Path(self._pending_github_temp_deb).unlink(missing_ok=True)
             except OSError:
@@ -11835,7 +12079,8 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             ):
                 self._reload_installed_apps()
             if (
-                self.last_action
+                was_gh_deb
+                or self.last_action
                 in (
                     "apt-refresh",
                     "apt-upgrade",
@@ -11843,10 +12088,19 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                     "flatpak-user-update",
                     "flatpak-update",
                     "snap-update",
+                    "github-update",
                 )
                 or self.stack.get_visible_child_name() == "updates"
             ):
                 self._reload_updates(refresh_apt=False)
+                if (
+                    rc == 0
+                    and not self._action_queue
+                    and self.stack.get_visible_child_name() == "search_detail"
+                    and self._search_detail_return_page == "updates"
+                    and self.last_action != "apt-refresh"
+                ):
+                    self._on_search_detail_back_clicked(None)
             if self.search_loaded and search_installed_act:
                 self._render_search_results()
             if self._search_detail_item is not None and search_installed_act:

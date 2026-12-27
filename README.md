@@ -10,16 +10,17 @@
 
 <p align="center">
   Lightweight GTK 4 / Libadwaita app manager for Debian and Ubuntu.<br />
-  Supports <code>.deb</code>, <code>APT</code>, <code>AppImage</code>, <code>Flatpak</code>, and <code>Snap</code>.
+  Supports <code>.deb</code>, <code>APT</code>, <code>AppImage</code>, <code>Flatpak</code>, <code>Snap</code>, and <code>GitHub Releases</code>.
 </p>
 
 ---
 
 ## Features
 
-- **Search & Install**: Find and install APT, Snap, and Flatpak apps in one place.
+- **Search & Install**: Find and install APT, Snap, and Flatpak apps, or enter a GitHub repo (`owner/repo`, HTTPS, or SSH link) and link local apps for updates.
+- **App Details**: Screenshot carousel with lightbox preview (Flatpak / Snap), release dates, and rendered Markdown notes for GitHub Releases.
 - **Local Packages**: Install `.deb`, `.AppImage`, `.flatpakref`, and `.flatpak` with icon preview.
-- **Updates & Alerts**: Update APT, Flatpak, and Snap together, with background alerts on by default.
+- **Updates & Alerts**: Update APT, Flatpak, Snap, and GitHub Releases together, grouped by Applications and System & Dependencies, with row-click details and background alerts on by default.
 - **Native Prompts**: Handles `debconf` dialogs, conffile diffs, and TTY input when needed.
 - **App Management**: Browse, filter, search, and uninstall installed desktop apps.
 - **Recovery**: One-click `dpkg` repair and lock-holder checks.

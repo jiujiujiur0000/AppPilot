@@ -4838,7 +4838,7 @@ class TestRepoSearch(unittest.TestCase):
         self.assertEqual(d_apt.package, "demo-app")
         self.assertEqual(d_apt.version, "1.2.3-1")
         self.assertEqual(d_apt.arch, "amd64")
-        self.assertEqual(d_apt.origin, "utils")
+        self.assertEqual(d_apt.origin, "")
         self.assertEqual(d_apt.maintainer, "Demo Team <demo@example.org>")
         self.assertEqual(d_apt.download_size, "512.0 KB")
         self.assertEqual(d_apt.installed_size, "2.0 MB")
@@ -5173,8 +5173,10 @@ class TestRepoSearch(unittest.TestCase):
                     win._on_search_detail_loaded(cur_seq, snap_details)
                 self.assertFalse(win.search_detail_loading_box.get_visible())
                 self.assertTrue(win.search_detail_warning_card.get_visible())
-                self.assertFalse(win.search_detail_row_source.get_visible())
+                self.assertTrue(win.search_detail_row_source.get_visible())
+                self.assertEqual(win.search_detail_row_source.get_subtitle(), gui._("Snap Store"))
                 self.assertTrue(win.search_detail_row_maintainer.get_visible())
+                self.assertEqual(win.search_detail_row_maintainer.get_subtitle(), snap_details.origin)
                 self.assertFalse(win.search_detail_row_arch.get_visible())
                 self.assertFalse(win.search_detail_row_license.get_visible())
                 self.assertTrue(win.search_detail_row_homepage.get_visible())
@@ -5879,6 +5881,21 @@ class TestGitHubReleases(unittest.TestCase):
                     self.assertTrue(win.search_detail_github_unlink_btn.get_visible())
                     self.assertIsNotNone(upd.get_github_binding_for_app("deb", "clash-of-rust"))
 
+                    # Updates page enrichment resolves GitHub repo binding back to local app icon/name
+                    local_deb.icon_value = "clash-of-rust-icon"
+                    gh_upd = upd.UpdateItem(
+                        pkg_kind="github",
+                        package="f021/clash-of-rust",
+                        name="f021/clash-of-rust",
+                        current_version="0.7.5",
+                        new_version="0.8.0",
+                        origin="GitHub",
+                    )
+                    enriched = win._enrich_update_items([gh_upd])
+                    self.assertEqual(enriched[0].icon_value, "clash-of-rust-icon")
+                    self.assertEqual(enriched[0].name, local_deb.app_name)
+                    self.assertTrue(enriched[0].is_app)
+
                     # Installed page filter matches GitHub SSH/HTTPS/owner/repo URLs & "github" keyword
                     komi_local = gui.InstalledDesktopApp(
                         package="komi-store",
@@ -6101,6 +6118,276 @@ class TestGitHubReleases(unittest.TestCase):
         lbl.set_markup(markup)
         self.assertIn("1.9.3...1.9.4", lbl.get_text())
         self.assertNotIn("**", lbl.get_text().replace("**literal**", ""))
+
+    def test_updates_app_row_opens_detail_and_dispatches_single_update(self) -> None:
+        if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+            return
+        import gi
+
+        gi.require_version("Gtk", "4.0")
+        gi.require_version("Adw", "1")
+        import apppilot_search as srch
+        import apppilot_updates as upd
+        from gi.repository import Adw  # ty: ignore[missing-module-member]
+
+        tmp_obj = tempfile.TemporaryDirectory()
+        tmp = Path(tmp_obj.name)
+        app = Adw.Application(application_id=f"dev.apppilot.UpdDetail{os.getpid()}")
+        errors: list[BaseException] = []
+
+        def on_activate(_app) -> None:
+            try:
+                cfg_file = tmp / "github_sources.json"
+                with mock.patch.object(upd, "github_sources_path", return_value=cfg_file):
+                    win = gui.DebInstallerWindow(app)
+                    local_app = gui.InstalledDesktopApp(
+                        package="mydouyin",
+                        app_name="MyDouyin",
+                        desktop_names=["MyDouyin"],
+                        icon_value="mydouyin",
+                        version="0.3.39",
+                        arch="amd64",
+                        summary="Desktop client",
+                        installed_size_bytes=2048,
+                        installed_size="2 KB",
+                        origin_kind="local",
+                        origin_detail="",
+                        is_manual=True,
+                        pkg_kind="deb",
+                    )
+                    rel = upd.GitHubRelease(
+                        repo="margbug01/MyDouyin",
+                        tag_name="v0.3.40",
+                        version="0.3.40",
+                        name="MyDouyin 0.3.40",
+                        body="## Changes\n- Fixed **crash**",
+                        html_url="https://github.com/margbug01/MyDouyin/releases/tag/v0.3.40",
+                        published_at="2026-10-24T12:00:00Z",
+                        assets=[
+                            upd.GitHubAsset(
+                                name="mydouyin_0.3.40_amd64.deb",
+                                url="https://github.com/margbug01/MyDouyin/releases/download/v0.3.40/mydouyin_0.3.40_amd64.deb",
+                                kind="deb",
+                                size=24_200_000,
+                            )
+                        ],
+                    )
+                    upd.upsert_github_binding(
+                        upd.GitHubBinding(
+                            repo="margbug01/MyDouyin",
+                            asset_kind="deb",
+                            package="mydouyin",
+                            app_name="MyDouyin",
+                            version="0.3.39",
+                            asset_name="mydouyin_0.3.40_amd64.deb",
+                            cached_release=upd._release_to_cache_dict(rel),
+                        )
+                    )
+                    win._reload_github_bindings_cache()
+                    win.installed_apps = [local_app]
+
+                    gh_upd = upd.UpdateItem(
+                        pkg_kind="github",
+                        package="margbug01/MyDouyin",
+                        name="margbug01/MyDouyin",
+                        current_version="0.3.39",
+                        new_version="0.3.40",
+                        size_text="24.2 MB",
+                        origin="GitHub",
+                    )
+                    dep_upd = upd.UpdateItem(
+                        pkg_kind="deb",
+                        package="libssl3",
+                        name="libssl3",
+                        current_version="3.0.13-1",
+                        new_version="3.0.13-2",
+                        size_text="2.0 MB",
+                        origin="Ubuntu",
+                    )
+                    win.updates_items = win._enrich_update_items([gh_upd, dep_upd])
+                    win.updates_selected = {upd.update_item_uid(gh_upd), upd.update_item_uid(dep_upd)}
+                    win.updates_loaded = True
+                    win._switch_to_page("updates")
+                    win._render_updates_list()
+
+                    app_row = win.updates_apps_list.get_first_child()
+                    dep_row = win.updates_deps_list.get_first_child()
+                    self.assertIsNotNone(app_row)
+                    self.assertIsNotNone(dep_row)
+                    assert app_row is not None and dep_row is not None
+                    self.assertTrue(app_row.get_activatable())
+                    self.assertFalse(dep_row.get_activatable())
+
+                    # Toggling checkbox updates selection without navigating away
+                    gh_uid = upd.update_item_uid(gh_upd)
+                    chk = win._updates_checks[gh_uid]
+                    chk.set_active(False)
+                    self.assertNotIn(gh_uid, win.updates_selected)
+                    self.assertEqual(win.stack.get_visible_child_name(), "updates")
+
+                    # Activating the Applications row opens detail page in Updates mode
+                    win.updates_apps_list.emit("row-activated", app_row)
+                    self.assertEqual(win.stack.get_visible_child_name(), "search_detail")
+                    self.assertIs(win._search_detail_update_item, gh_upd)
+                    self.assertIs(win.sidebar_list.get_selected_row(), win.sidebar_rows["updates"])
+                    self.assertEqual(win.search_detail_action_btn.get_label(), gui._("Update"))
+                    self.assertTrue(win.search_detail_action_btn.has_css_class("suggested-action"))
+                    self.assertFalse(win.search_detail_action_btn.has_css_class("destructive-action"))
+                    self.assertEqual(win.search_detail_kind_tag.get_text(), "deb")
+                    self.assertEqual(win.search_detail_row_version.get_subtitle(), "0.3.39 → 0.3.40")
+                    self.assertEqual(win.search_detail_row_released.get_subtitle(), "2026-10-24")
+                    self.assertEqual(win.search_detail_row_source.get_subtitle(), "GitHub  ·  margbug01/MyDouyin")
+                    self.assertFalse(win.search_detail_github_link_btn.get_visible())
+                    self.assertFalse(win.search_detail_github_unlink_btn.get_visible())
+                    self.assertTrue(win.search_detail_desc_group.get_visible())
+                    self.assertIn("crash", win.search_detail_desc_label.get_text())
+
+                    # Clicking Update dispatches a single-item queue with progress dialog
+                    with (
+                        mock.patch.object(win, "_open_progress_dialog") as m_dlg,
+                        mock.patch.object(win, "_dispatch_next_queued_action") as m_dispatch,
+                    ):
+                        win._on_search_detail_action_clicked(win.search_detail_action_btn)
+                    self.assertEqual(win._action_queue, [("github-update", "margbug01/MyDouyin")])
+                    m_dlg.assert_called_once()
+                    m_dispatch.assert_called_once_with(clear_log=True)
+
+                    # Back returns to Updates and clears update item state
+                    win._on_search_detail_back_clicked(win.search_detail_back_btn)
+                    self.assertEqual(win.stack.get_visible_child_name(), "updates")
+                    self.assertIsNone(win._search_detail_update_item)
+
+                    # Cached deb update reuses cache and preserves Update button + version range
+                    deb_upd = upd.UpdateItem(
+                        pkg_kind="deb",
+                        package="vlc",
+                        name="VLC",
+                        current_version="3.0.20-1",
+                        new_version="3.0.21-1",
+                        size_text="4.5 MB",
+                        origin="Ubuntu",
+                        is_app=True,
+                    )
+                    win._app_details_cache[("deb", "vlc", "", "")] = srch.AppDetails(
+                        pkg_kind="deb",
+                        package="vlc",
+                        summary="Media player",
+                        version="3.0.20-1",
+                        installed_size="12 MB",
+                    )
+                    win._open_update_detail(deb_upd)
+                    self.assertEqual(win.stack.get_visible_child_name(), "search_detail")
+                    self.assertEqual(win.search_detail_action_btn.get_label(), gui._("Update"))
+                    self.assertEqual(win.search_detail_row_version.get_subtitle(), "3.0.20 → 3.0.21")
+                    self.assertFalse(win._search_detail_loading)
+                    self.assertIn("4.5 MB", win.search_detail_row_size.get_subtitle())
+                    self.assertIn("12 MB", win.search_detail_row_size.get_subtitle())
+
+                    # Third-party .deb detail appends repo hostname after 3rd-Party label
+                    tp_app = gui.InstalledDesktopApp(
+                        package="code",
+                        app_name="VS Code",
+                        desktop_names=["VS Code"],
+                        icon_value="vscode",
+                        version="1.90.0",
+                        arch="amd64",
+                        summary="Editor",
+                        installed_size_bytes=4096,
+                        installed_size="4 KB",
+                        origin_kind="third_party",
+                        origin_detail="packages.microsoft.com",
+                        is_manual=True,
+                        pkg_kind="deb",
+                    )
+                    win._app_details_cache[("deb", "code", "", "")] = srch.AppDetails(
+                        pkg_kind="deb",
+                        package="code",
+                        summary="Editor",
+                        version="1.90.0",
+                    )
+                    win._open_installed_detail(tp_app)
+                    self.assertEqual(
+                        win.search_detail_row_source.get_subtitle(),
+                        f"{gui._('3rd-Party')}  ·  packages.microsoft.com",
+                    )
+
+                    # Two-stage GitHub .deb update completion refreshes live version on Search detail
+                    # (even before installed_apps finishes reloading) and flips Update -> Uninstall.
+                    gh_search_item = srch.SearchResult(
+                        pkg_kind="github",
+                        package="margbug01/MyDouyin::mydouyin_0.3.40_amd64.deb",
+                        name="mydouyin_0.3.40_amd64.deb",
+                        version="0.3.40",
+                    )
+                    win._github_search_assets[gh_search_item.package] = (rel, rel.assets[0])
+                    win._github_live_deb_versions["mydouyin"] = ("0.3.39", "amd64")
+                    win._open_search_detail(gh_search_item)
+                    self.assertEqual(win.search_detail_action_btn.get_label(), gui._("Update"))
+
+                    temp_deb = tmp / "mydouyin_0.3.40_amd64.deb"
+                    temp_deb.write_bytes(b"!<arch>\n")
+                    win.last_action = "install"
+                    win._action_queue = []
+                    win._pending_github_temp_deb = str(temp_deb)
+                    win._pending_github_binding = upd.GitHubBinding(
+                        repo="margbug01/MyDouyin",
+                        asset_kind="deb",
+                        package="mydouyin",
+                        app_name="MyDouyin",
+                        version="0.3.40",
+                        asset_name="mydouyin_0.3.40_amd64.deb",
+                        cached_release=upd._release_to_cache_dict(rel),
+                    )
+                    with (
+                        mock.patch.object(win, "_reload_installed_apps") as m_re_inst,
+                        mock.patch.object(win, "_reload_updates") as m_re_upd,
+                        mock.patch.object(win, "_start_completion_sweep"),
+                    ):
+                        win._on_action_finished(0)
+                    m_re_inst.assert_called_once()
+                    m_re_upd.assert_called_once_with(refresh_apt=False)
+                    self.assertEqual(win._github_live_deb_versions["mydouyin"], ("0.3.40", "amd64"))
+                    self.assertEqual(win.search_detail_action_btn.get_label(), gui._("Uninstall"))
+
+                    # From Updates detail, two-stage GitHub .deb update completion reloads updates & returns.
+                    win._open_update_detail(gh_upd)
+                    self.assertEqual(win.stack.get_visible_child_name(), "search_detail")
+                    self.assertEqual(win.search_detail_action_btn.get_label(), gui._("Update"))
+                    temp_deb2 = tmp / "mydouyin_0.3.40_amd64_2.deb"
+                    temp_deb2.write_bytes(b"!<arch>\n")
+                    win.last_action = "install"
+                    win._action_queue = []
+                    win._pending_github_temp_deb = str(temp_deb2)
+                    win._pending_github_binding = upd.GitHubBinding(
+                        repo="margbug01/MyDouyin",
+                        asset_kind="deb",
+                        package="mydouyin",
+                        app_name="MyDouyin",
+                        version="0.3.40",
+                        asset_name="mydouyin_0.3.40_amd64.deb",
+                        cached_release=upd._release_to_cache_dict(rel),
+                    )
+                    with (
+                        mock.patch.object(win, "_reload_installed_apps"),
+                        mock.patch.object(win, "_reload_updates") as m_re_upd2,
+                        mock.patch.object(win, "_start_completion_sweep"),
+                    ):
+                        win._on_action_finished(0)
+                    m_re_upd2.assert_called_once_with(refresh_apt=False)
+                    self.assertEqual(win.stack.get_visible_child_name(), "updates")
+                    self.assertIsNone(win._search_detail_update_item)
+            except BaseException as exc:  # noqa: BLE001
+                errors.append(exc)
+            finally:
+                app.quit()
+
+        app.connect("activate", on_activate)
+        try:
+            app.run([])
+        finally:
+            tmp_obj.cleanup()
+        if errors:
+            raise errors[0]
 
 
 if __name__ == "__main__":
