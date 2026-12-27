@@ -290,6 +290,9 @@ msgstr "正在预检依赖…"
 msgid "Details"
 msgstr "详细列表"
 
+msgid "Release Notes"
+msgstr "更新说明"
+
 #: bin/apppilot:3414
 msgid "Operation Log"
 msgstr "操作日志"
@@ -1793,6 +1796,72 @@ msgstr "不支持的软件包类型"
 
 msgid "Shortcuts"
 msgstr "快捷方式"
+
+msgid "Search apps or enter a GitHub repo"
+msgstr "搜索应用，或输入 GitHub 仓库"
+
+msgid "Search APT/Flatpak/Snap, or enter owner/repo, HTTPS, or SSH GitHub URL"
+msgstr "搜索 APT/Flatpak/Snap，或输入 owner/repo、HTTPS 或 SSH GitHub 链接"
+
+msgid "No compatible .deb or .AppImage assets found for this architecture"
+msgstr "未找到适配当前架构的 .deb 或 .AppImage 安装包"
+
+msgid "Unlink"
+msgstr "解除关联"
+
+msgid "Downloading {name}…"
+msgstr "正在下载 {name}…"
+
+msgid "Checking {repo}…"
+msgstr "正在检查 {repo}…"
+
+msgid "Invalid GitHub repository format (expected owner/repo)"
+msgstr "无效的 GitHub 仓库格式（应为 owner/repo）"
+
+msgid "GitHub release metadata is too large"
+msgstr "GitHub Release 元数据过大"
+
+msgid "No cached release data available"
+msgstr "没有可用的缓存 Release 数据"
+
+msgid "GitHub repository or release not found"
+msgstr "未找到该 GitHub 仓库或 Release"
+
+msgid "GitHub API rate limit reached; resets around {time}"
+msgstr "已触发 GitHub API 限流，预计 {time} 重置"
+
+msgid "GitHub API rate limit reached; please try again later"
+msgstr "已触发 GitHub API 限流，请稍后重试"
+
+msgid "Unexpected GitHub response"
+msgstr "GitHub 返回了异常响应"
+
+msgid "Refusing non-HTTPS download URL"
+msgstr "已拒绝非 HTTPS 下载链接"
+
+msgid "Invalid asset filename"
+msgstr "无效的安装包文件名"
+
+msgid "Downloaded file exceeds maximum allowed size"
+msgstr "下载文件超过最大允许大小"
+
+msgid "Downloaded file is incomplete"
+msgstr "下载文件不完整"
+
+msgid "Downloaded file is not a valid .deb package"
+msgstr "下载的文件不是有效的 .deb 安装包"
+
+msgid "Link Updates"
+msgstr "关联更新"
+
+msgid "Linked {repo} for updates"
+msgstr "已将 {repo} 关联至更新检查"
+
+msgid "Linked to updates"
+msgstr "已关联更新"
+
+msgid "Not linked to updates"
+msgstr "未关联更新"
 
 #~ msgid "Checking dependent .deb packages affected by removal…"
 #~ msgstr "正在检查受影响的 .deb 关联软件包…"

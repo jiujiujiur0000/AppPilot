@@ -5088,6 +5088,7 @@ class TestRepoSearch(unittest.TestCase):
                 self.assertTrue(win.search_detail_desc_group.get_visible())
 
                 # Installed app detail page shows Uninstall and dispatches remove dialog
+                win._app_details_cache.pop(("deb", "vlc", "", ""), None)
                 with mock.patch.object(gui.threading, "Thread") as m_thread:
                     win._open_search_detail(results[0])
                     m_thread.assert_called_once()
@@ -5310,6 +5311,492 @@ class TestRepoSearch(unittest.TestCase):
                 os.close(r_fd)
             if w_fd >= 0:
                 os.close(w_fd)
+
+
+class TestGitHubReleases(unittest.TestCase):
+    def test_parse_github_repo_input(self) -> None:
+        import apppilot_updates as upd
+
+        self.assertEqual(upd.parse_github_repo_input("komi-store/komi-store"), "komi-store/komi-store")
+        self.assertEqual(upd.parse_github_repo_input("owner/repo.git"), "owner/repo")
+        self.assertEqual(upd.parse_github_repo_input("https://github.com/owner/repo"), "owner/repo")
+        self.assertEqual(upd.parse_github_repo_input("https://github.com/owner/repo/releases/latest"), "owner/repo")
+        self.assertEqual(upd.parse_github_repo_input("https://github.com/owner/repo/releases/tag/v1.2.3"), "owner/repo")
+        self.assertEqual(upd.parse_github_repo_input("github.com/Foo/Bar/releases"), "Foo/Bar")
+        self.assertEqual(upd.parse_github_repo_input("git@github.com:komi-store/komi-store.git"), "komi-store/komi-store")
+        self.assertEqual(upd.parse_github_repo_input("git@github.com:owner/repo"), "owner/repo")
+        self.assertEqual(upd.parse_github_repo_input("ssh://git@github.com/owner/repo.git"), "owner/repo")
+        self.assertEqual(upd.parse_github_repo_input("ssh://git@github.com:22/owner/repo"), "owner/repo")
+        self.assertEqual(upd.parse_github_repo_input("git@gitlab.com:owner/repo.git"), "")
+        self.assertEqual(upd.parse_github_repo_input("ssh://git@github.com/owner/repo/extra"), "")
+        self.assertEqual(upd.parse_github_repo_input("clash"), "")
+        self.assertEqual(upd.parse_github_repo_input("code editor"), "")
+        self.assertEqual(upd.parse_github_repo_input("https://gitlab.com/owner/repo"), "")
+        self.assertEqual(upd.parse_github_repo_input("https://github.com/owner/repo/issues"), "")
+        self.assertEqual(upd.parse_github_repo_input("owner/.."), "")
+
+    def test_select_github_release_assets(self) -> None:
+        import apppilot_updates as upd
+
+        raw = [
+            {"name": "app-1.0-arm64.deb", "browser_download_url": "https://example.com/arm64.deb", "size": 100},
+            {"name": "app-1.0-amd64.deb", "browser_download_url": "https://example.com/amd64.deb", "size": 200},
+            {"name": "app-1.0-x86_64.AppImage", "browser_download_url": "https://example.com/x64.AppImage", "size": 300},
+            {"name": "app-1.0-x86_64.AppImage.zsync", "browser_download_url": "https://example.com/x64.zsync", "size": 10},
+            {"name": "app-1.0.exe", "browser_download_url": "https://example.com/app.exe", "size": 400},
+            {"name": "app-1.0-amd64.deb", "browser_download_url": "http://example.com/insecure.deb", "size": 50},
+        ]
+        x64 = upd.select_github_release_assets(raw, arch="x86_64")
+        self.assertEqual([a.name for a in x64], ["app-1.0-amd64.deb", "app-1.0-x86_64.AppImage"])
+        self.assertEqual(x64[0].kind, "deb")
+        self.assertEqual(x64[1].kind, "appimage")
+        arm = upd.select_github_release_assets(raw, arch="aarch64")
+        self.assertEqual([a.name for a in arm], ["app-1.0-arm64.deb"])
+
+        # Distro-pinned variants collapse cleanly to best match per format (with fallback if only pinned exists)
+        komi_raw = [
+            {"name": "komi-store_1.9.4-1.9.4_amd64.deb", "browser_download_url": "https://example.com/a.deb", "size": 100},
+            {"name": "komi-store_1.9.4-1.9.4_amd64-debian12.deb", "browser_download_url": "https://example.com/b.deb", "size": 101},
+            {"name": "Komi-Store-x86_64.AppImage", "browser_download_url": "https://example.com/c.AppImage", "size": 200},
+        ]
+        on_ubuntu = upd.select_github_release_assets(komi_raw, arch="x86_64", distro=("ubuntu", "24.04"))
+        self.assertEqual([a.name for a in on_ubuntu], ["komi-store_1.9.4-1.9.4_amd64.deb", "Komi-Store-x86_64.AppImage"])
+        on_deb12 = upd.select_github_release_assets(komi_raw, arch="x86_64", distro=("debian", "12"))
+        self.assertEqual([a.name for a in on_deb12], ["komi-store_1.9.4-1.9.4_amd64-debian12.deb", "Komi-Store-x86_64.AppImage"])
+        only_deb12 = upd.select_github_release_assets(komi_raw[1:2], arch="x86_64", distro=("ubuntu", "24.04"))
+        self.assertEqual([a.name for a in only_deb12], ["komi-store_1.9.4-1.9.4_amd64-debian12.deb"])
+
+    def test_fetch_download_bindings_and_updates(self) -> None:
+        import email.message
+        import io
+        import urllib.error
+
+        import apppilot_updates as upd
+
+        # 200 response parses release & ETag
+        payload = json.dumps(
+            {
+                "tag_name": "v2.0.0",
+                "name": "Demo 2.0",
+                "body": "Release notes.",
+                "html_url": "https://github.com/acme/demo/releases/tag/v2.0.0",
+                "assets": [
+                    {
+                        "name": "demo-amd64.deb",
+                        "browser_download_url": "https://github.com/acme/demo/releases/download/v2.0.0/demo-amd64.deb",
+                        "size": 1024,
+                    }
+                ],
+            }
+        ).encode("utf-8")
+
+        class _FakeResp:
+            def __init__(self, body: bytes, status: int = 200, headers: dict[str, str] | None = None) -> None:
+                self._buf = io.BytesIO(body)
+                self.status = status
+                self.headers = headers or {}
+
+            def read(self, n: int = -1) -> bytes:
+                return self._buf.read(n)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_a):
+                return False
+
+        with mock.patch.object(
+            upd, "_open_https_strict", return_value=_FakeResp(payload, 200, {"ETag": '"etag-1"'})
+        ):
+            rel, err = upd.fetch_github_latest_release("acme/demo", arch="x86_64")
+        self.assertEqual(err, "")
+        self.assertIsNotNone(rel)
+        assert rel is not None
+        self.assertEqual(rel.version, "2.0.0")
+        self.assertEqual(rel.etag, '"etag-1"')
+        self.assertEqual(len(rel.assets), 1)
+
+        # 304 returns cached release without failing
+        cached_dict = upd._release_to_cache_dict(rel)
+        err_304 = urllib.error.HTTPError("https://api.github.com", 304, "Not Modified", email.message.Message(), None)
+        with mock.patch.object(upd, "_open_https_strict", side_effect=err_304):
+            rel304, err = upd.fetch_github_latest_release(
+                "acme/demo", etag='"etag-1"', cached_release=cached_dict, arch="x86_64"
+            )
+        self.assertEqual(err, "")
+        self.assertIsNotNone(rel304)
+        assert rel304 is not None
+        self.assertEqual(rel304.version, "2.0.0")
+
+        # 403 rate limit reports friendly error
+        hdrs = email.message.Message()
+        hdrs["X-RateLimit-Remaining"] = "0"
+        err_403 = urllib.error.HTTPError("https://api.github.com", 403, "Forbidden", hdrs, None)
+        with mock.patch.object(upd, "_open_https_strict", side_effect=err_403):
+            rel403, err = upd.fetch_github_latest_release("acme/demo")
+        self.assertIsNone(rel403)
+        self.assertEqual(err, upd._("GitHub API rate limit reached; please try again later"))
+
+        # download_github_asset validates HTTPS and .deb magic bytes
+        with tempfile.TemporaryDirectory() as td:
+            dest = Path(td)
+            ok, msg = upd.download_github_asset("http://example.com/a.deb", dest, "a.deb", kind="deb")
+            self.assertFalse(ok)
+            self.assertEqual(msg, upd._("Refusing non-HTTPS download URL"))
+            with mock.patch.object(
+                upd, "_open_https_strict", return_value=_FakeResp(b"not-a-deb-payload-at-all", 200)
+            ):
+                ok, msg = upd.download_github_asset("https://example.com/a.deb", dest, "a.deb", kind="deb")
+            self.assertFalse(ok)
+            self.assertEqual(msg, upd._("Downloaded file is not a valid .deb package"))
+            valid_deb = b"!<arch>\n" + b"0" * 32
+            with mock.patch.object(upd, "_open_https_strict", return_value=_FakeResp(valid_deb, 200)):
+                ok, out_path = upd.download_github_asset("https://example.com/a.deb", dest, "a.deb", kind="deb")
+            self.assertTrue(ok)
+            self.assertTrue(Path(out_path).is_file())
+
+            # Bindings store + discover_github_updates + is_runtime_or_system_update
+            cfg_file = dest / "github_sources.json"
+            with mock.patch.object(upd, "github_sources_path", return_value=cfg_file):
+                upd.upsert_github_binding(
+                    upd.GitHubBinding(
+                        repo="acme/demo",
+                        asset_kind="deb",
+                        package="demo",
+                        app_name="Demo",
+                        version="1.0.0",
+                    )
+                )
+                found = upd.get_github_binding_for_app("deb", "demo")
+                self.assertIsNotNone(found)
+                assert found is not None
+                self.assertEqual(found.repo, "acme/demo")
+                with mock.patch.object(upd, "fetch_github_latest_release", return_value=(rel, "")):
+                    items, gh_err = upd.discover_github_updates(arch="x86_64")
+                self.assertEqual(gh_err, "")
+                self.assertEqual(len(items), 1)
+                self.assertEqual(items[0].pkg_kind, "github")
+                self.assertTrue(items[0].is_app)
+                self.assertFalse(upd.is_runtime_or_system_update(items[0]))
+                self.assertEqual(items[0].current_version, "1.0.0")
+                self.assertEqual(items[0].new_version, "2.0.0")
+                upd.remove_github_binding("acme/demo")
+                self.assertIsNone(upd.get_github_binding_for_app("deb", "demo"))
+
+    def test_github_local_installed_candidates_and_matching(self) -> None:
+        import apppilot_updates as upd
+        import gi
+
+        self.assertIn("clash-of-rust", upd.github_asset_candidate_names("clash-of-rust_0.7.5_amd64.deb", "f021/clash-of-rust"))
+        self.assertIn("apppilot", upd.github_asset_candidate_names("AppPilot-0.7.6-x86_64.AppImage", "jiujiujiur0000/AppPilot"))
+        self.assertIn("my-tool", upd.github_asset_candidate_names("my-tool-linux-amd64.deb", "org/my-tool"))
+        # Debian packaging revisions (-1.9.4, -1, epoch) are not prereleases
+        self.assertFalse(upd.is_version_newer("1.9.4", "1.9.4-1.9.4"))
+        self.assertFalse(upd.is_version_newer("1.9.4", "1.9.4-1"))
+        self.assertFalse(upd.is_version_newer("1.9.4", "1:1.9.4-1"))
+        self.assertTrue(upd.is_version_newer("1.9.5", "1.9.4-1.9.4"))
+        self.assertTrue(upd.is_version_newer("1.9.4", "1.9.4-rc1"))
+        with (
+            mock.patch.object(upd.shutil, "which", return_value="/usr/bin/dpkg-query"),
+            mock.patch.object(
+                upd.subprocess,
+                "run",
+                return_value=mock.Mock(
+                    returncode=0,
+                    stdout="komi-store\tii \t1.9.4-1.9.4\tamd64\nother\trc \t1.0\tamd64\n",
+                ),
+            ),
+        ):
+            live = upd.query_installed_deb_versions(["komi-store", "other", "BAD!"])
+        self.assertEqual(live, {"komi-store": ("1.9.4-1.9.4", "amd64")})
+
+        if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+            return
+        gi.require_version("Gtk", "4.0")
+        gi.require_version("Adw", "1")
+        import apppilot_search as srch
+        from gi.repository import Adw  # ty: ignore[missing-module-member]
+
+        tmp_obj = tempfile.TemporaryDirectory()
+        tmp = Path(tmp_obj.name)
+        app = Adw.Application(application_id=f"dev.apppilot.GhMatch{os.getpid()}")
+        errors: list[BaseException] = []
+
+        def on_activate(_app) -> None:
+            try:
+                win = gui.DebInstallerWindow(app)
+                local_deb = gui.InstalledDesktopApp(
+                    package="clash-of-rust",
+                    app_name="Clash of Rust",
+                    desktop_names=["Clash of Rust"],
+                    icon_value="clash-of-rust",
+                    version="0.7.5",
+                    arch="amd64",
+                    summary="Proxy client",
+                    installed_size_bytes=1024,
+                    installed_size="1 KB",
+                    origin_kind="local",
+                    origin_detail="",
+                    is_manual=True,
+                    pkg_kind="deb",
+                )
+                by_key = {("deb", "clash-of-rust"): local_deb}
+                rel_same = upd.GitHubRelease(
+                    repo="f021/clash-of-rust",
+                    tag_name="v0.7.5",
+                    version="0.7.5",
+                    name="Clash of Rust",
+                    body="",
+                    html_url="https://github.com/f021/clash-of-rust/releases/tag/v0.7.5",
+                    assets=[],
+                )
+                asset_same = upd.GitHubAsset(
+                    name="clash-of-rust_0.7.5_amd64.deb",
+                    url="https://github.com/f021/clash-of-rust/releases/download/v0.7.5/clash-of-rust_0.7.5_amd64.deb",
+                    kind="deb",
+                )
+                item = srch.SearchResult(pkg_kind="github", package="f021/clash-of-rust::clash-of-rust_0.7.5_amd64.deb", name=asset_same.name)
+                win._github_search_assets[item.package] = (rel_same, asset_same)
+                matched, state = win._match_github_item_installed(item, by_key)
+                self.assertIs(matched, local_deb)
+                self.assertEqual(state, "installed")
+
+                rel_new = upd.GitHubRelease(
+                    repo="f021/clash-of-rust",
+                    tag_name="v0.8.0",
+                    version="0.8.0",
+                    name="Clash of Rust",
+                    body="",
+                    html_url="https://github.com/f021/clash-of-rust/releases/tag/v0.8.0",
+                    assets=[],
+                )
+                win._github_search_assets[item.package] = (rel_new, asset_same)
+                matched2, state2 = win._match_github_item_installed(item, by_key)
+                self.assertIs(matched2, local_deb)
+                self.assertEqual(state2, "update")
+
+                # Detail page offers one-click Link Updates -> Unlink toggle for unbound local matches
+                win.installed_apps = [local_deb]
+                win._github_search_assets[item.package] = (rel_same, asset_same)
+                cfg_file = tmp / "github_sources.json"
+                with mock.patch.object(upd, "github_sources_path", return_value=cfg_file):
+                    win._open_search_detail(item)
+                    self.assertTrue(win.search_detail_github_link_btn.get_visible())
+                    self.assertFalse(win.search_detail_github_unlink_btn.get_visible())
+                    win._on_search_detail_github_link_clicked(win.search_detail_github_link_btn)
+                    self.assertFalse(win.search_detail_github_link_btn.get_visible())
+                    self.assertTrue(win.search_detail_github_unlink_btn.get_visible())
+                    self.assertIsNotNone(upd.get_github_binding_for_app("deb", "clash-of-rust"))
+
+                    # Installed page filter matches GitHub SSH/HTTPS/owner/repo URLs & "github" keyword
+                    komi_local = gui.InstalledDesktopApp(
+                        package="komi-store",
+                        app_name="Komi Store",
+                        desktop_names=["Komi Store"],
+                        icon_value="",
+                        version="1.9.4-1.9.4",
+                        arch="amd64",
+                        summary="",
+                        installed_size_bytes=1024,
+                        installed_size="1 KB",
+                        origin_kind="local",
+                        origin_detail="",
+                        is_manual=True,
+                        pkg_kind="deb",
+                    )
+                    win.installed_apps = [local_deb, komi_local]
+                    win.installed_loaded = True
+                    win.installed_filter_mode = "user"
+                    win._render_installed_apps()
+
+                    for q in (
+                        "git@github.com:f021/clash-of-rust.git",
+                        "https://github.com/f021/clash-of-rust/releases",
+                        "f021/clash-of-rust",
+                        "github",
+                    ):
+                        win.installed_search_text = q
+                        win._refresh_installed_filter_view()
+                        self.assertEqual([a.package for a in win._filtered_installed_apps()], ["clash-of-rust"], q)
+                        self.assertTrue(win._app_matches_current_filter(local_deb), q)
+                        self.assertFalse(win._app_matches_current_filter(komi_local), q)
+                        self.assertTrue(win.installed_list.get_visible(), q)
+                        self.assertFalse(win.installed_empty_card.get_visible(), q)
+                        rows = []
+                        child = win.installed_list.get_first_child()
+                        while child is not None:
+                            rows.append(child)
+                            child = child.get_next_sibling()
+                        self.assertEqual(
+                            [r._apppilot_app.package for r in rows if win._installed_row_matches(r)],  # type: ignore[attr-defined]
+                            ["clash-of-rust"],
+                            q,
+                        )
+
+                    # Bound app is not falsely matched by a different owner's URL with same repo name
+                    win.installed_search_text = "git@github.com:other/clash-of-rust.git"
+                    win._refresh_installed_filter_view()
+                    self.assertEqual(win._filtered_installed_apps(), [])
+                    self.assertFalse(win.installed_list.get_visible())
+                    self.assertTrue(win.installed_empty_card.get_visible())
+
+                    # Unlinked app still matches pasted GitHub URL by normalized package/name
+                    win.installed_search_text = "git@github.com:komi-store/komi-store.git"
+                    win._refresh_installed_filter_view()
+                    self.assertEqual([a.package for a in win._filtered_installed_apps()], ["komi-store"])
+                    self.assertTrue(win.installed_list.get_visible())
+                    self.assertFalse(win.installed_empty_card.get_visible())
+
+                    win.installed_search_text = ""
+                    win._on_search_detail_github_unlink_clicked(win.search_detail_github_unlink_btn)
+                    self.assertTrue(win.search_detail_github_link_btn.get_visible())
+                    self.assertFalse(win.search_detail_github_unlink_btn.get_visible())
+                    self.assertIsNone(upd.get_github_binding_for_app("deb", "clash-of-rust"))
+
+                    # Binding for a live dpkg package must not be pruned even if absent from apps list
+                    upd.upsert_github_binding(
+                        upd.GitHubBinding(
+                            repo="komi-store/komi-store",
+                            asset_kind="deb",
+                            package="komi-store",
+                            app_name="Komi Store",
+                            version="1.9.4-1.9.4",
+                            asset_name="komi-store_1.9.4-1.9.4_amd64.deb",
+                        )
+                    )
+                    with (
+                        mock.patch.object(gui.GLib, "find_program_in_path", return_value="/usr/bin/dpkg-query"),
+                        mock.patch.object(
+                            upd,
+                            "query_installed_deb_versions",
+                            return_value={"komi-store": ("1.9.4-1.9.4", "amd64")},
+                        ),
+                    ):
+                        win._on_installed_apps_loaded(win._installed_load_seq, [local_deb])
+                    self.assertIsNotNone(upd.get_github_binding_for_app("deb", "komi-store"))
+
+                    # Postinst-registered .desktop (e.g. jpackage under /opt) is discovered via Exec= owner
+                    postinst_dir = tmp / "apps_postinst"
+                    postinst_dir.mkdir(exist_ok=True)
+                    dt_file = postinst_dir / "komi-store-Komi-Store.desktop"
+                    dt_file.write_text(
+                        "[Desktop Entry]\nName=Komi-Store\nExec=/opt/komi-store/bin/Komi-Store\n"
+                        "Icon=/opt/komi-store/lib/Komi-Store.png\nType=Application\n",
+                        encoding="utf-8",
+                    )
+
+                    def fake_postinst_run(cmd, *args, **kwargs):
+                        if cmd[:2] == ["dpkg-query", "-S"]:
+                            if "/opt/komi-store/bin/Komi-Store" in cmd:
+                                return subprocess.CompletedProcess(
+                                    cmd, 0, stdout="komi-store: /opt/komi-store/bin/Komi-Store\n", stderr=""
+                                )
+                            return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="no path found")
+                        if cmd[:2] == ["dpkg-query", "-W"]:
+                            return subprocess.CompletedProcess(
+                                cmd,
+                                0,
+                                stdout="komi-store\tii \t1.9.4-1.9.4\tamd64\t1024\tno\tKomi Store\n",
+                                stderr="",
+                            )
+                        if cmd[:2] == ["apt-mark", "showmanual"]:
+                            return subprocess.CompletedProcess(cmd, 0, stdout="komi-store\n", stderr="")
+                        if cmd[:2] == ["apt-cache", "policy"]:
+                            return subprocess.CompletedProcess(
+                                cmd,
+                                0,
+                                stdout=(
+                                    "komi-store:\n  Installed: 1.9.4-1.9.4\n  Version table:\n"
+                                    " *** 1.9.4-1.9.4 100\n        100 /var/lib/dpkg/status\n"
+                                ),
+                                stderr="",
+                            )
+                        raise AssertionError(f"Unexpected cmd: {cmd}")
+
+                    with mock.patch.object(gui.subprocess, "run", side_effect=fake_postinst_run):
+                        found = gui.discover_installed_desktop_apps(
+                            desktop_dirs=[str(postinst_dir)], include_extra=False
+                        )
+                    self.assertEqual([a.package for a in found], ["komi-store"])
+                    self.assertEqual(found[0].app_name, "Komi-Store")
+                    self.assertEqual(found[0].origin_kind, "local")
+                    self.assertTrue(found[0].is_manual)
+            except BaseException as exc:  # noqa: BLE001
+                errors.append(exc)
+            finally:
+                app.quit()
+
+        app.connect("activate", on_activate)
+        try:
+            with (
+                mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(tmp / "cache"), "XDG_CONFIG_HOME": str(tmp / "cfg")}),
+                mock.patch.object(gui, "_settings_path", return_value=tmp / "settings.json"),
+                mock.patch.object(gui, "_default_prompt_skip_path", return_value=tmp / "skip"),
+                mock.patch.object(gui, "_installed_apps_cache_path", return_value=tmp / "cache.json"),
+            ):
+                rc = app.run(["apppilot"])
+        finally:
+            gui.set_language()
+            tmp_obj.cleanup()
+        self.assertEqual(rc, 0)
+        if errors:
+            raise errors[0]
+
+    def test_markdown_to_pango_release_notes(self) -> None:
+        import re
+
+        from gi.repository import Pango  # ty: ignore[missing-module-member]
+
+        sample = (
+            "# Title <1>\r\n"
+            "\r\n"
+            "Intro with **bold**, *italic*, ~~old~~, `code <x>` & plain text.\r\n"
+            "<!-- hidden comment -->\r\n"
+            "## Bug Fixes\r\n"
+            "- **App** fix: [1.9.3...1.9.4](https://github.com/a/b/compare/v1...v2)\r\n"
+            "  - [x] nested done\r\n"
+            "  - [ ] nested todo\r\n"
+            "1. First item\r\n"
+            "> Quoted note\r\n"
+            "---\r\n"
+            "Bad link: [click](javascript:alert(1))\r\n"
+            "Bare URL: https://komistore.app.\r\n"
+            "```bash\r\n"
+            "echo <hi> & **literal**\r\n"
+            "```\r\n"
+        )
+        markup = gui.markdown_to_pango(sample)
+        pango_check = re.sub(r'<a href="[^"]*">', "<u>", markup).replace("</a>", "</u>")
+        ok, _attrs, plain, _accel = Pango.parse_markup(pango_check, -1, "\x00")
+        self.assertTrue(ok)
+        self.assertIn('<span size="large" weight="bold">Title &lt;1&gt;</span>', markup)
+        self.assertIn('<span size="medium" weight="bold">Bug Fixes</span>', markup)
+        self.assertIn("<b>bold</b>", markup)
+        self.assertIn("<i>italic</i>", markup)
+        self.assertIn("<s>old</s>", markup)
+        self.assertIn("<tt>code &lt;x&gt;</tt>", markup)
+        self.assertIn('<a href="https://github.com/a/b/compare/v1...v2">1.9.3...1.9.4</a>', markup)
+        self.assertIn('<a href="https://komistore.app">https://komistore.app</a>.', markup)
+        self.assertIn("• <b>App</b> fix:", markup)
+        self.assertIn("  ☑ nested done", markup)
+        self.assertIn("  ☐ nested todo", markup)
+        self.assertIn("1. First item", markup)
+        self.assertIn("│</span> Quoted note", markup)
+        self.assertIn("<tt>echo &lt;hi&gt; &amp; **literal**</tt>", markup)
+        self.assertNotIn("hidden comment", markup)
+        self.assertNotIn("javascript:", markup)
+        self.assertNotIn("<script", markup)
+        self.assertIn("click", plain)
+        # Edge case: unclosed code fence and unmatched markers stay valid Pango
+        edge = "```\nline <1>\nunmatched **bold *italic"
+        edge_markup = gui.markdown_to_pango(edge)
+        ok2, _a2, _p2, _ac2 = Pango.parse_markup(edge_markup, -1, "\x00")
+        self.assertTrue(ok2)
+        # Gtk.Label accepts the full markup including <a href="..."> without dropping links
+        lbl = gui.Gtk.Label()
+        lbl.set_markup(markup)
+        self.assertIn("1.9.3...1.9.4", lbl.get_text())
+        self.assertNotIn("**", lbl.get_text().replace("**literal**", ""))
 
 
 if __name__ == "__main__":

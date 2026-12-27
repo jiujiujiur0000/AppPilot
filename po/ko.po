@@ -290,6 +290,9 @@ msgstr "필요한 패키지 확인 중…"
 msgid "Details"
 msgstr "세부 정보"
 
+msgid "Release Notes"
+msgstr "릴리스 노트"
+
 #: bin/apppilot:3414
 msgid "Operation Log"
 msgstr "작업 로그"
@@ -1781,6 +1784,72 @@ msgstr "지원되지 않는 패키지 형식입니다"
 
 msgid "Shortcuts"
 msgstr "바로 가기"
+
+msgid "Search apps or enter a GitHub repo"
+msgstr "앱 검색 또는 GitHub 저장소 입력"
+
+msgid "Search APT/Flatpak/Snap, or enter owner/repo, HTTPS, or SSH GitHub URL"
+msgstr "APT/Flatpak/Snap 검색 또는 owner/repo, HTTPS, SSH GitHub URL 입력"
+
+msgid "No compatible .deb or .AppImage assets found for this architecture"
+msgstr "이 아키텍처와 호환되는 .deb 또는 .AppImage 파일을 찾지 못했습니다"
+
+msgid "Unlink"
+msgstr "연결 해제"
+
+msgid "Downloading {name}…"
+msgstr "{name} 다운로드 중…"
+
+msgid "Checking {repo}…"
+msgstr "{repo} 확인 중…"
+
+msgid "Invalid GitHub repository format (expected owner/repo)"
+msgstr "잘못된 GitHub 저장소 형식입니다(owner/repo 필요)"
+
+msgid "GitHub release metadata is too large"
+msgstr "GitHub 릴리스 메타데이터가 너무 큽니다"
+
+msgid "No cached release data available"
+msgstr "캐시된 릴리스 데이터가 없습니다"
+
+msgid "GitHub repository or release not found"
+msgstr "GitHub 저장소 또는 릴리스를 찾을 수 없습니다"
+
+msgid "GitHub API rate limit reached; resets around {time}"
+msgstr "GitHub API 요청 한도에 도달했습니다({time}경 초기화)"
+
+msgid "GitHub API rate limit reached; please try again later"
+msgstr "GitHub API 요청 한도에 도달했습니다. 나중에 다시 시도하세요"
+
+msgid "Unexpected GitHub response"
+msgstr "예상치 못한 GitHub 응답입니다"
+
+msgid "Refusing non-HTTPS download URL"
+msgstr "비 HTTPS 다운로드 URL이 거부되었습니다"
+
+msgid "Invalid asset filename"
+msgstr "잘못된 파일 이름입니다"
+
+msgid "Downloaded file exceeds maximum allowed size"
+msgstr "다운로드한 파일이 최대 허용 크기를 초과했습니다"
+
+msgid "Downloaded file is incomplete"
+msgstr "다운로드한 파일이 불완전합니다"
+
+msgid "Downloaded file is not a valid .deb package"
+msgstr "다운로드한 파일이 유효한 .deb 패키지가 아닙니다"
+
+msgid "Link Updates"
+msgstr "업데이트 연결"
+
+msgid "Linked {repo} for updates"
+msgstr "{repo}을(를) 업데이트 확인에 연결했습니다"
+
+msgid "Linked to updates"
+msgstr "업데이트 연결됨"
+
+msgid "Not linked to updates"
+msgstr "업데이트 미연결"
 
 #~ msgid "Checking dependent .deb packages affected by removal…"
 #~ msgstr "영향을 받는 .deb 의존성 패키지 확인 중…"

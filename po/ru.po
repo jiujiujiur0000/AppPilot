@@ -290,6 +290,9 @@ msgstr "Проверка необходимых пакетов…"
 msgid "Details"
 msgstr "Подробности"
 
+msgid "Release Notes"
+msgstr "Примечания к выпуску"
+
 #: bin/apppilot:3414
 msgid "Operation Log"
 msgstr "Журнал операций"
@@ -1781,6 +1784,72 @@ msgstr "Неподдерживаемый тип пакета"
 
 msgid "Shortcuts"
 msgstr "Ярлыки"
+
+msgid "Search apps or enter a GitHub repo"
+msgstr "Поиск приложений или введите репозиторий GitHub"
+
+msgid "Search APT/Flatpak/Snap, or enter owner/repo, HTTPS, or SSH GitHub URL"
+msgstr "Поиск в APT/Flatpak/Snap или введите owner/repo, HTTPS- либо SSH-ссылку GitHub"
+
+msgid "No compatible .deb or .AppImage assets found for this architecture"
+msgstr "Совместимые файлы .deb или .AppImage для этой архитектуры не найдены"
+
+msgid "Unlink"
+msgstr "Отвязать"
+
+msgid "Downloading {name}…"
+msgstr "Загрузка {name}…"
+
+msgid "Checking {repo}…"
+msgstr "Проверка {repo}…"
+
+msgid "Invalid GitHub repository format (expected owner/repo)"
+msgstr "Неверный формат репозитория GitHub (ожидается owner/repo)"
+
+msgid "GitHub release metadata is too large"
+msgstr "Метаданные релиза GitHub слишком велики"
+
+msgid "No cached release data available"
+msgstr "Кэшированные данные релиза недоступны"
+
+msgid "GitHub repository or release not found"
+msgstr "Репозиторий или релиз GitHub не найден"
+
+msgid "GitHub API rate limit reached; resets around {time}"
+msgstr "Достигнут лимит запросов GitHub API; сброс около {time}"
+
+msgid "GitHub API rate limit reached; please try again later"
+msgstr "Достигнут лимит запросов GitHub API; повторите попытку позже"
+
+msgid "Unexpected GitHub response"
+msgstr "Неожиданный ответ GitHub"
+
+msgid "Refusing non-HTTPS download URL"
+msgstr "Отклонена ссылка загрузки без HTTPS"
+
+msgid "Invalid asset filename"
+msgstr "Недопустимое имя файла"
+
+msgid "Downloaded file exceeds maximum allowed size"
+msgstr "Размер загруженного файла превышает допустимый предел"
+
+msgid "Downloaded file is incomplete"
+msgstr "Загруженный файл неполный"
+
+msgid "Downloaded file is not a valid .deb package"
+msgstr "Загруженный файл не является допустимым пакетом .deb"
+
+msgid "Link Updates"
+msgstr "Привязать обновления"
+
+msgid "Linked {repo} for updates"
+msgstr "{repo} привязан для обновлений"
+
+msgid "Linked to updates"
+msgstr "Обновления привязаны"
+
+msgid "Not linked to updates"
+msgstr "Обновления не привязаны"
 
 #~ msgid "Checking dependent .deb packages affected by removal…"
 #~ msgstr "Проверка зависимых пакетов .deb…"

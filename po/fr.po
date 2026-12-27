@@ -290,6 +290,9 @@ msgstr "Vérification des paquets requis…"
 msgid "Details"
 msgstr "Détails"
 
+msgid "Release Notes"
+msgstr "Notes de version"
+
 #: bin/apppilot:3414
 msgid "Operation Log"
 msgstr "Journal d'opération"
@@ -1781,6 +1784,72 @@ msgstr "Type de paquet non pris en charge"
 
 msgid "Shortcuts"
 msgstr "Raccourcis"
+
+msgid "Search apps or enter a GitHub repo"
+msgstr "Rechercher ou saisir un dépôt GitHub"
+
+msgid "Search APT/Flatpak/Snap, or enter owner/repo, HTTPS, or SSH GitHub URL"
+msgstr "Rechercher dans APT/Flatpak/Snap, ou saisir owner/repo, URL HTTPS ou SSH GitHub"
+
+msgid "No compatible .deb or .AppImage assets found for this architecture"
+msgstr "Aucun fichier .deb ou .AppImage compatible trouvé pour cette architecture"
+
+msgid "Unlink"
+msgstr "Dissocier"
+
+msgid "Downloading {name}…"
+msgstr "Téléchargement de {name}…"
+
+msgid "Checking {repo}…"
+msgstr "Vérification de {repo}…"
+
+msgid "Invalid GitHub repository format (expected owner/repo)"
+msgstr "Format de dépôt GitHub invalide (owner/repo attendu)"
+
+msgid "GitHub release metadata is too large"
+msgstr "Les métadonnées de la version GitHub sont trop volumineuses"
+
+msgid "No cached release data available"
+msgstr "Aucune donnée de version en cache disponible"
+
+msgid "GitHub repository or release not found"
+msgstr "Dépôt ou version GitHub introuvable"
+
+msgid "GitHub API rate limit reached; resets around {time}"
+msgstr "Limite de l’API GitHub atteinte ; réinitialisation vers {time}"
+
+msgid "GitHub API rate limit reached; please try again later"
+msgstr "Limite de l’API GitHub atteinte ; veuillez réessayer plus tard"
+
+msgid "Unexpected GitHub response"
+msgstr "Réponse GitHub inattendue"
+
+msgid "Refusing non-HTTPS download URL"
+msgstr "URL de téléchargement non-HTTPS refusée"
+
+msgid "Invalid asset filename"
+msgstr "Nom de fichier invalide"
+
+msgid "Downloaded file exceeds maximum allowed size"
+msgstr "Le fichier téléchargé dépasse la taille maximale autorisée"
+
+msgid "Downloaded file is incomplete"
+msgstr "Le fichier téléchargé est incomplet"
+
+msgid "Downloaded file is not a valid .deb package"
+msgstr "Le fichier téléchargé n’est pas un paquet .deb valide"
+
+msgid "Link Updates"
+msgstr "Associer les mises à jour"
+
+msgid "Linked {repo} for updates"
+msgstr "{repo} associé pour les mises à jour"
+
+msgid "Linked to updates"
+msgstr "Associé aux mises à jour"
+
+msgid "Not linked to updates"
+msgstr "Non associé aux mises à jour"
 
 #~ msgid "Checking dependent .deb packages affected by removal…"
 #~ msgstr "Vérification des paquets .deb dépendants…"

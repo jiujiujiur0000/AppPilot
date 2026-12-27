@@ -290,6 +290,9 @@ msgstr "必要なパッケージを確認中…"
 msgid "Details"
 msgstr "詳細"
 
+msgid "Release Notes"
+msgstr "リリースノート"
+
 #: bin/apppilot:3414
 msgid "Operation Log"
 msgstr "操作ログ"
@@ -1781,6 +1784,72 @@ msgstr "サポートされていないパッケージ形式です"
 
 msgid "Shortcuts"
 msgstr "ショートカット"
+
+msgid "Search apps or enter a GitHub repo"
+msgstr "アプリを検索、または GitHub リポジトリを入力"
+
+msgid "Search APT/Flatpak/Snap, or enter owner/repo, HTTPS, or SSH GitHub URL"
+msgstr "APT/Flatpak/Snap を検索、または owner/repo・HTTPS・SSH の GitHub URL を入力"
+
+msgid "No compatible .deb or .AppImage assets found for this architecture"
+msgstr "このアーキテクチャに対応する .deb または .AppImage が見つかりませんでした"
+
+msgid "Unlink"
+msgstr "連携解除"
+
+msgid "Downloading {name}…"
+msgstr "{name} をダウンロード中…"
+
+msgid "Checking {repo}…"
+msgstr "{repo} を確認中…"
+
+msgid "Invalid GitHub repository format (expected owner/repo)"
+msgstr "無効な GitHub リポジトリ形式です（owner/repo を指定してください）"
+
+msgid "GitHub release metadata is too large"
+msgstr "GitHub リリース情報が大きすぎます"
+
+msgid "No cached release data available"
+msgstr "キャッシュされたリリースデータがありません"
+
+msgid "GitHub repository or release not found"
+msgstr "GitHub リポジトリまたはリリースが見つかりません"
+
+msgid "GitHub API rate limit reached; resets around {time}"
+msgstr "GitHub API の回数制限に達しました（{time} ごろリセット）"
+
+msgid "GitHub API rate limit reached; please try again later"
+msgstr "GitHub API の回数制限に達しました。しばらくしてから再試行してください"
+
+msgid "Unexpected GitHub response"
+msgstr "予期しない GitHub 応答です"
+
+msgid "Refusing non-HTTPS download URL"
+msgstr "HTTPS 以外のダウンロード URL を拒否しました"
+
+msgid "Invalid asset filename"
+msgstr "無効なファイル名です"
+
+msgid "Downloaded file exceeds maximum allowed size"
+msgstr "ダウンロードしたファイルが上限サイズを超えています"
+
+msgid "Downloaded file is incomplete"
+msgstr "ダウンロードしたファイルが不完全です"
+
+msgid "Downloaded file is not a valid .deb package"
+msgstr "ダウンロードしたファイルは有効な .deb パッケージではありません"
+
+msgid "Link Updates"
+msgstr "更新を関連付け"
+
+msgid "Linked {repo} for updates"
+msgstr "{repo} を更新チェックに関連付けました"
+
+msgid "Linked to updates"
+msgstr "更新を関連付け済み"
+
+msgid "Not linked to updates"
+msgstr "更新に未関連付け"
 
 #~ msgid "Checking dependent .deb packages affected by removal…"
 #~ msgstr "影響を受ける .deb パッケージを確認中…"

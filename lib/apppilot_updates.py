@@ -112,6 +112,8 @@ def _is_snap_runtime_name(name: str) -> bool:
 
 def is_runtime_or_system_update(item: UpdateItem) -> bool:
     """Return True when an update is a runtime/base/library component rather than a desktop app."""
+    if item.pkg_kind == "github":
+        return False
     if item.pkg_kind == "flatpak":
         return _is_flatpak_runtime_id(item.package)
     if item.pkg_kind == "snap":
@@ -567,7 +569,7 @@ def _list_snap_updates() -> tuple[list[UpdateItem], str]:
 
 
 def sort_update_items(items: list[UpdateItem]) -> list[UpdateItem]:
-    kind_order = {"deb": 0, "flatpak": 1, "snap": 2}
+    kind_order = {"deb": 0, "flatpak": 1, "snap": 2, "github": 3}
     return sorted(
         items,
         key=lambda item: (
@@ -594,13 +596,15 @@ def discover_available_updates(
                 notes["apt_refresh"] = err
         return _list_apt_updates()
 
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    with ThreadPoolExecutor(max_workers=4) as pool:
         f_apt = pool.submit(_apt_task)
         f_fp = pool.submit(_list_flatpak_updates)
         f_snap = pool.submit(_list_snap_updates)
+        f_gh = pool.submit(discover_github_updates)
         apt_items, apt_err = f_apt.result()
         fp_items, fp_err = f_fp.result()
         snap_items, snap_err = f_snap.result()
+        gh_items, gh_err = f_gh.result()
 
     if apt_err:
         notes["apt"] = apt_err
@@ -608,8 +612,10 @@ def discover_available_updates(
         notes["flatpak"] = fp_err
     if snap_err:
         notes["snap"] = snap_err
+    if gh_err:
+        notes["github"] = gh_err
 
-    return sort_update_items(apt_items + fp_items + snap_items), notes
+    return sort_update_items(apt_items + fp_items + snap_items + gh_items), notes
 
 
 SYSTEMD_UNIT_NAME = "apppilot-update-check"
@@ -941,9 +947,15 @@ def parse_release_version(tag: str) -> str:
     return tag.strip().lstrip("vV")
 
 
+_PRERELEASE_RE = re.compile(
+    r"^(?:alpha|beta|rc|pre|dev|nightly|canary|snapshot|preview)(?:[.\-_]?\d.*)?$",
+    re.IGNORECASE,
+)
+
+
 def _parse_version_parts(ver: str) -> tuple[tuple[int, ...], str] | None:
-    raw = parse_release_version(ver).split("+", 1)[0]
-    core, sep, pre = raw.partition("-")
+    raw = re.sub(r"^\d+:", "", parse_release_version(ver)).split("+", 1)[0]
+    core, sep, suffix = raw.partition("-")
     parts = core.split(".")
     if not parts:
         return None
@@ -952,7 +964,9 @@ def _parse_version_parts(ver: str) -> tuple[tuple[int, ...], str] | None:
         if not p.isdigit():
             return None
         nums.append(int(p))
-    return tuple(nums), (pre if sep else "")
+    # Only treat explicit prerelease tags as older than final; Debian revisions like -1 or -1.9.4 are final.
+    pre = suffix if (sep and _PRERELEASE_RE.match(suffix)) else ""
+    return tuple(nums), pre
 
 
 def _version_tuple(ver: str) -> tuple[int, ...] | None:
@@ -1150,3 +1164,612 @@ def download_and_replace_appimage(
             except OSError:
                 pass
         return False, str(exc)
+
+
+# ---------------------------------------------------------------------------
+# Lightweight GitHub Releases install & update tracking (owner/repo or URL)
+# ---------------------------------------------------------------------------
+
+GITHUB_SOURCES_SCHEMA = 1
+_GH_OWNER_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
+_GH_REPO_RE = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
+_GH_BAD_EXTS = (".rpm", ".exe", ".dmg", ".msi", ".apk", ".zip", ".tar.gz", ".zsync", ".blockmap", ".sha256", ".sig", ".asc")
+_GH_X64_EXCLUDE_RE = re.compile(r"(?:^|[^a-z0-9])(arm64|aarch64|armv7l?|armhf|armel|i386|i686|x86_32|32bit|riscv64|ppc64le|s390x|loong64)(?:$|[^a-z0-9])")
+_GH_ARM64_EXCLUDE_RE = re.compile(r"(?:^|[^a-z0-9])(amd64|x86_64|x86-64|x64|i386|i686|x86_32|32bit|riscv64|ppc64le|s390x|loong64)(?:$|[^a-z0-9])")
+_GH_X64_MATCH_RE = re.compile(r"(?:^|[^a-z0-9])(amd64|x86_64|x86-64|x64)(?:$|[^a-z0-9])")
+_GH_ARM64_MATCH_RE = re.compile(r"(?:^|[^a-z0-9])(arm64|aarch64)(?:$|[^a-z0-9])")
+
+
+def _fmt_gh_bytes(size: int) -> str:
+    value = float(max(0, size))
+    for unit in ("B", "KB", "MB", "GB"):
+        if value < 1024 or unit == "GB":
+            return f"{value:.1f} {unit}" if unit != "B" else f"{int(value)} B"
+        value /= 1024
+    return f"{size} B"
+
+
+@dataclass
+class GitHubAsset:
+    name: str
+    url: str
+    kind: str  # "deb" | "appimage"
+    size: int = 0
+
+    @property
+    def size_text(self) -> str:
+        return _fmt_gh_bytes(self.size) if self.size > 0 else ""
+
+
+@dataclass
+class GitHubRelease:
+    repo: str
+    tag_name: str
+    version: str
+    name: str
+    body: str
+    html_url: str
+    assets: list[GitHubAsset]
+    etag: str = ""
+
+
+@dataclass
+class GitHubBinding:
+    repo: str
+    asset_kind: str  # "deb" | "appimage"
+    package: str
+    app_name: str
+    version: str
+    asset_name: str = ""
+    appimage_path: str = ""
+    etag: str = ""
+    cached_release: dict | None = None
+
+
+def parse_github_repo_input(raw: str) -> str:
+    """Parse 'owner/repo' or a GitHub repo/releases URL; return '' for ordinary search queries."""
+    import urllib.parse
+
+    text = (raw or "").strip()
+    if not text or any(ch.isspace() for ch in text):
+        return ""
+    owner = ""
+    repo = ""
+    low_text = text.lower()
+    if low_text.startswith("git@github.com:"):
+        ssh_path = text.split(":", 1)[1].strip("/")
+        parts = [p for p in ssh_path.split("/") if p]
+        if len(parts) != 2:
+            return ""
+        owner, repo = parts[0], parts[1]
+    elif low_text.startswith("ssh://"):
+        parsed = urllib.parse.urlsplit(text)
+        if (parsed.hostname or "").lower() != "github.com":
+            return ""
+        parts = [p for p in parsed.path.split("/") if p]
+        if len(parts) != 2:
+            return ""
+        owner, repo = parts[0], parts[1]
+    elif low_text.startswith(("https://github.com/", "http://github.com/", "github.com/")):
+        norm_url = text if "://" in text else f"https://{text}"
+        parsed = urllib.parse.urlsplit(norm_url)
+        if (parsed.hostname or "").lower() != "github.com":
+            return ""
+        parts = [p for p in parsed.path.split("/") if p]
+        if len(parts) < 2:
+            return ""
+        if len(parts) > 2:
+            if parts[2].lower() != "releases":
+                return ""
+            if len(parts) > 3 and parts[3].lower() not in ("latest", "tag"):
+                return ""
+        owner, repo = parts[0], parts[1]
+    elif text.count("/") == 1:
+        owner, repo = text.split("/", 1)
+    else:
+        return ""
+    repo = repo.removesuffix(".git")
+    if not owner or not repo or repo in (".", ".."):
+        return ""
+    if not _GH_OWNER_RE.match(owner) or not _GH_REPO_RE.match(repo):
+        return ""
+    return f"{owner}/{repo}"
+
+
+_GH_DISTRO_PIN_RE = re.compile(
+    r"(?:^|[^a-z0-9])(debian|ubuntu|fedora)(\d+(?:\.\d+)?)(?:$|[^a-z0-9])",
+    re.IGNORECASE,
+)
+
+
+def _detect_host_distro() -> tuple[str, str]:
+    try:
+        text = Path("/etc/os-release").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return "", ""
+    d_id = ""
+    ver_id = ""
+    for line in text.splitlines():
+        if line.startswith("ID="):
+            d_id = line.split("=", 1)[1].strip().strip('"').lower()
+        elif line.startswith("VERSION_ID="):
+            ver_id = line.split("=", 1)[1].strip().strip('"').lower()
+    return d_id, ver_id
+
+
+def _distro_pin_rank(filename_low: str, host_distro: tuple[str, str]) -> int:
+    """0=exact distro match, 1=generic (no pin), 2=other distro pin."""
+    m = _GH_DISTRO_PIN_RE.search(filename_low)
+    if not m:
+        return 1
+    pin_id = m.group(1).lower()
+    pin_ver = m.group(2).lower()
+    host_id, host_ver = host_distro
+    if host_id and pin_id == host_id and (not host_ver or host_ver == pin_ver or host_ver.startswith(pin_ver + ".") or pin_ver.startswith(host_ver + ".")):
+        return 0
+    return 2
+
+
+def select_github_release_assets(
+    raw_assets: list,
+    *,
+    arch: str | None = None,
+    distro: tuple[str, str] | None = None,
+    preferred_name: str = "",
+) -> list[GitHubAsset]:
+    """Keep host-compatible .deb / .AppImage HTTPS assets, collapsing distro variants to best match."""
+    target_arch = _normalize_appimage_arch(arch)
+    host_distro = _detect_host_distro() if distro is None else distro
+    exclude_re = _GH_ARM64_EXCLUDE_RE if target_arch == "aarch64" else _GH_X64_EXCLUDE_RE
+    match_re = _GH_ARM64_MATCH_RE if target_arch == "aarch64" else _GH_X64_MATCH_RE
+    matched: list[tuple[tuple[int, int, int, int, str], GitHubAsset, int]] = []
+    for raw in raw_assets:
+        if not isinstance(raw, dict):
+            continue
+        name = str(raw.get("name") or "").strip()
+        url = str(raw.get("browser_download_url") or "").strip()
+        if not name or not url.startswith("https://"):
+            continue
+        low = name.lower()
+        if any(low.endswith(ext) for ext in _GH_BAD_EXTS):
+            continue
+        if low.endswith(".deb"):
+            kind = "deb"
+        elif low.endswith(".appimage"):
+            kind = "appimage"
+        else:
+            continue
+        if exclude_re.search(low):
+            continue
+        pref_rank = 0 if (preferred_name and name == preferred_name) else 1
+        distro_rank = _distro_pin_rank(low, host_distro)
+        exact_arch = 0 if match_re.search(low) else 1
+        kind_rank = 0 if kind == "deb" else 1
+        raw_sz = raw.get("size")
+        size = raw_sz if isinstance(raw_sz, int) and not isinstance(raw_sz, bool) and raw_sz > 0 else 0
+        matched.append(
+            (
+                (kind_rank, pref_rank, distro_rank, exact_arch, low),
+                GitHubAsset(name=name, url=url, kind=kind, size=size),
+                distro_rank,
+            )
+        )
+    # Collapse distro-pinned variants (e.g. -debian12.deb on Ubuntu) when a better match exists for that format.
+    out: list[tuple[tuple[int, int, int, str], GitHubAsset]] = []
+    for kind in ("deb", "appimage"):
+        group = [(key, asset, drank) for key, asset, drank in matched if asset.kind == kind]
+        if not group:
+            continue
+        if preferred_name and any(a.name == preferred_name for _k, a, _d in group):
+            group = [g for g in group if g[1].name == preferred_name]
+        else:
+            best_drank = min(g[2] for g in group)
+            group = [g for g in group if g[2] == best_drank]
+        group.sort(key=lambda g: (g[0][3], len(g[1].name), g[0][4]))
+        for key, asset, _drank in group:
+            out.append(((key[3], key[0], len(asset.name), key[4]), asset))
+    out.sort(key=lambda pair: pair[0])
+    return [asset for _key, asset in out]
+
+
+_GH_STRIP_EXT_RE = re.compile(r"\.(?:deb|appimage)$", re.IGNORECASE)
+_GH_STRIP_ARCH_RE = re.compile(r"(?:[_-](?:amd64|arm64|aarch64|x86_64|x86-64|x64|all|linux|ubuntu|debian))+$", re.IGNORECASE)
+_GH_STRIP_VER_RE = re.compile(r"[_-]v?\d+(?:\.\d+)+(?:[-+~._a-z0-9]*)?$", re.IGNORECASE)
+
+
+_DPKG_PKG_RE = re.compile(r"^[a-z0-9][a-z0-9+.-]*$")
+
+
+def query_installed_deb_versions(packages: list[str]) -> dict[str, tuple[str, str]]:
+    """Query live dpkg status for candidate .deb package names; returns {pkg: (version, arch)}."""
+    clean: list[str] = []
+    seen: set[str] = set()
+    for raw in packages:
+        pkg = (raw or "").strip().lower()
+        if pkg and pkg not in seen and _DPKG_PKG_RE.match(pkg):
+            seen.add(pkg)
+            clean.append(pkg)
+    if not clean or not shutil.which("dpkg-query"):
+        return {}
+    try:
+        res = subprocess.run(
+            ["dpkg-query", "-W", "-f=${Package}\t${db:Status-Abbrev}\t${Version}\t${Architecture}\n", "--", *clean],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=_clean_c_env(),
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    out: dict[str, tuple[str, str]] = {}
+    for line in res.stdout.splitlines():
+        parts = line.split("\t")
+        if len(parts) < 4:
+            continue
+        pkg, status, ver, arch = parts[0].strip(), parts[1].strip(), parts[2].strip(), parts[3].strip()
+        if pkg and status.startswith("ii"):
+            out[pkg] = (ver, arch)
+    return out
+
+
+def github_asset_candidate_names(asset_name: str, repo: str = "") -> list[str]:
+    """Return conservative lowercase package-name candidates derived from a release asset and repo."""
+    cands: list[str] = []
+    stem = _GH_STRIP_EXT_RE.sub("", (asset_name or "").strip())
+    # Iteratively trim trailing arch/os and version tokens (e.g. foo_1.2.3-1_amd64.deb -> foo).
+    cur = stem
+    for _ in range(3):
+        nxt = _GH_STRIP_ARCH_RE.sub("", cur)
+        nxt = _GH_STRIP_VER_RE.sub("", nxt)
+        if nxt == cur:
+            break
+        cur = nxt
+    for raw in (cur, stem, repo.rsplit("/", 1)[-1] if "/" in repo else repo):
+        low = raw.strip("._- ").lower()
+        if len(low) >= 2 and low not in cands:
+            cands.append(low)
+    return cands
+
+
+def _release_to_cache_dict(rel: GitHubRelease) -> dict:
+    return {
+        "repo": rel.repo,
+        "tag_name": rel.tag_name,
+        "version": rel.version,
+        "name": rel.name,
+        "body": rel.body[:16384],
+        "html_url": rel.html_url,
+        "assets": [asdict(a) for a in rel.assets],
+    }
+
+
+def _release_from_cache_dict(raw: dict | None, etag: str = "") -> GitHubRelease | None:
+    if not isinstance(raw, dict):
+        return None
+    repo = str(raw.get("repo") or "").strip()
+    if not repo:
+        return None
+    assets: list[GitHubAsset] = []
+    for a in raw.get("assets") or []:
+        if isinstance(a, dict) and a.get("name") and str(a.get("url") or "").startswith("https://"):
+            kind = str(a.get("kind") or "")
+            if kind in ("deb", "appimage"):
+                sz = a.get("size")
+                assets.append(
+                    GitHubAsset(
+                        name=str(a["name"]),
+                        url=str(a["url"]),
+                        kind=kind,
+                        size=(sz if isinstance(sz, int) and not isinstance(sz, bool) and sz > 0 else 0),
+                    )
+                )
+    return GitHubRelease(
+        repo=repo,
+        tag_name=str(raw.get("tag_name") or ""),
+        version=str(raw.get("version") or ""),
+        name=str(raw.get("name") or repo),
+        body=str(raw.get("body") or ""),
+        html_url=str(raw.get("html_url") or f"https://github.com/{repo}/releases"),
+        assets=assets,
+        etag=etag,
+    )
+
+
+def _github_token() -> str:
+    return os.environ.get("APPPILOT_GITHUB_TOKEN", "").strip()
+
+
+def fetch_github_latest_release(
+    repo: str,
+    *,
+    etag: str = "",
+    cached_release: dict | None = None,
+    token: str = "",
+    timeout: float = 12.0,
+    arch: str | None = None,
+) -> tuple[GitHubRelease | None, str]:
+    """Fetch latest GitHub release with ETag (304 consumes 0 quota) and friendly error reporting."""
+    import http.client
+    import urllib.error
+    import urllib.request
+
+    norm_repo = parse_github_repo_input(repo)
+    if not norm_repo:
+        return None, _("Invalid GitHub repository format (expected owner/repo)")
+    api_url = f"https://api.github.com/repos/{norm_repo}/releases/latest"
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "AppPilot",
+    }
+    if etag:
+        headers["If-None-Match"] = etag
+    eff_token = (token or _github_token()).strip()
+    if eff_token:
+        headers["Authorization"] = f"Bearer {eff_token}"
+    req = urllib.request.Request(api_url, headers=headers)
+    try:
+        with _open_https_strict(req, timeout=timeout) as resp:
+            if resp.status != 200:
+                return None, f"HTTP {resp.status}"
+            new_etag = str(resp.headers.get("ETag") or "").strip()
+            raw = resp.read(_MAX_RELEASE_JSON_BYTES + 1)
+            if len(raw) > _MAX_RELEASE_JSON_BYTES:
+                return None, _("GitHub release metadata is too large")
+            data = json.loads(raw.decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        if exc.code == 304:
+            cached = _release_from_cache_dict(cached_release, etag=etag)
+            if cached is not None:
+                return cached, ""
+            return None, _("No cached release data available")
+        if exc.code == 404:
+            return None, _("GitHub repository or release not found")
+        if exc.code in (403, 429):
+            remaining = exc.headers.get("X-RateLimit-Remaining", "") if exc.headers else ""
+            if remaining == "0" or exc.code == 429:
+                reset_raw = exc.headers.get("X-RateLimit-Reset", "") if exc.headers else ""
+                if reset_raw.isdigit():
+                    reset_hm = time.strftime("%H:%M", time.localtime(int(reset_raw)))
+                    return None, _("GitHub API rate limit reached; resets around {time}").format(time=reset_hm)
+                return None, _("GitHub API rate limit reached; please try again later")
+        return None, f"HTTP {exc.code}"
+    except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError, ValueError, json.JSONDecodeError) as exc:
+        return None, str(exc)
+
+    if not isinstance(data, dict):
+        return None, _("Unexpected GitHub response")
+    tag_name = str(data.get("tag_name") or "").strip()
+    version = parse_release_version(tag_name)
+    raw_html = str(data.get("html_url") or "")
+    html_url = raw_html if raw_html.startswith("https://") else f"https://github.com/{norm_repo}/releases"
+    assets = select_github_release_assets(data.get("assets") or [], arch=arch)
+    rel = GitHubRelease(
+        repo=norm_repo,
+        tag_name=tag_name,
+        version=version or tag_name,
+        name=str(data.get("name") or "").strip() or norm_repo.split("/", 1)[1],
+        body=str(data.get("body") or "").strip(),
+        html_url=html_url,
+        assets=assets,
+        etag=new_etag,
+    )
+    return rel, ""
+
+
+def download_github_asset(
+    download_url: str,
+    dest_dir: Path,
+    filename: str,
+    *,
+    kind: str,
+    progress_cb: Callable[[float | None, str], None] | None = None,
+    timeout: float = 120.0,
+    expected_arch: str | None = None,
+) -> tuple[bool, str]:
+    """Download a GitHub .deb or .AppImage asset over HTTPS and verify magic bytes."""
+    import http.client
+    import urllib.error
+    import urllib.request
+
+    if not download_url.startswith("https://"):
+        return False, _("Refusing non-HTTPS download URL")
+    safe_name = os.path.basename(filename or "").strip()
+    if not safe_name or safe_name in (".", "..") or "/" in safe_name:
+        return False, _("Invalid asset filename")
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    target = dest_dir / safe_name
+    tmp_path: Path | None = None
+    fd = -1
+    req = urllib.request.Request(download_url, headers={"User-Agent": "AppPilot"})
+    try:
+        fd, tmp_name = tempfile.mkstemp(prefix=".gh-dl-", suffix=".part", dir=dest_dir)
+        tmp_path = Path(tmp_name)
+        with _open_https_strict(req, timeout=timeout) as resp:
+            if resp.status != 200:
+                raise OSError(f"HTTP {resp.status}")
+            raw_len = resp.headers.get("Content-Length", "")
+            total = int(raw_len) if raw_len.isdigit() and int(raw_len) > 0 else 0
+            if total > _MAX_APPIMAGE_DOWNLOAD_BYTES:
+                raise OSError(_("Downloaded file exceeds maximum allowed size"))
+            written = 0
+            with os.fdopen(fd, "wb") as fh:
+                fd = -1
+                while True:
+                    chunk = resp.read(65536)
+                    if not chunk:
+                        break
+                    written += len(chunk)
+                    if written > _MAX_APPIMAGE_DOWNLOAD_BYTES:
+                        raise OSError(_("Downloaded file exceeds maximum allowed size"))
+                    fh.write(chunk)
+                    if progress_cb and total > 0:
+                        progress_cb(min(0.99, written / total), _("Downloading {name}…").format(name=safe_name))
+        if written < 20:
+            raise OSError(_("Downloaded file is empty"))
+        if total > 0 and written != total:
+            raise OSError(_("Downloaded file is incomplete"))
+        if kind == "deb":
+            with open(tmp_path, "rb") as fh:
+                magic = fh.read(8)
+            if magic != b"!<arch>\n":
+                raise OSError(_("Downloaded file is not a valid .deb package"))
+        elif kind == "appimage":
+            arch_to_check = expected_arch if expected_arch is not None else os.uname().machine
+            if not _is_valid_appimage_elf(tmp_path, arch_to_check):
+                raise OSError(_("Downloaded file is not a valid AppImage"))
+            os.chmod(tmp_path, 0o755)
+        else:
+            raise OSError(_("Unsupported package type"))
+        os.replace(tmp_path, target)
+        return True, str(target)
+    except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError, ValueError) as exc:
+        if fd >= 0:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        if tmp_path is not None:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+        return False, str(exc)
+
+
+def github_sources_path() -> Path:
+    cfg_home = os.environ.get("XDG_CONFIG_HOME", "").strip()
+    base = Path(cfg_home) if cfg_home else Path.home() / ".config"
+    return base / "apppilot" / "github_sources.json"
+
+
+def load_github_bindings() -> dict[str, GitHubBinding]:
+    path = github_sources_path()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    if not isinstance(data, dict) or data.get("schema") != GITHUB_SOURCES_SCHEMA:
+        return {}
+    raw_repos = data.get("repos")
+    if not isinstance(raw_repos, dict):
+        return {}
+    out: dict[str, GitHubBinding] = {}
+    for key, val in raw_repos.items():
+        if not isinstance(val, dict):
+            continue
+        repo = parse_github_repo_input(str(val.get("repo") or key))
+        kind = str(val.get("asset_kind") or "")
+        pkg = str(val.get("package") or "").strip()
+        if not repo or kind not in ("deb", "appimage") or not pkg:
+            continue
+        cached_rel = val.get("cached_release")
+        out[repo.lower()] = GitHubBinding(
+            repo=repo,
+            asset_kind=kind,
+            package=pkg,
+            app_name=str(val.get("app_name") or pkg).strip(),
+            version=str(val.get("version") or "").strip(),
+            asset_name=str(val.get("asset_name") or "").strip(),
+            appimage_path=str(val.get("appimage_path") or "").strip(),
+            etag=str(val.get("etag") or "").strip(),
+            cached_release=cached_rel if isinstance(cached_rel, dict) else None,
+        )
+    return out
+
+
+def save_github_bindings(bindings: dict[str, GitHubBinding]) -> None:
+    path = github_sources_path()
+    payload = {
+        "schema": GITHUB_SOURCES_SCHEMA,
+        "repos": {b.repo: asdict(b) for b in bindings.values()},
+    }
+    tmp_path = path.with_suffix(f".tmp.{os.getpid()}.{threading.get_ident()}")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp_path, path)
+    except OSError:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def upsert_github_binding(binding: GitHubBinding) -> None:
+    bindings = load_github_bindings()
+    bindings[binding.repo.lower()] = binding
+    save_github_bindings(bindings)
+
+
+def remove_github_binding(repo: str) -> None:
+    norm = parse_github_repo_input(repo)
+    if not norm:
+        return
+    bindings = load_github_bindings()
+    if bindings.pop(norm.lower(), None) is not None:
+        save_github_bindings(bindings)
+
+
+def get_github_binding_for_app(pkg_kind: str, package: str) -> GitHubBinding | None:
+    if pkg_kind not in ("deb", "appimage") or not package:
+        return None
+    for b in load_github_bindings().values():
+        if b.asset_kind == pkg_kind and b.package == package:
+            return b
+    return None
+
+
+def discover_github_updates(*, arch: str | None = None) -> tuple[list[UpdateItem], str]:
+    """Check tracked GitHub repositories for newer releases using ETags."""
+    bindings = load_github_bindings()
+    if not bindings:
+        return [], ""
+
+    def _check_one(b: GitHubBinding) -> tuple[GitHubBinding, GitHubRelease | None, str]:
+        rel, err = fetch_github_latest_release(
+            b.repo,
+            etag=b.etag,
+            cached_release=b.cached_release,
+            arch=arch,
+        )
+        return b, rel, err
+
+    updates: list[UpdateItem] = []
+    errors: list[str] = []
+    changed = False
+    with ThreadPoolExecutor(max_workers=min(4, len(bindings))) as pool:
+        results = list(pool.map(_check_one, list(bindings.values())))
+    for b, rel, err in results:
+        if err:
+            errors.append(f"{b.repo}: {err}")
+            continue
+        if rel is None:
+            continue
+        new_cache = _release_to_cache_dict(rel)
+        if rel.etag != b.etag or new_cache != b.cached_release:
+            b.etag = rel.etag
+            b.cached_release = new_cache
+            changed = True
+        if b.version and rel.version and is_version_newer(rel.version, b.version):
+            preferred = next((a for a in rel.assets if a.kind == b.asset_kind), None)
+            if preferred is None:
+                continue
+            updates.append(
+                UpdateItem(
+                    pkg_kind="github",
+                    package=b.repo,
+                    name=b.app_name or rel.name or b.repo,
+                    current_version=b.version,
+                    new_version=rel.version,
+                    origin="GitHub",
+                    size_text=preferred.size_text,
+                    install_scope=("user" if b.asset_kind == "appimage" else "system"),
+                    is_app=True,
+                )
+            )
+    if changed:
+        save_github_bindings(bindings)
+    return updates, "; ".join(errors)
