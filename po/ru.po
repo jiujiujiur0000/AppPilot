@@ -1791,8 +1791,8 @@ msgstr "Неподдерживаемый тип пакета"
 msgid "Shortcuts"
 msgstr "Ярлыки"
 
-msgid "Search apps or enter a GitHub repo"
-msgstr "Поиск приложений или введите репозиторий GitHub"
+msgid "Search apps or enter a GitHub repo link"
+msgstr "Поиск приложений или ссылка на репозиторий GitHub"
 
 msgid ""
 "Search APT, Flatpak, or Snap apps\n"

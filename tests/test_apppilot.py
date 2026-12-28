@@ -6428,6 +6428,31 @@ class TestGitHubReleases(unittest.TestCase):
                     self.assertTrue(app_row.get_activatable())
                     self.assertFalse(dep_row.get_activatable())
 
+                    # Per-section Select All / Deselect All toggles appear when both sections exist or a section has >1 item.
+                    self.assertTrue(win.updates_apps_toggle_btn.get_visible())
+                    self.assertTrue(win.updates_deps_toggle_btn.get_visible())
+                    self.assertEqual(win.updates_deps_toggle_btn.get_label(), gui._("Deselect All"))
+                    win._on_updates_section_toggle_clicked(win.updates_deps_toggle_btn, False)
+                    dep_uid = upd.update_item_uid(dep_upd)
+                    self.assertNotIn(dep_uid, win.updates_selected)
+                    self.assertFalse(win._updates_checks[dep_uid].get_active())
+                    self.assertEqual(win.updates_deps_toggle_btn.get_label(), gui._("Select All"))
+                    win._on_updates_section_toggle_clicked(win.updates_deps_toggle_btn, False)
+                    self.assertIn(dep_uid, win.updates_selected)
+                    self.assertTrue(win._updates_checks[dep_uid].get_active())
+
+                    # Single-item Updates list keeps the section header clean without a toggle button.
+                    win.updates_items = win._enrich_update_items([gh_upd])
+                    win.updates_selected = {upd.update_item_uid(gh_upd)}
+                    win._render_updates_list()
+                    self.assertFalse(win.updates_apps_toggle_btn.get_visible())
+                    self.assertFalse(win.updates_deps_toggle_btn.get_visible())
+                    win.updates_items = win._enrich_update_items([gh_upd, dep_upd])
+                    win.updates_selected = {upd.update_item_uid(gh_upd), upd.update_item_uid(dep_upd)}
+                    win._render_updates_list()
+                    app_row = win.updates_apps_list.get_first_child()
+                    assert app_row is not None
+
                     # Toggling checkbox updates selection without navigating away
                     gh_uid = upd.update_item_uid(gh_upd)
                     chk = win._updates_checks[gh_uid]

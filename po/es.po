@@ -1791,8 +1791,8 @@ msgstr "Tipo de paquete no compatible"
 msgid "Shortcuts"
 msgstr "Accesos directos"
 
-msgid "Search apps or enter a GitHub repo"
-msgstr "Buscar apps o introducir un repositorio de GitHub"
+msgid "Search apps or enter a GitHub repo link"
+msgstr "Buscar apps o enlace de repositorio GitHub"
 
 msgid ""
 "Search APT, Flatpak, or Snap apps\n"

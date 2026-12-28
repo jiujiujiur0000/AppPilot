@@ -1791,8 +1791,8 @@ msgstr "Tipo de pacote não suportado"
 msgid "Shortcuts"
 msgstr "Atalhos"
 
-msgid "Search apps or enter a GitHub repo"
-msgstr "Pesquisar apps ou inserir repositório do GitHub"
+msgid "Search apps or enter a GitHub repo link"
+msgstr "Pesquisar apps ou link de repositório GitHub"
 
 msgid ""
 "Search APT, Flatpak, or Snap apps\n"

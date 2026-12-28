@@ -1791,8 +1791,8 @@ msgstr "Type de paquet non pris en charge"
 msgid "Shortcuts"
 msgstr "Raccourcis"
 
-msgid "Search apps or enter a GitHub repo"
-msgstr "Rechercher ou saisir un dépôt GitHub"
+msgid "Search apps or enter a GitHub repo link"
+msgstr "Rechercher ou saisir un lien de dépôt GitHub"
 
 msgid ""
 "Search APT, Flatpak, or Snap apps\n"

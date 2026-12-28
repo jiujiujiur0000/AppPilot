@@ -4560,22 +4560,36 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.updates_sections_box.set_visible(False)
 
         self.updates_apps_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.updates_apps_heading = Gtk.Label(label="", xalign=0)
+        upd_apps_header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.updates_apps_heading = Gtk.Label(label="", xalign=0, hexpand=True, valign=Gtk.Align.CENTER)
         self.updates_apps_heading.add_css_class("heading")
+        self.updates_apps_toggle_btn = Gtk.Button(label=_("Deselect All"), valign=Gtk.Align.CENTER)
+        self.updates_apps_toggle_btn.add_css_class("flat")
+        self.updates_apps_toggle_btn.connect("clicked", self._on_updates_section_toggle_clicked, True)
+        self.updates_apps_toggle_btn.set_visible(False)
+        upd_apps_header.append(self.updates_apps_heading)
+        upd_apps_header.append(self.updates_apps_toggle_btn)
         self.updates_apps_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
         self.updates_apps_list.add_css_class("boxed-list")
         self.updates_apps_list.connect("row-activated", self._on_update_app_row_activated)
-        self.updates_apps_box.append(self.updates_apps_heading)
+        self.updates_apps_box.append(upd_apps_header)
         self.updates_apps_box.append(self.updates_apps_list)
         self.updates_apps_box.set_visible(False)
         self.updates_sections_box.append(self.updates_apps_box)
 
         self.updates_deps_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.updates_deps_heading = Gtk.Label(label="", xalign=0)
+        upd_deps_header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.updates_deps_heading = Gtk.Label(label="", xalign=0, hexpand=True, valign=Gtk.Align.CENTER)
         self.updates_deps_heading.add_css_class("heading")
+        self.updates_deps_toggle_btn = Gtk.Button(label=_("Deselect All"), valign=Gtk.Align.CENTER)
+        self.updates_deps_toggle_btn.add_css_class("flat")
+        self.updates_deps_toggle_btn.connect("clicked", self._on_updates_section_toggle_clicked, False)
+        self.updates_deps_toggle_btn.set_visible(False)
+        upd_deps_header.append(self.updates_deps_heading)
+        upd_deps_header.append(self.updates_deps_toggle_btn)
         self.updates_deps_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
         self.updates_deps_list.add_css_class("boxed-list")
-        self.updates_deps_box.append(self.updates_deps_heading)
+        self.updates_deps_box.append(upd_deps_header)
         self.updates_deps_box.append(self.updates_deps_list)
         self.updates_deps_box.set_visible(False)
         self.updates_sections_box.append(self.updates_deps_box)
@@ -4630,7 +4644,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         srch_bar.append(srch_lead)
 
         self.repo_search_entry = Gtk.Entry(
-            placeholder_text=_("Search apps or enter a GitHub repo"),
+            placeholder_text=_("Search apps or enter a GitHub repo link"),
             tooltip_text=_(
                 "Search APT, Flatpak, or Snap apps\nor enter a GitHub repo (owner/repo, HTTPS or SSH link)"
             ),
@@ -7343,6 +7357,42 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         else:
             self.updates_apply_btn.remove_css_class("suggested-action")
         self.updates_apply_btn.set_sensitive((not self.busy) and has_selection)
+
+        if self.updates_loaded:
+            upd_mod = _get_upd()
+            app_uids = [upd_mod.update_item_uid(it) for it in self.updates_items if it.is_app]
+            dep_uids = [upd_mod.update_item_uid(it) for it in self.updates_items if not it.is_app]
+            has_both = bool(app_uids and dep_uids)
+            for btn, uids in (
+                (self.updates_apps_toggle_btn, app_uids),
+                (self.updates_deps_toggle_btn, dep_uids),
+            ):
+                show = bool(uids) and (len(uids) > 1 or has_both)
+                btn.set_visible(show)
+                if show:
+                    all_sel = all(uid in self.updates_selected for uid in uids)
+                    btn.set_label(_("Deselect All") if all_sel else _("Select All"))
+        else:
+            self.updates_apps_toggle_btn.set_visible(False)
+            self.updates_deps_toggle_btn.set_visible(False)
+
+    def _on_updates_section_toggle_clicked(self, _btn: Gtk.Button, is_app: bool) -> None:
+        if self.busy or not self.updates_loaded:
+            return
+        upd_mod = _get_upd()
+        target_uids = [upd_mod.update_item_uid(it) for it in self.updates_items if bool(it.is_app) == is_app]
+        if not target_uids:
+            return
+        select_all = not all(uid in self.updates_selected for uid in target_uids)
+        if select_all:
+            self.updates_selected.update(target_uids)
+        else:
+            self.updates_selected.difference_update(target_uids)
+        for uid in target_uids:
+            chk = self._updates_checks.get(uid)
+            if chk is not None and chk.get_active() != select_all:
+                chk.set_active(select_all)
+        self._update_updates_action_bar()
 
     def _on_update_check_toggled(self, chk: Gtk.CheckButton, uid: str) -> None:
         if chk.get_active():

@@ -1791,8 +1791,8 @@ msgstr "지원되지 않는 패키지 형식입니다"
 msgid "Shortcuts"
 msgstr "바로 가기"
 
-msgid "Search apps or enter a GitHub repo"
-msgstr "앱 검색 또는 GitHub 저장소 입력"
+msgid "Search apps or enter a GitHub repo link"
+msgstr "앱 검색 또는 GitHub 저장소 링크 입력"
 
 msgid ""
 "Search APT, Flatpak, or Snap apps\n"

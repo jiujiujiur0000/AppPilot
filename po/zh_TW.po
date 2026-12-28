@@ -1803,8 +1803,8 @@ msgstr "不支援的套件類型"
 msgid "Shortcuts"
 msgstr "捷徑"
 
-msgid "Search apps or enter a GitHub repo"
-msgstr "搜尋應用程式，或輸入 GitHub 儲存庫"
+msgid "Search apps or enter a GitHub repo link"
+msgstr "搜尋應用程式，或輸入 GitHub 儲存庫連結"
 
 msgid ""
 "Search APT, Flatpak, or Snap apps\n"
