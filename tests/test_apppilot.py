@@ -6335,11 +6335,13 @@ class TestGitHubReleases(unittest.TestCase):
         edge_markup = gui.markdown_to_pango(edge)
         ok2, _a2, _p2, _ac2 = Pango.parse_markup(edge_markup, -1, "\x00")
         self.assertTrue(ok2)
-        # Gtk.Label accepts the full markup including <a href="..."> without dropping links
-        lbl = gui.Gtk.Label()
-        lbl.set_markup(markup)
-        self.assertIn("1.9.3...1.9.4", lbl.get_text())
-        self.assertNotIn("**", lbl.get_text().replace("**literal**", ""))
+        # Gtk.Label accepts the full markup including <a href="..."> without dropping links.
+        # Guarded on display availability because GTK4 segfaults instantiating widgets with no display server.
+        if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
+            lbl = gui.Gtk.Label()
+            lbl.set_markup(markup)
+            self.assertIn("1.9.3...1.9.4", lbl.get_text())
+            self.assertNotIn("**", lbl.get_text().replace("**literal**", ""))
 
         # GFM tables, <br> breaks, and nested badge links render cleanly without exposing raw pipes or SVG URLs.
         tbl_md = (
