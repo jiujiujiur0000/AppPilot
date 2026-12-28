@@ -14,6 +14,10 @@
   <code>.deb</code>, <code>APT</code>, <code>AppImage</code>, <code>Flatpak</code>, <code>Snap</code>, <code>GitHub Releases</code>를 지원합니다.
 </p>
 
+<p align="center">
+  <img src="docs/screenshot-home.png" width="760" alt="AppPilot 홈 화면" />
+</p>
+
 ---
 
 ## 기능

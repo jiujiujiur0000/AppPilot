@@ -14,6 +14,10 @@
   Поддерживает <code>.deb</code>, <code>APT</code>, <code>AppImage</code>, <code>Flatpak</code>, <code>Snap</code> и <code>GitHub Releases</code>.
 </p>
 
+<p align="center">
+  <img src="docs/screenshot-home.png" width="760" alt="Главный экран AppPilot" />
+</p>
+
 ---
 
 ## Возможности

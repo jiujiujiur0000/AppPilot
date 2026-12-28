@@ -14,6 +14,10 @@
   Prend en charge <code>.deb</code>, <code>APT</code>, <code>AppImage</code>, <code>Flatpak</code>, <code>Snap</code> et <code>GitHub Releases</code>.
 </p>
 
+<p align="center">
+  <img src="docs/screenshot-home.png" width="760" alt="Écran d'accueil d'AppPilot" />
+</p>
+
 ---
 
 ## Fonctionnalités

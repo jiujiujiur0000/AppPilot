@@ -14,6 +14,10 @@
   <code>.deb</code>、<code>APT</code>、<code>AppImage</code>、<code>Flatpak</code>、<code>Snap</code>、<code>GitHub Releases</code> に対応。
 </p>
 
+<p align="center">
+  <img src="docs/screenshot-home.png" width="760" alt="AppPilot ホーム画面" />
+</p>
+
 ---
 
 ## 機能

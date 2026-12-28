@@ -14,6 +14,10 @@
   支援 <code>.deb</code>、<code>APT</code>、<code>AppImage</code>、<code>Flatpak</code>、<code>Snap</code> 與 <code>GitHub Releases</code>。
 </p>
 
+<p align="center">
+  <img src="docs/screenshot-home.png" width="760" alt="AppPilot 主畫面" />
+</p>
+
 ---
 
 ## 功能

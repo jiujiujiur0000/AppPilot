@@ -14,6 +14,10 @@
   Supports <code>.deb</code>, <code>APT</code>, <code>AppImage</code>, <code>Flatpak</code>, <code>Snap</code>, and <code>GitHub Releases</code>.
 </p>
 
+<p align="center">
+  <img src="docs/screenshot-home.png" width="760" alt="AppPilot home screen" />
+</p>
+
 ---
 
 ## Features
