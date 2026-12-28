@@ -258,10 +258,13 @@ def _is_safe_http_url(url: str) -> bool:
     return parsed.scheme in ("http", "https") and bool(parsed.netloc)
 
 
+_MD_URL_EXPR = r"(?:[^()\s]+|\([^()\s]*\))+"
 _MD_INLINE_TOKEN_RE = re.compile(
     r"`(?P<code>[^`]+)`"
-    r"|!\[(?P<img_alt>[^\]]*)\]\((?P<img_url>[^)\s]+)(?:\s+\"[^\"]*\")?\)"
-    r"|\[(?P<link_text>[^\]]+)\]\((?P<link_url>[^)\s]+)(?:\s+\"[^\"]*\")?\)"
+    r"|(?P<br><[bB][rR]\s*/?>)"
+    rf"|\[!\[(?P<badge_alt>[^\]]*)\]\((?P<badge_img>{_MD_URL_EXPR})(?:\s+\"[^\"]*\")?\)\]\((?P<badge_url>{_MD_URL_EXPR})(?:\s+\"[^\"]*\")?\)"
+    rf"|!\[(?P<img_alt>[^\]]*)\]\((?P<img_url>{_MD_URL_EXPR})(?:\s+\"[^\"]*\")?\)"
+    rf"|\[(?P<link_text>[^\]]+)\]\((?P<link_url>{_MD_URL_EXPR})(?:\s+\"[^\"]*\")?\)"
     r"|(?P<auto_url>https?://[^\s<>\[\]()]+)"
     r"|\*\*\*(?P<bi>.+?)\*\*\*"
     r"|\*\*(?P<b1>.+?)\*\*"
@@ -285,15 +288,43 @@ def _md_inline_to_pango(text: str, *, allow_links: bool = True) -> str:
     pattern = _MD_INLINE_TOKEN_RE if allow_links else _MD_INLINE_NO_LINKS_RE
     parts: list[str] = []
     pos = 0
+    prev_badge_url = ""
     for m in pattern.finditer(text):
-        if m.start() > pos:
-            parts.append(esc(text[pos : m.start()]))
+        gap = text[pos : m.start()]
+        if gap:
+            parts.append(esc(gap))
+            if gap.strip():
+                prev_badge_url = ""
         pos = m.end()
         code = m.group("code")
         if code is not None:
+            prev_badge_url = ""
             parts.append(f"<tt>{esc(code)}</tt>")
             continue
         if allow_links:
+            if m.group("br") is not None:
+                prev_badge_url = ""
+                parts.append("\n")
+                continue
+            badge_url = m.group("badge_url")
+            if badge_url is not None:
+                badge_img = m.group("badge_img") or ""
+                if (
+                    prev_badge_url
+                    and badge_url == prev_badge_url
+                    and badge_img.startswith("https://img.shields.io/")
+                ):
+                    if parts and parts[-1] == " ":
+                        parts.pop()
+                    continue
+                alt = (m.group("badge_alt") or "").strip() or badge_url
+                if _is_safe_http_url(badge_url):
+                    parts.append(f'<a href="{esc(badge_url)}">{esc(alt)}</a>')
+                else:
+                    parts.append(esc(alt))
+                prev_badge_url = badge_url
+                continue
+            prev_badge_url = ""
             img_url = m.group("img_url")
             if img_url is not None:
                 alt = m.group("img_alt") or img_url
@@ -340,12 +371,254 @@ def _md_inline_to_pango(text: str, *, allow_links: bool = True) -> str:
     return "".join(parts)
 
 
+_MD_TABLE_SEP_RE = re.compile(
+    r"^\s*(?:\|\s*:?-{3,}:?\s*\|?|:?-{3,}:?\s*\|\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?)\s*$"
+)
+_MD_TABLE_BR_RE = re.compile(r"<[bB][rR]\s*/?>")
+
+
+def _is_md_table_sep(line: str) -> bool:
+    if "-" not in line or "|" not in line:
+        return False
+    cells = _split_md_table_row(line)
+    return bool(cells) and all(re.fullmatch(r":?-{3,}:?", c) for c in cells)
+
+
+def _split_md_table_row(line: str) -> list[str]:
+    inner = line.strip()
+    if inner.startswith("|"):
+        inner = inner[1:]
+    if inner.endswith("|") and not inner.endswith(r"\|"):
+        inner = inner[:-1]
+    parts = re.split(r"(?<!\\)\|", inner)
+    return [p.replace(r"\|", "|").strip() for p in parts]
+
+
+def _render_md_table(headers: list[str], rows: list[list[str]]) -> list[str]:
+    n_cols = len(headers)
+    block: list[str] = []
+    header_parts = [esc(h) for h in headers if h]
+    if header_parts:
+        block.append(f'<span size="small" alpha="60%">{"  ·  ".join(header_parts)}</span>')
+    has_multiline = any(
+        any(_MD_TABLE_BR_RE.search(cell) for cell in row)
+        for row in rows
+    )
+    if n_cols == 2:
+        for r_idx, row in enumerate(rows):
+            c0 = row[0] if len(row) > 0 else ""
+            c1 = row[1] if len(row) > 1 else ""
+            c0_markup = _md_inline_to_pango(_MD_TABLE_BR_RE.sub(" ", c0).strip())
+            if has_multiline:
+                if r_idx > 0 and block and block[-1] != "":
+                    block.append("")
+                if c0_markup:
+                    block.append(f"<b>{c0_markup}</b>")
+                for sub_raw in _MD_TABLE_BR_RE.split(c1):
+                    sub = sub_raw.strip()
+                    if sub:
+                        block.append(f"  {_md_inline_to_pango(sub)}")
+            else:
+                c1_markup = _md_inline_to_pango(c1.strip())
+                if c0_markup and c1_markup:
+                    block.append(f"• <b>{c0_markup}</b>: {c1_markup}")
+                elif c0_markup or c1_markup:
+                    block.append(f"• {c0_markup or c1_markup}")
+    else:
+        for row in rows:
+            rendered_cells: list[str] = []
+            for idx in range(n_cols):
+                raw_cell = row[idx] if idx < len(row) else ""
+                flat = " ".join(s.strip() for s in _MD_TABLE_BR_RE.split(raw_cell) if s.strip())
+                if not flat:
+                    continue
+                cell_markup = _md_inline_to_pango(flat)
+                rendered_cells.append(f"<b>{cell_markup}</b>" if idx == 0 else cell_markup)
+            if rendered_cells:
+                block.append(f"• {'  ·  '.join(rendered_cells)}")
+    return block
+
+
+_MD_BADGE_LINK_RE = re.compile(
+    rf"\[!\[(?P<badge_alt>[^\]]*)\]\((?P<badge_img>{_MD_URL_EXPR})(?:\s+\"[^\"]*\")?\)\]\((?P<badge_url>{_MD_URL_EXPR})(?:\s+\"[^\"]*\")?\)"
+)
+_MD_MAX_WIDGET_TABLES = 8
+_MD_MAX_TABLE_ROWS = 60
+_MD_MAX_TABLE_COLS = 8
+
+
+def _parse_md_table_aligns(sep_cells: list[str]) -> list[str]:
+    aligns: list[str] = []
+    for c in sep_cells:
+        if c.startswith(":") and c.endswith(":"):
+            aligns.append("center")
+        elif c.endswith(":"):
+            aligns.append("end")
+        else:
+            aligns.append("start")
+    return aligns
+
+
+def _strip_leading_row_label(label: str, row_prefix: str) -> str:
+    """Strip a redundant platform/row prefix from a badge label (e.g. 'Linux DEB x64' -> 'DEB x64')."""
+    clean_lbl = (label or "").strip()
+    prefix = re.sub(r"[`*_~]+", "", (row_prefix or "").strip()).strip()
+    if not clean_lbl or not prefix:
+        return clean_lbl
+    candidates = [prefix]
+    first_tok = prefix.split()[0]
+    if first_tok != prefix and len(first_tok) >= 2:
+        candidates.append(first_tok)
+    low_lbl = clean_lbl.lower()
+    for cand in candidates:
+        low_c = cand.lower()
+        if low_lbl.startswith(low_c) and len(clean_lbl) > len(cand) and clean_lbl[len(cand)].isspace():
+            rest = clean_lbl[len(cand) :].strip()
+            if rest:
+                return rest
+    return clean_lbl
+
+
+def _extract_badge_line_parts(
+    raw_line: str,
+    asset_downloads: dict[str, int] | None = None,
+    *,
+    strip_prefix: str = "",
+) -> list[tuple[str, str, str]] | None:
+    """Parse a table cell line containing badge links into [('badge'|'text'|'count', label, url)].
+
+    Returns None when the line has no badge link so callers can render plain Pango markup instead.
+    """
+    matches = list(_MD_BADGE_LINK_RE.finditer(raw_line))
+    if not matches:
+        return None
+    parts: list[tuple[str, str, str]] = []
+    pos = 0
+    prev_badge_url = ""
+    for m in matches:
+        gap = raw_line[pos : m.start()].strip()
+        if gap:
+            parts.append(("text", gap, ""))
+            prev_badge_url = ""
+        pos = m.end()
+        badge_url = m.group("badge_url") or ""
+        badge_img = m.group("badge_img") or ""
+        if (
+            prev_badge_url
+            and badge_url == prev_badge_url
+            and badge_img.startswith("https://img.shields.io/")
+        ):
+            if asset_downloads and badge_img.startswith("https://img.shields.io/github/downloads/"):
+                fname = urllib.parse.unquote(urllib.parse.urlparse(badge_url).path.rsplit("/", 1)[-1])
+                cnt = asset_downloads.get(fname)
+                if cnt is not None:
+                    parts.append(("count", str(cnt), ""))
+            continue
+        alt = (m.group("badge_alt") or "").strip() or badge_url
+        if strip_prefix:
+            alt = _strip_leading_row_label(alt, strip_prefix)
+        parts.append(("badge", alt, badge_url if _is_safe_http_url(badge_url) else ""))
+        prev_badge_url = badge_url
+    tail = raw_line[pos:].strip()
+    if tail:
+        parts.append(("text", tail, ""))
+    return parts or None
+
+
+def markdown_to_blocks(md_text: str) -> list[tuple[str, object]]:
+    """Split GitHub Release Markdown into 'pango', 'table', and 'code' blocks."""
+    if not md_text:
+        return []
+    text = md_text.replace("\r\n", "\n").replace("\r", "\n")
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)
+    lines = text.split("\n")
+    blocks: list[tuple[str, object]] = []
+    md_buf: list[str] = []
+    in_code = False
+    fence_char = ""
+    fence_lang = ""
+    code_lines: list[str] = []
+    table_count = 0
+
+    def _flush_md() -> None:
+        while md_buf and not md_buf[0].strip():
+            md_buf.pop(0)
+        while md_buf and not md_buf[-1].strip():
+            md_buf.pop()
+        if md_buf:
+            blocks.append(("pango", markdown_to_pango("\n".join(md_buf))))
+            md_buf.clear()
+
+    i = 0
+    while i < len(lines):
+        raw_line = lines[i]
+        stripped = raw_line.strip()
+        fence_match = re.match(r"^(`{3,}|~{3,})", stripped)
+        if in_code:
+            if fence_match and fence_match.group(1)[0] == fence_char:
+                blocks.append(("code", (fence_lang, "\n".join(code_lines))))
+                code_lines = []
+                in_code = False
+                fence_char = ""
+                fence_lang = ""
+            else:
+                code_lines.append(raw_line)
+            i += 1
+            continue
+        if fence_match:
+            _flush_md()
+            in_code = True
+            fence_char = fence_match.group(1)[0]
+            info = stripped[len(fence_match.group(1)) :].strip()
+            fence_lang = info.split()[0] if info else ""
+            code_lines = []
+            i += 1
+            continue
+        if (
+            table_count < _MD_MAX_WIDGET_TABLES
+            and "|" in raw_line
+            and i + 1 < len(lines)
+            and _is_md_table_sep(lines[i + 1])
+        ):
+            headers = _split_md_table_row(raw_line)
+            sep_cells = _split_md_table_row(lines[i + 1])
+            if 1 <= len(headers) <= _MD_MAX_TABLE_COLS and len(headers) == len(sep_cells):
+                j = i + 2
+                rows: list[list[str]] = []
+                while j < len(lines) and len(rows) <= _MD_MAX_TABLE_ROWS:
+                    cand = lines[j]
+                    cand_s = cand.strip()
+                    if (
+                        not cand_s
+                        or "|" not in cand
+                        or re.match(r"^(`{3,}|~{3,})", cand_s)
+                        or re.match(r"^#{1,6}\s+", cand)
+                        or re.fullmatch(r"(?:[-*_]\s*){3,}", cand_s)
+                    ):
+                        break
+                    rows.append(_split_md_table_row(cand))
+                    j += 1
+                if 1 <= len(rows) <= _MD_MAX_TABLE_ROWS:
+                    _flush_md()
+                    blocks.append(("table", (headers, _parse_md_table_aligns(sep_cells), rows)))
+                    table_count += 1
+                    i = j
+                    continue
+        md_buf.append(raw_line)
+        i += 1
+    if in_code and code_lines:
+        blocks.append(("code", (fence_lang, "\n".join(code_lines))))
+    _flush_md()
+    return blocks
+
+
 def markdown_to_pango(md_text: str) -> str:
     """Convert common GitHub Release Markdown to safe, dependency-free Pango markup."""
     if not md_text:
         return ""
     text = md_text.replace("\r\n", "\n").replace("\r", "\n")
     text = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)
+    lines = text.split("\n")
     out: list[str] = []
     in_code = False
     fence_char = ""
@@ -355,7 +628,10 @@ def markdown_to_pango(md_text: str) -> str:
         if out and out[-1] != "":
             out.append("")
 
-    for raw_line in text.split("\n"):
+    i = 0
+    while i < len(lines):
+        raw_line = lines[i]
+        i += 1
         stripped = raw_line.strip()
         fence_match = re.match(r"^(`{3,}|~{3,})", stripped)
         if in_code:
@@ -375,6 +651,31 @@ def markdown_to_pango(md_text: str) -> str:
         if not stripped:
             _push_blank()
             continue
+        if "|" in raw_line and i < len(lines) and _is_md_table_sep(lines[i]):
+            headers = _split_md_table_row(raw_line)
+            sep_cells = _split_md_table_row(lines[i])
+            if headers and len(headers) == len(sep_cells):
+                i += 1
+                rows: list[list[str]] = []
+                while i < len(lines):
+                    cand = lines[i]
+                    cand_s = cand.strip()
+                    if (
+                        not cand_s
+                        or "|" not in cand
+                        or re.match(r"^(`{3,}|~{3,})", cand_s)
+                        or re.match(r"^#{1,6}\s+", cand)
+                        or re.fullmatch(r"(?:[-*_]\s*){3,}", cand_s)
+                    ):
+                        break
+                    rows.append(_split_md_table_row(cand))
+                    i += 1
+                if rows:
+                    _push_blank()
+                    out.extend(_render_md_table(headers, rows))
+                    _push_blank()
+                    continue
+                i -= 1
         if re.fullmatch(r"(?:[-*_]\s*){3,}", stripped):
             _push_blank()
             out.append('<span alpha="35%">────────────────────</span>')
@@ -631,6 +932,79 @@ THEME_SWATCH_CSS = """
 }
 .search-detail-desc-card {
     padding: 14px 16px;
+}
+row.version-upgrade-row .subtitle {
+    opacity: 1;
+}
+.md-table-frame {
+    border-radius: 8px;
+    border: 1px solid alpha(currentColor, 0.14);
+    background: transparent;
+}
+.md-table-cell {
+    padding: 7px 12px;
+    border-top: 1px solid alpha(currentColor, 0.10);
+}
+.md-table-cell.md-table-col-sep {
+    border-left: 1px solid alpha(currentColor, 0.10);
+}
+.md-table-cell.md-table-header {
+    border-top: none;
+    background: alpha(currentColor, 0.045);
+    font-weight: 600;
+}
+.md-badge-link {
+    min-height: 0;
+    padding: 3px 9px;
+    border-radius: 6px;
+    font-size: 0.86em;
+    font-weight: 500;
+    background: alpha(currentColor, 0.06);
+    box-shadow: inset 0 0 0 1px alpha(currentColor, 0.14);
+    transition: background-color 140ms ease, box-shadow 140ms ease;
+}
+.md-badge-link:hover {
+    background: alpha(@accent_color, 0.11);
+    box-shadow: inset 0 0 0 1px alpha(@accent_color, 0.45);
+}
+.md-badge-link:active {
+    background: alpha(@accent_color, 0.18);
+}
+.md-dl-count {
+    min-width: 30px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    font-size: 0.84em;
+    font-weight: 500;
+    background: alpha(currentColor, 0.04);
+    box-shadow: inset 0 0 0 1px alpha(currentColor, 0.14);
+    color: alpha(currentColor, 0.72);
+}
+.md-code-block {
+    border-radius: 8px;
+    background: alpha(currentColor, 0.045);
+    box-shadow: inset 0 0 0 1px alpha(currentColor, 0.11);
+}
+.md-code-header {
+    padding: 4px 6px 4px 12px;
+    border-bottom: 1px solid alpha(currentColor, 0.08);
+}
+.md-code-copy-btn {
+    min-width: 24px;
+    min-height: 24px;
+    padding: 2px;
+    border-radius: 6px;
+}
+.md-code-copy-btn:hover {
+    background: alpha(currentColor, 0.08);
+}
+.md-code-copy-btn.copied {
+    color: @success_color;
+}
+.md-code-label {
+    padding: 9px 12px;
+    font-family: monospace;
+    font-size: 0.9em;
 }
 .screenshot-thumb-btn {
     padding: 0;
@@ -3285,6 +3659,9 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.last_targets: list[str] = []
         self.last_rc: int | None = None
         self._action_queue: list[tuple[str, object]] = []
+        self._update_queue_total: int = 0
+        self._update_queue_done: int = 0
+        self._update_queue_labels: dict[str, str] = {}
         self._flatpak_setup_done_needs_relogin = False
         self._exec_owner_page: str = ""
         self._log_reveal_requested = False
@@ -5969,6 +6346,13 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             lambda _lbl, uri: (self._open_safe_url(uri), True)[1],
         )
         desc_card.append(self.search_detail_desc_label)
+        self.search_detail_desc_blocks = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            spacing=10,
+        )
+        self.search_detail_desc_blocks.set_visible(False)
+        desc_card.append(self.search_detail_desc_blocks)
+        self._search_detail_desc_render_key: tuple[bool, str, tuple[tuple[str, int], ...]] | None = None
         self.search_detail_desc_group.add(desc_card)
         self.search_detail_desc_group.set_visible(False)
         content.append(self.search_detail_desc_group)
@@ -6324,6 +6708,42 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             row.set_subtitle(esc(clean))
         return bool(clean)
 
+    @staticmethod
+    def _accent_text_hex() -> str:
+        sm = Adw.StyleManager.get_default()
+        is_dark = bool(sm.get_dark())
+        if hasattr(sm, "get_accent_color_rgba"):
+            try:
+                rgba = sm.get_accent_color_rgba()
+                if is_dark:
+                    r = round((rgba.red + (1.0 - rgba.red) * 0.30) * 255)
+                    g = round((rgba.green + (1.0 - rgba.green) * 0.30) * 255)
+                    b = round((rgba.blue + (1.0 - rgba.blue) * 0.30) * 255)
+                else:
+                    r = round(rgba.red * 0.88 * 255)
+                    g = round(rgba.green * 0.88 * 255)
+                    b = round(rgba.blue * 0.88 * 255)
+                return f"#{max(0, min(255, r)):02x}{max(0, min(255, g)):02x}{max(0, min(255, b)):02x}"
+            except (AttributeError, TypeError):
+                pass
+        return "#ff8a5b" if is_dark else "#d94816"
+
+    def _set_detail_version_row(self, old_ver: str, new_ver: str, fallback: str) -> bool:
+        old_c = (old_ver or "").strip()
+        new_c = (new_ver or "").strip()
+        if old_c and new_c:
+            accent = self._accent_text_hex()
+            markup = (
+                f'<span alpha="62%">{esc(old_c)} → </span>'
+                f'<span weight="bold" foreground="{accent}">{esc(new_c)}</span>'
+            )
+            self.search_detail_row_version.add_css_class("version-upgrade-row")
+            self.search_detail_row_version.set_visible(True)
+            self.search_detail_row_version.set_subtitle(markup)
+            return True
+        self.search_detail_row_version.remove_css_class("version-upgrade-row")
+        return self._set_detail_info_row(self.search_detail_row_version, fallback)
+
     def _render_search_detail(self) -> None:
         item = self._search_detail_item
         if item is None:
@@ -6417,16 +6837,20 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         inst_ver = inst_app.version if (inst_app and inst_app.version != _("Unknown")) else ""
         inst_disk = inst_app.installed_size if (inst_app and inst_app.installed_size != _("Unknown")) else ""
         version = (details.version if details else "") or inst_ver or item.version
+        ver_old = ""
+        ver_new = ""
         if upd_item is not None:
             if upd_item.current_version and upd_item.new_version:
                 cur_disp = _format_display_version(upd_item.current_version)
                 new_disp = _format_display_version(upd_item.new_version)
                 if cur_disp == new_disp and upd_item.current_version != upd_item.new_version:
                     cur_disp, new_disp = upd_item.current_version, upd_item.new_version
+                ver_old, ver_new = cur_disp, new_disp
                 version = f"{cur_disp} → {new_disp}"
             elif upd_item.new_version:
                 version = _format_display_version(upd_item.new_version)
         elif item.pkg_kind == "github" and gh_state == "update" and inst_ver and version:
+            ver_old, ver_new = inst_ver, version
             version = f"{inst_ver} → {version}"
         arch = (details.arch if details else "") or (inst_app.arch if inst_app else "")
         dl_sz = (details.download_size if details else "") or (upd_item.size_text if upd_item is not None else "")
@@ -6519,7 +6943,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         release_date_val = (details.release_date if details else "") or cached_gh_pub
         any_info = False
         any_info |= self._set_detail_info_row(self.search_detail_row_pkg_id, pkg_id_val)
-        any_info |= self._set_detail_info_row(self.search_detail_row_version, version)
+        any_info |= self._set_detail_version_row(ver_old, ver_new, version)
         any_info |= self._set_detail_info_row(self.search_detail_row_released, release_date_val)
         any_info |= self._set_detail_info_row(self.search_detail_row_arch, arch)
         any_info |= self._set_detail_info_row(self.search_detail_row_size, size_text)
@@ -6537,8 +6961,264 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._sync_search_detail_screenshots(item, details)
         desc = details.description.strip() if details and details.description else ""
         is_gh = item.pkg_kind == "github"
+        gh_dl_counts: dict[str, int] = {}
+        if is_gh:
+            gh_pair = self._github_search_assets.get(item.package)
+            if gh_pair is not None and gh_pair[0].asset_downloads:
+                gh_dl_counts = gh_pair[0].asset_downloads
+            elif gh_binding is not None and isinstance(gh_binding.cached_release, dict):
+                raw_dl = gh_binding.cached_release.get("asset_downloads")
+                if isinstance(raw_dl, dict):
+                    gh_dl_counts = {
+                        str(k): int(v)
+                        for k, v in raw_dl.items()
+                        if isinstance(v, int) and not isinstance(v, bool) and v >= 0
+                    }
         self.search_detail_desc_group.set_title(_("Release Notes") if is_gh else _("Details"))
-        if desc and is_gh:
+        self._render_search_detail_description(desc, is_gh, asset_downloads=gh_dl_counts)
+
+    def _make_md_pango_label(self, markup: str, fallback: str = "", *, xalign: float = 0.0) -> Gtk.Label:
+        lbl = Gtk.Label(
+            xalign=xalign,
+            wrap=True,
+            wrap_mode=Pango.WrapMode.WORD_CHAR,
+            selectable=True,
+        )
+        lbl.connect("activate-link", lambda _lbl, uri: (self._open_safe_url(uri), True)[1])
+        try:
+            pango_check = re.sub(r'<a href="[^"]*">', "<u>", markup).replace("</a>", "</u>")
+            ok, _attrs, _plain, _accel = Pango.parse_markup(pango_check, -1, "\x00")
+        except GLib.Error:
+            ok = False
+        if ok:
+            lbl.set_markup(markup)
+        else:
+            lbl.set_text(fallback or markup)
+        return lbl
+
+    def _build_md_table_widget(
+        self,
+        headers: list[str],
+        aligns: list[str],
+        rows: list[list[str]],
+        asset_downloads: dict[str, int] | None = None,
+    ) -> Gtk.Widget:
+        align_map = {"start": (0.0, Gtk.Align.START), "center": (0.5, Gtk.Align.CENTER), "end": (1.0, Gtk.Align.END)}
+        grid = Gtk.Grid(hexpand=True)
+        n_cols = len(headers)
+
+        def _attach_cell(widget: Gtk.Widget, col: int, row_idx: int, *, is_header: bool) -> None:
+            cell = Gtk.Box(
+                orientation=Gtk.Orientation.VERTICAL,
+                spacing=4,
+                valign=Gtk.Align.FILL,
+                hexpand=(col == n_cols - 1 or n_cols > 2),
+            )
+            cell.add_css_class("md-table-cell")
+            if col > 0:
+                cell.add_css_class("md-table-col-sep")
+            if is_header:
+                cell.add_css_class("md-table-header")
+            cell.append(widget)
+            grid.attach(cell, col, row_idx, 1, 1)
+
+        for col, raw_hdr in enumerate(headers):
+            xalign, halign = align_map.get(aligns[col] if col < len(aligns) else "start", (0.0, Gtk.Align.START))
+            hdr_lbl = self._make_md_pango_label(
+                _md_inline_to_pango(_MD_TABLE_BR_RE.sub(" ", raw_hdr).strip()),
+                raw_hdr,
+                xalign=xalign,
+            )
+            hdr_lbl.set_halign(halign)
+            hdr_lbl.set_valign(Gtk.Align.CENTER)
+            _attach_cell(hdr_lbl, col, 0, is_header=True)
+
+        for r_idx, row in enumerate(rows, start=1):
+            row_label_prefix = (
+                " ".join(s.strip() for s in _MD_TABLE_BR_RE.split(row[0]) if s.strip())
+                if (n_cols >= 2 and row)
+                else ""
+            )
+            for col in range(n_cols):
+                raw_cell = row[col] if col < len(row) else ""
+                xalign, halign = align_map.get(aligns[col] if col < len(aligns) else "start", (0.0, Gtk.Align.START))
+                sub_lines = [s.strip() for s in _MD_TABLE_BR_RE.split(raw_cell) if s.strip()]
+                cell_body = Gtk.Box(
+                    orientation=Gtk.Orientation.VERTICAL,
+                    spacing=5,
+                    valign=Gtk.Align.CENTER,
+                    vexpand=True,
+                )
+                for sub in sub_lines:
+                    parts = _extract_badge_line_parts(
+                        sub,
+                        asset_downloads=asset_downloads,
+                        strip_prefix=(row_label_prefix if col > 0 else ""),
+                    )
+                    if parts is not None:
+                        line_box = Gtk.Box(
+                            orientation=Gtk.Orientation.HORIZONTAL,
+                            spacing=6,
+                            halign=halign,
+                            valign=Gtk.Align.CENTER,
+                        )
+                        for kind, text, url in parts:
+                            if kind == "badge":
+                                if url:
+                                    btn = Gtk.Button(label=text, valign=Gtk.Align.CENTER)
+                                    btn.add_css_class("md-badge-link")
+                                    btn.set_tooltip_text(url)
+                                    btn.connect("clicked", lambda _b, u=url: self._open_safe_url(u))
+                                    line_box.append(btn)
+                                else:
+                                    tag = Gtk.Label(label=text, valign=Gtk.Align.CENTER)
+                                    tag.add_css_class("caption")
+                                    tag.add_css_class("dim-label")
+                                    line_box.append(tag)
+                            elif kind == "count":
+                                cnt_lbl = Gtk.Label(label=text, xalign=0.5, valign=Gtk.Align.FILL)
+                                cnt_lbl.add_css_class("md-dl-count")
+                                cnt_lbl.add_css_class("numeric")
+                                cnt_lbl.set_tooltip_text(_("Downloads"))
+                                line_box.append(cnt_lbl)
+                            else:
+                                note_lbl = Gtk.Label(
+                                    label=text,
+                                    valign=Gtk.Align.CENTER,
+                                    wrap=True,
+                                    wrap_mode=Pango.WrapMode.WORD_CHAR,
+                                )
+                                note_lbl.add_css_class("caption")
+                                note_lbl.add_css_class("dim-label")
+                                line_box.append(note_lbl)
+                        cell_body.append(line_box)
+                    else:
+                        markup = _md_inline_to_pango(sub)
+                        if col == 0 and n_cols == 2 and len(sub_lines) == 1:
+                            markup = f"<b>{markup}</b>"
+                        lbl = self._make_md_pango_label(markup, sub, xalign=xalign)
+                        lbl.set_halign(halign)
+                        cell_body.append(lbl)
+                _attach_cell(cell_body, col, r_idx, is_header=False)
+
+        frame = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, overflow=Gtk.Overflow.HIDDEN)
+        frame.add_css_class("md-table-frame")
+        frame.append(grid)
+        if n_cols >= 4:
+            scroller = Gtk.ScrolledWindow(
+                hscrollbar_policy=Gtk.PolicyType.AUTOMATIC,
+                vscrollbar_policy=Gtk.PolicyType.NEVER,
+                propagate_natural_height=True,
+            )
+            scroller.set_child(frame)
+            return scroller
+        return frame
+
+    def _build_md_code_widget(self, lang: str, code_text: str) -> Gtk.Widget:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, overflow=Gtk.Overflow.HIDDEN)
+        box.add_css_class("md-code-block")
+
+        copy_btn = Gtk.Button(
+            icon_name="edit-copy-symbolic",
+            valign=Gtk.Align.CENTER,
+            halign=Gtk.Align.END,
+        )
+        copy_btn.add_css_class("flat")
+        copy_btn.add_css_class("md-code-copy-btn")
+
+        def _on_copy(btn: Gtk.Button) -> None:
+            display = btn.get_display()
+            if display is None:
+                return
+            display.get_clipboard().set(code_text)
+            btn.set_icon_name("emblem-ok-symbolic")
+            btn.add_css_class("copied")
+
+            def _reset() -> bool:
+                if btn.get_root() is not None:
+                    btn.set_icon_name("edit-copy-symbolic")
+                    btn.remove_css_class("copied")
+                return False
+
+            GLib.timeout_add(1400, _reset)
+
+        copy_btn.connect("clicked", _on_copy)
+
+        lbl = Gtk.Label(
+            label=code_text,
+            xalign=0,
+            selectable=True,
+            wrap=False,
+        )
+        lbl.add_css_class("md-code-label")
+        scroller = Gtk.ScrolledWindow(
+            hscrollbar_policy=Gtk.PolicyType.AUTOMATIC,
+            vscrollbar_policy=Gtk.PolicyType.NEVER,
+            propagate_natural_height=True,
+        )
+        scroller.set_child(lbl)
+
+        if lang:
+            hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            hdr.add_css_class("md-code-header")
+            lang_lbl = Gtk.Label(label=lang, xalign=0, hexpand=True, valign=Gtk.Align.CENTER)
+            lang_lbl.add_css_class("caption")
+            lang_lbl.add_css_class("dim-label")
+            hdr.append(lang_lbl)
+            hdr.append(copy_btn)
+            box.append(hdr)
+            box.append(scroller)
+        else:
+            overlay = Gtk.Overlay()
+            overlay.set_child(scroller)
+            copy_btn.set_valign(Gtk.Align.START)
+            copy_btn.set_margin_top(6)
+            copy_btn.set_margin_end(6)
+            overlay.add_overlay(copy_btn)
+            box.append(overlay)
+        return box
+
+    def _render_search_detail_description(
+        self,
+        desc: str,
+        is_gh: bool,
+        *,
+        asset_downloads: dict[str, int] | None = None,
+    ) -> None:
+        dl_sig = tuple(sorted((asset_downloads or {}).items()))
+        render_key = (is_gh, desc, dl_sig)
+        if render_key == self._search_detail_desc_render_key:
+            self.search_detail_desc_group.set_visible(bool(desc))
+            return
+        self._search_detail_desc_render_key = render_key
+
+        if not desc:
+            self.search_detail_desc_group.set_visible(False)
+            return
+
+        if is_gh:
+            blocks = markdown_to_blocks(desc)
+            has_rich = any(kind in ("table", "code") for kind, _data in blocks)
+            if has_rich:
+                while (child := self.search_detail_desc_blocks.get_first_child()) is not None:
+                    self.search_detail_desc_blocks.remove(child)
+                for kind, data in blocks:
+                    if kind == "pango":
+                        self.search_detail_desc_blocks.append(self._make_md_pango_label(str(data)))
+                    elif kind == "table":
+                        headers, aligns, rows = data  # type: ignore[misc]
+                        self.search_detail_desc_blocks.append(
+                            self._build_md_table_widget(headers, aligns, rows, asset_downloads=asset_downloads)
+                        )
+                    elif kind == "code":
+                        lang, code_text = data  # type: ignore[misc]
+                        self.search_detail_desc_blocks.append(
+                            self._build_md_code_widget(str(lang), str(code_text))
+                        )
+                self.search_detail_desc_label.set_visible(False)
+                self.search_detail_desc_blocks.set_visible(True)
+                self.search_detail_desc_group.set_visible(True)
+                return
             markup = markdown_to_pango(desc)
             try:
                 pango_check = re.sub(r'<a href="[^"]*">', "<u>", markup).replace("</a>", "</u>")
@@ -6551,7 +7231,10 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 self.search_detail_desc_label.set_text(desc)
         else:
             self.search_detail_desc_label.set_text(desc)
-        self.search_detail_desc_group.set_visible(bool(desc))
+
+        self.search_detail_desc_blocks.set_visible(False)
+        self.search_detail_desc_label.set_visible(True)
+        self.search_detail_desc_group.set_visible(True)
 
     def _update_screenshot_nav_buttons(self) -> None:
         n_pages = len(self._search_detail_ss_slides)
@@ -7551,24 +8234,30 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         title_lbl.add_css_class("heading")
         text_col.append(title_lbl)
 
-        sub_parts: list[str] = []
+        sub_prefix_parts: list[str] = []
         if item.size_text:
-            sub_parts.append(item.size_text)
+            sub_prefix_parts.append(item.size_text)
+        sub_lbl = Gtk.Label(
+            xalign=0,
+            ellipsize=Pango.EllipsizeMode.END,
+        )
+        sub_lbl.add_css_class("caption")
         if item.current_version and item.new_version:
             cur_disp = _format_display_version(item.current_version)
             new_disp = _format_display_version(item.new_version)
             if cur_disp == new_disp and item.current_version != item.new_version:
                 cur_disp, new_disp = item.current_version, item.new_version
-            sub_parts.append(f"{cur_disp} → {new_disp}")
-        elif item.new_version:
-            sub_parts.append(_format_display_version(item.new_version))
-        sub_lbl = Gtk.Label(
-            label="  ·  ".join(sub_parts),
-            xalign=0,
-            ellipsize=Pango.EllipsizeMode.END,
-        )
-        sub_lbl.add_css_class("caption")
-        sub_lbl.add_css_class("dim-label")
+            prefix_txt = "  ·  ".join([*sub_prefix_parts, f"{cur_disp} →"])
+            accent = self._accent_text_hex()
+            sub_lbl.set_markup(
+                f'<span alpha="62%">{esc(prefix_txt)} </span>'
+                f'<span weight="bold" foreground="{accent}">{esc(new_disp)}</span>'
+            )
+        else:
+            if item.new_version:
+                sub_prefix_parts.append(_format_display_version(item.new_version))
+            sub_lbl.set_text("  ·  ".join(sub_prefix_parts))
+            sub_lbl.add_css_class("dim-label")
         raw_tip = (
             f"{item.package}: {item.current_version} → {item.new_version}"
             if item.current_version
@@ -7646,6 +8335,18 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                     self._update_dialog_title(_("{count} apps").format(count=len(selected))),
                     defer=first_priv,
                 )
+        if len(queue) > 1:
+            self._update_queue_total = len(queue)
+            self._update_queue_done = 0
+            self._update_queue_labels = {
+                it.package: (it.name or it.package)
+                for it in selected
+                if it.pkg_kind == "github"
+            }
+        else:
+            self._update_queue_total = 0
+            self._update_queue_done = 0
+            self._update_queue_labels = {}
         self._action_queue = queue
         self._dispatch_next_queued_action(clear_log=True)
 
@@ -11712,12 +12413,37 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                     defer=first_priv,
                 )
         self._action_queue = queue
+        self._update_queue_total = 0
+        self._update_queue_done = 0
+        self._update_queue_labels = {}
         self._dispatch_next_queued_action(clear_log=True)
+
+    def _queued_update_step_title(self, act: str, payload: object, step: int, total: int) -> str:
+        if act == "github-update" and isinstance(payload, str):
+            name = self._update_queue_labels.get(payload) or payload.rsplit("/", 1)[-1]
+            return f"{self._update_dialog_title(name)} ({step}/{total})"
+        if act in ("flatpak-user-update", "flatpak-update"):
+            return f"{self._update_dialog_title('Flatpak')} ({step}/{total})"
+        if act == "snap-update":
+            return f"{self._update_dialog_title('Snap')} ({step}/{total})"
+        if act == "apt-upgrade":
+            return f"{self._update_dialog_title('APT')} ({step}/{total})"
+        return ""
 
     def _dispatch_next_queued_action(self, *, clear_log: bool = False) -> bool:
         if not self._action_queue:
             return False
         act, payload = self._action_queue.pop(0)
+        if self._update_queue_total > 1 and act != "github-deb-install":
+            self._update_queue_done += 1
+            step_title = self._queued_update_step_title(
+                act, payload, self._update_queue_done, self._update_queue_total
+            )
+            if step_title:
+                if self._progress_dialog is not None:
+                    self._open_progress_dialog(step_title)
+                elif self._pending_progress_dialog_title:
+                    self._pending_progress_dialog_title = step_title
         self._preserve_next_log = not clear_log
         if act == "appimage-remove":
             self._run_appimage_uninstall(payload)  # type: ignore[arg-type]
@@ -12113,29 +12839,6 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._finish_timer_id = GLib.timeout_add(16, tick)
 
     def _on_action_finished(self, rc: int) -> bool:
-        if rc == 0 and self._action_queue:
-            self._dispatch_next_queued_action()
-            return False
-
-        self._action_queue = [] if rc != 0 else self._action_queue
-        self._active_action_seq += 1
-        for orphan_dlg in (self._active_debconf_dialog, self._active_conffile_dialog):
-            if orphan_dlg is not None:
-                try:
-                    orphan_dlg.force_close()
-                except (GLib.Error, AttributeError):
-                    pass
-        self._active_debconf_dialog = None
-        self._active_conffile_dialog = None
-        self.conffile_prompt_open = False
-
-        self._set_busy(False)
-        self._awaiting_priv_auth = False
-        self._helper_started = False
-        self._helper_from_auth = False
-        self.last_rc = rc
-        was_cancelled = self._cancel_requested and rc != 0
-        self._cancel_requested = False
         if rc == 0 and self.last_action in ("remove", "purge") and self._github_live_deb_versions:
             for tgt in self.last_targets:
                 self._github_live_deb_versions.pop(tgt.lower(), None)
@@ -12158,6 +12861,33 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self._pending_github_binding = None
         else:
             was_gh_deb = False
+
+        if rc == 0 and self._action_queue:
+            self._dispatch_next_queued_action()
+            return False
+
+        self._action_queue = [] if rc != 0 else self._action_queue
+        self._update_queue_total = 0
+        self._update_queue_done = 0
+        self._update_queue_labels = {}
+        self._active_action_seq += 1
+        for orphan_dlg in (self._active_debconf_dialog, self._active_conffile_dialog):
+            if orphan_dlg is not None:
+                try:
+                    orphan_dlg.force_close()
+                except (GLib.Error, AttributeError):
+                    pass
+        self._active_debconf_dialog = None
+        self._active_conffile_dialog = None
+        self.conffile_prompt_open = False
+
+        self._set_busy(False)
+        self._awaiting_priv_auth = False
+        self._helper_started = False
+        self._helper_from_auth = False
+        self.last_rc = rc
+        was_cancelled = self._cancel_requested and rc != 0
+        self._cancel_requested = False
         if rc == 0 and not self._is_batch() and self.last_action in (
             "install",
             "reinstall",

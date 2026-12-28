@@ -5983,6 +5983,18 @@ class TestGitHubReleases(unittest.TestCase):
                 self.assertEqual(recovered.not_found_count, 0)
                 self.assertEqual(recovered.next_check_after, 0.0)
 
+                # Stale cache with shields.io download badges and empty asset_downloads bypasses ETag once.
+                stale_cache = upd._release_to_cache_dict(rel)
+                stale_cache["body"] = "![dl](https://img.shields.io/github/downloads/acme/demo/v2/a.deb)"
+                stale_cache["asset_downloads"] = {}
+                recovered.etag = '"stale-etag"'
+                recovered.cached_release = stale_cache
+                upd.upsert_github_binding(recovered)
+                with mock.patch.object(upd, "fetch_github_latest_release", return_value=(rel, "")) as m_fetch:
+                    upd.discover_github_updates(arch="x86_64")
+                    self.assertEqual(m_fetch.call_count, 1)
+                    self.assertEqual(m_fetch.call_args.kwargs.get("etag"), "")
+
                 upd.remove_github_binding("acme/demo")
                 self.assertIsNone(upd.get_github_binding_for_app("deb", "demo"))
 
@@ -6329,6 +6341,81 @@ class TestGitHubReleases(unittest.TestCase):
         self.assertIn("1.9.3...1.9.4", lbl.get_text())
         self.assertNotIn("**", lbl.get_text().replace("**literal**", ""))
 
+        # GFM tables, <br> breaks, and nested badge links render cleanly without exposing raw pipes or SVG URLs.
+        tbl_md = (
+            "## 下载\n\n"
+            "| 平台 | 安装包与下载次数 |\n"
+            "| --- | --- |\n"
+            "| Windows | [![Windows Setup x64](https://raw.githubusercontent.com/o/r/b/w.svg)](https://github.com/o/r/releases/download/v1/w.exe) "
+            "[![Windows x64 downloads](https://img.shields.io/github/downloads/o/r/v1/w.exe)](https://github.com/o/r/releases/download/v1/w.exe)"
+            "<br>[![Bad](https://raw.githubusercontent.com/o/r/b/bad.svg)](javascript:alert(1)) |\n"
+            "| Android | [![Android APK](https://raw.githubusercontent.com/o/r/b/a.svg)](https://github.com/o/r/releases/download/v1/a.apk) （多数手机） |\n"
+            "\n"
+            "| Col A | Col B | Col C |\n"
+            "| --- | --- | --- |\n"
+            "| one | two | three |\n"
+            "\n"
+            "Inline `<br>` stays literal.\n"
+        )
+        tbl_markup = gui.markdown_to_pango(tbl_md)
+        tbl_check = re.sub(r'<a href="[^"]*">', "<u>", tbl_markup).replace("</a>", "</u>")
+        ok3, _a3, tbl_plain, _ac3 = Pango.parse_markup(tbl_check, -1, "\x00")
+        self.assertTrue(ok3)
+        self.assertIn("<b>Windows</b>", tbl_markup)
+        self.assertIn('<a href="https://github.com/o/r/releases/download/v1/w.exe">Windows Setup x64</a>', tbl_markup)
+        self.assertNotIn("Windows x64 downloads", tbl_markup)
+        self.assertNotIn("raw.githubusercontent.com", tbl_markup)
+        self.assertNotIn("javascript:", tbl_markup)
+        self.assertNotIn("| --- |", tbl_plain)
+        self.assertIn("（多数手机）", tbl_plain)
+        self.assertIn("<b>one</b>  ·  two  ·  three", tbl_markup)
+        self.assertIn("<tt>&lt;br&gt;</tt>", tbl_markup)
+        self.assertNotIn("\n<br>", tbl_plain)
+
+        # markdown_to_blocks separates GFM tables for native Gtk.Grid rendering and parses badge pills.
+        blocks = gui.markdown_to_blocks(tbl_md)
+        self.assertEqual([k for k, _ in blocks], ["pango", "table", "table", "pango"])
+        tbl_headers, tbl_aligns, tbl_rows = blocks[1][1]
+        self.assertEqual(tbl_headers, ["平台", "安装包与下载次数"])
+        self.assertEqual(tbl_aligns, ["start", "start"])
+        self.assertEqual(len(tbl_rows), 2)
+        badge_parts = gui._extract_badge_line_parts(tbl_rows[0][1].split("<br>")[0])
+        self.assertEqual(
+            badge_parts,
+            [("badge", "Windows Setup x64", "https://github.com/o/r/releases/download/v1/w.exe")],
+        )
+        badge_parts_with_dl = gui._extract_badge_line_parts(
+            tbl_rows[0][1].split("<br>")[0],
+            asset_downloads={"w.exe": 208},
+            strip_prefix="Windows",
+        )
+        self.assertEqual(
+            badge_parts_with_dl,
+            [
+                ("badge", "Setup x64", "https://github.com/o/r/releases/download/v1/w.exe"),
+                ("count", "208", ""),
+            ],
+        )
+        self.assertEqual(gui._strip_leading_row_label("macOS DMG Apple Silicon", "macOS 14+"), "DMG Apple Silicon")
+        self.assertEqual(gui._strip_leading_row_label("Linux", "Linux"), "Linux")
+
+        # Fenced code blocks are split out with language tag for native styled rendering.
+        code_blocks = gui.markdown_to_blocks("Run:\n\n```bash\nsudo apt install foo\n```\n\nDone.")
+        self.assertEqual([k for k, _ in code_blocks], ["pango", "code", "pango"])
+        self.assertEqual(code_blocks[1][1], ("bash", "sudo apt install foo"))
+        unclosed_blocks = gui.markdown_to_blocks("```\nline 1\nline 2")
+        self.assertEqual(unclosed_blocks, [("code", ("", "line 1\nline 2"))])
+        android_parts = gui._extract_badge_line_parts(tbl_rows[1][1])
+        self.assertEqual(
+            android_parts,
+            [
+                ("badge", "Android APK", "https://github.com/o/r/releases/download/v1/a.apk"),
+                ("text", "（多数手机）", ""),
+            ],
+        )
+        bad_parts = gui._extract_badge_line_parts(tbl_rows[0][1].split("<br>")[1])
+        self.assertEqual(bad_parts, [("badge", "Bad", "")])
+
     def test_updates_app_row_opens_detail_and_dispatches_single_update(self) -> None:
         if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
             return
@@ -6469,7 +6556,11 @@ class TestGitHubReleases(unittest.TestCase):
                     self.assertTrue(win.search_detail_action_btn.has_css_class("suggested-action"))
                     self.assertFalse(win.search_detail_action_btn.has_css_class("destructive-action"))
                     self.assertEqual(win.search_detail_kind_tag.get_text(), "deb")
-                    self.assertEqual(win.search_detail_row_version.get_subtitle(), "0.3.39 → 0.3.40")
+                    ver_sub = win.search_detail_row_version.get_subtitle() or ""
+                    self.assertIn("0.3.39 → ", ver_sub)
+                    self.assertIn('weight="bold"', ver_sub)
+                    self.assertIn('foreground="#', ver_sub)
+                    self.assertIn(">0.3.40</span>", ver_sub)
                     self.assertEqual(win.search_detail_row_released.get_subtitle(), "2026-10-24")
                     self.assertEqual(win.search_detail_row_source.get_subtitle(), "GitHub  ·  margbug01/MyDouyin")
                     self.assertFalse(win.search_detail_github_link_btn.get_visible())
@@ -6525,7 +6616,11 @@ class TestGitHubReleases(unittest.TestCase):
                     win._open_update_detail(deb_upd)
                     self.assertEqual(win.stack.get_visible_child_name(), "search_detail")
                     self.assertEqual(win.search_detail_action_btn.get_label(), gui._("Update"))
-                    self.assertEqual(win.search_detail_row_version.get_subtitle(), "3.0.20 → 3.0.21")
+                    deb_ver_sub = win.search_detail_row_version.get_subtitle() or ""
+                    self.assertIn("3.0.20 → ", deb_ver_sub)
+                    self.assertIn('weight="bold"', deb_ver_sub)
+                    self.assertIn('foreground="#', deb_ver_sub)
+                    self.assertIn(">3.0.21</span>", deb_ver_sub)
                     self.assertFalse(win._search_detail_loading)
                     self.assertIn("4.5 MB", win.search_detail_row_size.get_subtitle())
                     self.assertIn("12 MB", win.search_detail_row_size.get_subtitle())
@@ -6623,6 +6718,56 @@ class TestGitHubReleases(unittest.TestCase):
                     m_re_upd2.assert_called_once_with(refresh_apt=False)
                     self.assertEqual(win.stack.get_visible_child_name(), "updates")
                     self.assertIsNone(win._search_detail_update_item)
+
+                    # Queued GitHub .deb install must persist its binding and delete its temp file
+                    # even when more actions remain in _action_queue.
+                    queued_deb = tmp / "frame-rust_3.5.0_amd64.deb"
+                    queued_deb.write_bytes(b"!<arch>\n")
+                    win.last_action = "install"
+                    win._action_queue = [("github-update", "acme/next")]
+                    win._pending_github_temp_deb = str(queued_deb)
+                    win._pending_github_binding = upd.GitHubBinding(
+                        repo="aliumutidiz/frame-rust",
+                        asset_kind="deb",
+                        package="frame-rust",
+                        app_name="Frame",
+                        version="3.5.0",
+                        asset_name="frame-rust_3.5.0_amd64.deb",
+                    )
+                    with mock.patch.object(win, "_dispatch_next_queued_action") as m_next:
+                        win._on_action_finished(0)
+                    m_next.assert_called_once()
+                    self.assertFalse(queued_deb.exists())
+                    self.assertEqual(win._pending_github_temp_deb, "")
+                    self.assertIsNone(win._pending_github_binding)
+                    saved_frame = upd.get_github_binding_for_app("deb", "frame-rust")
+                    assert saved_frame is not None
+                    self.assertEqual(saved_frame.version, "3.5.0")
+                    self.assertEqual(win._github_live_deb_versions["frame-rust"][0], "3.5.0")
+
+                    # Multi-step updates update the progress dialog heading with step (i/total) and target name.
+                    win._open_progress_dialog("Updating 2 apps…")
+                    win._update_queue_total = 2
+                    win._update_queue_done = 0
+                    win._update_queue_labels = {"aliumutidiz/frame-rust": "Frame", "margbug01/MyDouyin": "MyDouyin"}
+                    win._action_queue = [
+                        ("github-update", "aliumutidiz/frame-rust"),
+                        ("github-update", "margbug01/MyDouyin"),
+                    ]
+                    with mock.patch.object(win, "_run_github_repo_update"):
+                        win._dispatch_next_queued_action(clear_log=True)
+                    assert win._progress_dialog_heading is not None
+                    self.assertIn("Frame", win._progress_dialog_heading.get_text())
+                    self.assertIn("(1/2)", win._progress_dialog_heading.get_text())
+                    win._action_queue.insert(0, ("github-deb-install", [str(queued_deb)]))
+                    with mock.patch.object(win, "_start_privileged_action"):
+                        win._dispatch_next_queued_action()
+                    self.assertIn("(1/2)", win._progress_dialog_heading.get_text())
+                    with mock.patch.object(win, "_run_github_repo_update"):
+                        win._dispatch_next_queued_action()
+                    self.assertIn("MyDouyin", win._progress_dialog_heading.get_text())
+                    self.assertIn("(2/2)", win._progress_dialog_heading.get_text())
+                    win._close_progress_dialog()
             except BaseException as exc:  # noqa: BLE001
                 errors.append(exc)
             finally:

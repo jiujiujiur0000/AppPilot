@@ -13,7 +13,7 @@ import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 
@@ -1220,6 +1220,7 @@ class GitHubRelease:
     assets: list[GitHubAsset]
     etag: str = ""
     published_at: str = ""
+    asset_downloads: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass
@@ -1462,6 +1463,7 @@ def _release_to_cache_dict(rel: GitHubRelease) -> dict:
         "html_url": rel.html_url,
         "assets": [asdict(a) for a in rel.assets],
         "published_at": rel.published_at,
+        "asset_downloads": dict(rel.asset_downloads),
     }
 
 
@@ -1485,6 +1487,12 @@ def _release_from_cache_dict(raw: dict | None, etag: str = "") -> GitHubRelease 
                         size=(sz if isinstance(sz, int) and not isinstance(sz, bool) and sz > 0 else 0),
                     )
                 )
+    raw_dl = raw.get("asset_downloads")
+    asset_downloads: dict[str, int] = {}
+    if isinstance(raw_dl, dict):
+        for k, v in raw_dl.items():
+            if isinstance(k, str) and k and isinstance(v, int) and not isinstance(v, bool) and v >= 0:
+                asset_downloads[k] = v
     return GitHubRelease(
         repo=repo,
         tag_name=str(raw.get("tag_name") or ""),
@@ -1495,6 +1503,7 @@ def _release_from_cache_dict(raw: dict | None, etag: str = "") -> GitHubRelease 
         assets=assets,
         etag=etag,
         published_at=str(raw.get("published_at") or "")[:10],
+        asset_downloads=asset_downloads,
     )
 
 
@@ -1565,7 +1574,17 @@ def fetch_github_latest_release(
     version = parse_release_version(tag_name)
     raw_html = str(data.get("html_url") or "")
     html_url = raw_html if raw_html.startswith("https://") else f"https://github.com/{norm_repo}/releases"
-    assets = select_github_release_assets(data.get("assets") or [], arch=arch)
+    raw_assets = data.get("assets") or []
+    assets = select_github_release_assets(raw_assets, arch=arch)
+    asset_downloads: dict[str, int] = {}
+    if isinstance(raw_assets, list):
+        for entry in raw_assets[:80]:
+            if not isinstance(entry, dict):
+                continue
+            aname = str(entry.get("name") or "").strip()
+            dc = entry.get("download_count")
+            if aname and isinstance(dc, int) and not isinstance(dc, bool) and dc >= 0:
+                asset_downloads[aname] = dc
     raw_pub = str(data.get("published_at") or "").strip()
     published_at = raw_pub[:10] if re.match(r"^\d{4}-\d{2}-\d{2}", raw_pub) else ""
     rel = GitHubRelease(
@@ -1578,6 +1597,7 @@ def fetch_github_latest_release(
         assets=assets,
         etag=new_etag,
         published_at=published_at,
+        asset_downloads=asset_downloads,
     )
     return rel, ""
 
@@ -1794,9 +1814,19 @@ def discover_github_updates(
             to_check.append(b)
 
     def _check_one(b: GitHubBinding) -> tuple[GitHubBinding, GitHubRelease | None, str, bool]:
+        eff_etag = b.etag
+        # One-time backfill: bypass a stale ETag when cached release notes contain shields.io
+        # download badges but asset_downloads hasn't been populated yet.
+        if (
+            eff_etag
+            and isinstance(b.cached_release, dict)
+            and not b.cached_release.get("asset_downloads")
+            and "img.shields.io/github/downloads/" in str(b.cached_release.get("body") or "")
+        ):
+            eff_etag = ""
         rel, err = fetch_github_latest_release(
             b.repo,
-            etag=b.etag,
+            etag=eff_etag,
             cached_release=b.cached_release,
             arch=arch,
         )
