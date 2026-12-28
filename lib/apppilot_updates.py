@@ -625,6 +625,7 @@ def discover_available_updates(
 
 SYSTEMD_UNIT_NAME = "apppilot-update-check"
 NOTIFY_STATE_SCHEMA = 1
+STARTUP_UPDATE_CHECK_COOLDOWN_SEC = 30 * 60
 
 
 def update_notify_state_path() -> Path:
@@ -664,6 +665,20 @@ def load_cached_update_count() -> int:
     if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 0:
         return raw
     return 0
+
+
+def load_cached_updates_updated_at() -> float:
+    path = update_notify_state_path()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return 0.0
+    if not isinstance(data, dict) or data.get("schema") != NOTIFY_STATE_SCHEMA:
+        return 0.0
+    raw = data.get("updated_at")
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool) and raw > 0:
+        return float(raw)
+    return 0.0
 
 
 _UPDATE_ITEM_FIELDS = {f.name for f in fields(UpdateItem)}
@@ -1048,6 +1063,45 @@ def _is_valid_appimage_elf(path: Path, expected_arch: str | None = None) -> bool
     return True
 
 
+def fetch_github_latest_tag_redirect(repo: str, *, timeout: float = 8.0) -> tuple[str, str]:
+    """Resolve the latest release tag via github.com 302 redirect (0 GitHub API quota).
+
+    Returns (tag, status) where status is 'ok', 'not_found', or 'error'.
+    """
+    import http.client
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+
+    norm_repo = parse_github_repo_input(repo)
+    if not norm_repo:
+        return "", "error"
+
+    class _NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            return None
+
+    url = f"https://github.com/{norm_repo}/releases/latest"
+    req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "AppPilot"})
+    opener = urllib.request.build_opener(_NoRedirect())
+    try:
+        with opener.open(req, timeout=timeout):
+            return "", "error"
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return "", "not_found"
+        if exc.code in (301, 302, 303, 307, 308):
+            loc = str(exc.headers.get("Location") or "").strip() if exc.headers else ""
+            if loc.startswith("https://github.com/") and "/releases/tag/" in loc:
+                raw_tag = loc.split("/releases/tag/", 1)[1].split("?", 1)[0].split("#", 1)[0].strip("/")
+                tag = urllib.parse.unquote(raw_tag)
+                if tag:
+                    return tag, "ok"
+        return "", "error"
+    except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError, ValueError):
+        return "", "error"
+
+
 def check_appimage_latest_release(
     current_version: str,
     *,
@@ -1058,6 +1112,15 @@ def check_appimage_latest_release(
     import http.client
     import urllib.error
     import urllib.request
+
+    # Pre-check via github.com 302 redirect so up-to-date launches consume 0 API quota.
+    tag, tag_status = fetch_github_latest_tag_redirect("jiujiujiur0000/AppPilot", timeout=timeout)
+    if tag_status == "not_found":
+        return None
+    if tag_status == "ok":
+        pre_latest = parse_release_version(tag)
+        if not pre_latest or not is_version_newer(pre_latest, current_version):
+            return None
 
     req = urllib.request.Request(
         APP_RELEASES_API,
@@ -1817,13 +1880,24 @@ def discover_github_updates(
         eff_etag = b.etag
         # One-time backfill: bypass a stale ETag when cached release notes contain shields.io
         # download badges but asset_downloads hasn't been populated yet.
-        if (
-            eff_etag
+        needs_dl_backfill = (
+            bool(eff_etag)
             and isinstance(b.cached_release, dict)
             and not b.cached_release.get("asset_downloads")
             and "img.shields.io/github/downloads/" in str(b.cached_release.get("body") or "")
-        ):
+        )
+        if needs_dl_backfill:
             eff_etag = ""
+        elif not force_refresh and isinstance(b.cached_release, dict) and b.not_found_count == 0:
+            cached_tag = str(b.cached_release.get("tag_name") or "").strip()
+            if cached_tag:
+                remote_tag, tag_status = fetch_github_latest_tag_redirect(b.repo)
+                if tag_status == "not_found":
+                    return b, None, not_found_msg, False
+                if tag_status == "ok" and remote_tag == cached_tag:
+                    cached_rel = _release_from_cache_dict(b.cached_release, etag=b.etag)
+                    if cached_rel is not None:
+                        return b, cached_rel, "", True
         rel, err = fetch_github_latest_release(
             b.repo,
             etag=eff_etag,

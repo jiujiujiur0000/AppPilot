@@ -8189,6 +8189,11 @@ class DebInstallerWindow(Adw.ApplicationWindow):
     def _on_startup_updates_check(self) -> bool:
         self._startup_updates_timer_id = 0
         if not self.busy and not self.updates_loaded and not self.updates_loading:
+            upd_mod = _get_upd()
+            last_ts = upd_mod.load_cached_updates_updated_at()
+            if last_ts > 0.0 and (time.time() - last_ts) < upd_mod.STARTUP_UPDATE_CHECK_COOLDOWN_SEC:
+                self._sync_updates_nav_badge()
+                return False
             self._reload_updates(refresh_apt=False, show_sync_indicator=False)
         return False
 

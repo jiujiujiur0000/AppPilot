@@ -4552,7 +4552,10 @@ class TestSoftwareUpdater(unittest.TestCase):
                 def __exit__(self, *exc):
                     return False
 
-            with mock.patch.object(upd, "_open_https_strict", return_value=_FakeResp(fake_release)):
+            with (
+                mock.patch.object(upd, "fetch_github_latest_tag_redirect", return_value=("v0.8.0", "ok")),
+                mock.patch.object(upd, "_open_https_strict", return_value=_FakeResp(fake_release)) as m_api,
+            ):
                 info = upd.check_appimage_latest_release("0.7.1", arch="aarch64")
                 self.assertEqual(
                     info,
@@ -4562,7 +4565,9 @@ class TestSoftwareUpdater(unittest.TestCase):
                         "https://github.com/jiujiujiur0000/AppPilot/releases/tag/v0.8.0",
                     ),
                 )
+                self.assertEqual(m_api.call_count, 1)
                 self.assertIsNone(upd.check_appimage_latest_release("0.8.0", arch="aarch64"))
+                self.assertEqual(m_api.call_count, 1)
 
             self.assertTrue(upd.is_version_newer("1.2.0", "1.2.0-rc1"))
             self.assertFalse(upd.is_version_newer("1.2.0-rc1", "1.2.0"))
@@ -5982,7 +5987,10 @@ class TestGitHubReleases(unittest.TestCase):
 
                 # 404 backoff skips repeat network calls until force_refresh or backoff expiry, then resets on recovery.
                 nf_msg = upd._github_not_found_msg()
-                with mock.patch.object(upd, "fetch_github_latest_release", return_value=(None, nf_msg)) as m_fetch:
+                with (
+                    mock.patch.object(upd, "fetch_github_latest_tag_redirect", return_value=("", "error")),
+                    mock.patch.object(upd, "fetch_github_latest_release", return_value=(None, nf_msg)) as m_fetch,
+                ):
                     items, gh_err = upd.discover_github_updates(arch="x86_64")
                     self.assertEqual(items, [])
                     self.assertIn("acme/demo", gh_err)
@@ -6009,6 +6017,40 @@ class TestGitHubReleases(unittest.TestCase):
                 self.assertEqual(recovered.not_found_count, 0)
                 self.assertEqual(recovered.next_check_after, 0.0)
 
+                # Zero-quota HEAD redirect pre-check skips API call when cached tag matches remote.
+                with (
+                    mock.patch.object(upd, "fetch_github_latest_tag_redirect", return_value=(rel.tag_name, "ok")) as m_redir,
+                    mock.patch.object(upd, "fetch_github_latest_release") as m_fetch,
+                ):
+                    upd.upsert_github_binding(
+                        upd.GitHubBinding(
+                            repo="acme/demo",
+                            asset_kind="deb",
+                            package="demo",
+                            app_name="Demo",
+                            version="1.0.0",
+                            asset_name="demo_1.0.0_amd64.deb",
+                            etag='"etag-1"',
+                            cached_release=upd._release_to_cache_dict(rel),
+                        )
+                    )
+                    items, gh_err = upd.discover_github_updates(arch="x86_64")
+                    self.assertEqual(gh_err, "")
+                    self.assertEqual(len(items), 1)
+                    self.assertEqual(m_redir.call_count, 1)
+                    self.assertEqual(m_fetch.call_count, 0)
+
+                # Redirect 404 feeds 404 backoff without touching api.github.com.
+                with (
+                    mock.patch.object(upd, "fetch_github_latest_tag_redirect", return_value=("", "not_found")) as m_redir,
+                    mock.patch.object(upd, "fetch_github_latest_release") as m_fetch,
+                ):
+                    items, gh_err = upd.discover_github_updates(arch="x86_64")
+                    self.assertEqual(items, [])
+                    self.assertIn(nf_msg, gh_err)
+                    self.assertEqual(m_redir.call_count, 1)
+                    self.assertEqual(m_fetch.call_count, 0)
+
                 # Stale cache with shields.io download badges and empty asset_downloads bypasses ETag once.
                 stale_cache = upd._release_to_cache_dict(rel)
                 stale_cache["body"] = "![dl](https://img.shields.io/github/downloads/acme/demo/v2/a.deb)"
@@ -6020,6 +6062,27 @@ class TestGitHubReleases(unittest.TestCase):
                     upd.discover_github_updates(arch="x86_64")
                     self.assertEqual(m_fetch.call_count, 1)
                     self.assertEqual(m_fetch.call_args.kwargs.get("etag"), "")
+
+                # Startup update check timestamp helper & redirect parser
+                import email.message
+                import urllib.error
+                import urllib.request
+
+                hdrs302 = email.message.Message()
+                hdrs302["Location"] = "https://github.com/acme/demo/releases/tag/v2.0.0"
+                err302 = urllib.error.HTTPError("https://github.com/acme/demo/releases/latest", 302, "Found", hdrs302, None)
+                fake_opener = mock.Mock()
+                fake_opener.open.side_effect = err302
+                with mock.patch.object(urllib.request, "build_opener", return_value=fake_opener):
+                    self.assertEqual(upd.fetch_github_latest_tag_redirect("acme/demo"), ("v2.0.0", "ok"))
+                err404_redir = urllib.error.HTTPError("https://github.com/acme/demo/releases/latest", 404, "Not Found", email.message.Message(), None)
+                fake_opener.open.side_effect = err404_redir
+                with mock.patch.object(urllib.request, "build_opener", return_value=fake_opener):
+                    self.assertEqual(upd.fetch_github_latest_tag_redirect("acme/demo"), ("", "not_found"))
+                with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(dest)}):
+                    self.assertEqual(upd.load_cached_updates_updated_at(), 0.0)
+                    upd.save_notified_fingerprint("", count=0, items=[])
+                    self.assertGreater(upd.load_cached_updates_updated_at(), 0.0)
 
                 upd.remove_github_binding("acme/demo")
                 self.assertIsNone(upd.get_github_binding_for_app("deb", "demo"))
