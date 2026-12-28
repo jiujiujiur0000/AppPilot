@@ -4445,6 +4445,21 @@ class TestSoftwareUpdater(unittest.TestCase):
             self.assertIn("1 Snap", body)
             self.assertIn("1", body)
 
+            gh_title, gh_body = upd.format_update_notification(
+                [
+                    upd.UpdateItem(
+                        pkg_kind="github",
+                        package="acme/demo",
+                        name="Demo",
+                        current_version="1.0",
+                        new_version="1.1",
+                    )
+                ]
+            )
+            self.assertIn("1", gh_title)
+            self.assertIn("1 GitHub", gh_body)
+            self.assertIn("Demo", gh_body)
+
             sent: list[tuple[str, str]] = []
             with (
                 mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(cache_dir)}),
@@ -4569,10 +4584,16 @@ class TestSoftwareUpdater(unittest.TestCase):
                 self.assertEqual(target_ai.read_bytes(), valid_x86_bytes)
                 self.assertTrue(os.access(target_ai, os.X_OK))
 
-            # Backend error with empty update list must NOT wipe cached state
+            # Backend error (including GitHub) with empty update list must NOT wipe cached state
             with (
                 mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(cache_dir)}),
                 mock.patch.object(upd, "discover_available_updates", return_value=([], {"apt": "offline"})),
+            ):
+                self.assertEqual(upd.run_update_check_and_notify(), 0)
+                self.assertEqual(upd.load_cached_update_count(), 2)
+            with (
+                mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(cache_dir)}),
+                mock.patch.object(upd, "discover_available_updates", return_value=([], {"github": "rate limited"})),
             ):
                 self.assertEqual(upd.run_update_check_and_notify(), 0)
                 self.assertEqual(upd.load_cached_update_count(), 2)
@@ -5932,6 +5953,36 @@ class TestGitHubReleases(unittest.TestCase):
                 self.assertFalse(upd.is_runtime_or_system_update(items[0]))
                 self.assertEqual(items[0].current_version, "1.0.0")
                 self.assertEqual(items[0].new_version, "2.0.0")
+
+                # 404 backoff skips repeat network calls until force_refresh or backoff expiry, then resets on recovery.
+                nf_msg = upd._github_not_found_msg()
+                with mock.patch.object(upd, "fetch_github_latest_release", return_value=(None, nf_msg)) as m_fetch:
+                    items, gh_err = upd.discover_github_updates(arch="x86_64")
+                    self.assertEqual(items, [])
+                    self.assertIn("acme/demo", gh_err)
+                    self.assertIn(nf_msg, gh_err)
+                    self.assertEqual(m_fetch.call_count, 1)
+                saved = upd.get_github_binding_for_app("deb", "demo")
+                assert saved is not None
+                self.assertEqual(saved.not_found_count, 1)
+                self.assertGreater(saved.next_check_after, 0.0)
+
+                with mock.patch.object(upd, "fetch_github_latest_release", return_value=(None, nf_msg)) as m_fetch:
+                    items, gh_err = upd.discover_github_updates(arch="x86_64")
+                    self.assertEqual(items, [])
+                    self.assertIn("acme/demo", gh_err)
+                    self.assertEqual(m_fetch.call_count, 0)
+
+                with mock.patch.object(upd, "fetch_github_latest_release", return_value=(rel, "")) as m_fetch:
+                    items, gh_err = upd.discover_github_updates(arch="x86_64", force_refresh=True)
+                    self.assertEqual(gh_err, "")
+                    self.assertEqual(len(items), 1)
+                    self.assertEqual(m_fetch.call_count, 1)
+                recovered = upd.get_github_binding_for_app("deb", "demo")
+                assert recovered is not None
+                self.assertEqual(recovered.not_found_count, 0)
+                self.assertEqual(recovered.next_check_after, 0.0)
+
                 upd.remove_github_binding("acme/demo")
                 self.assertIsNone(upd.get_github_binding_for_app("deb", "demo"))
 
@@ -6397,7 +6448,7 @@ class TestGitHubReleases(unittest.TestCase):
                     self.assertEqual(win.search_detail_row_released.get_subtitle(), "2026-10-24")
                     self.assertEqual(win.search_detail_row_source.get_subtitle(), "GitHub  ·  margbug01/MyDouyin")
                     self.assertFalse(win.search_detail_github_link_btn.get_visible())
-                    self.assertFalse(win.search_detail_github_unlink_btn.get_visible())
+                    self.assertTrue(win.search_detail_github_unlink_btn.get_visible())
                     self.assertTrue(win.search_detail_desc_group.get_visible())
                     self.assertIn("crash", win.search_detail_desc_label.get_text())
 
@@ -6415,6 +6466,18 @@ class TestGitHubReleases(unittest.TestCase):
                     win._on_search_detail_back_clicked(win.search_detail_back_btn)
                     self.assertEqual(win.stack.get_visible_child_name(), "updates")
                     self.assertIsNone(win._search_detail_update_item)
+
+                    # Unavailable GitHub repo notice card exposes an inline Unlink button and removes the binding.
+                    nf_msg = upd._github_not_found_msg()
+                    win.updates_notes = {"github": f"margbug01/MyDouyin: {nf_msg}"}
+                    win._render_updates_list()
+                    self.assertTrue(win.updates_notice_card.get_visible())
+                    self.assertTrue(win.updates_github_unlink_btn.get_visible())
+                    win._on_updates_github_unlink_clicked(win.updates_github_unlink_btn)
+                    self.assertFalse(win.updates_github_unlink_btn.get_visible())
+                    self.assertNotIn("github", win.updates_notes)
+                    self.assertEqual(upd.load_github_bindings(), {})
+                    self.assertEqual([it.package for it in win.updates_items], ["libssl3"])
 
                     # Cached deb update reuses cache and preserves Update button + version range
                     deb_upd = upd.UpdateItem(

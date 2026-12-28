@@ -4482,6 +4482,15 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self.updates_auth_refresh_btn.connect("clicked", self._on_updates_auth_refresh_clicked)
         self.updates_auth_refresh_btn.set_visible(False)
         self.updates_notice_card.append(self.updates_auth_refresh_btn)
+        self._updates_unavailable_gh_repos: list[str] = []
+        self.updates_github_unlink_btn = Gtk.Button(
+            label=_("Unlink"),
+            valign=Gtk.Align.CENTER,
+        )
+        self.updates_github_unlink_btn.add_css_class("pill")
+        self.updates_github_unlink_btn.connect("clicked", self._on_updates_github_unlink_clicked)
+        self.updates_github_unlink_btn.set_visible(False)
+        self.updates_notice_card.append(self.updates_github_unlink_btn)
         self.updates_notice_card.set_visible(False)
         upd_content.append(self.updates_notice_card)
 
@@ -6458,7 +6467,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         else:
             origin = item.origin
         self.search_detail_github_unlink_btn.set_visible(
-            self._search_detail_return_page != "updates" and gh_binding is not None and not self.busy
+            gh_binding is not None and not self.busy
         )
         can_link_gh = (
             self._search_detail_return_page != "updates"
@@ -6915,13 +6924,55 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self._render_installed_apps()
         self.toast_overlay.add_toast(Adw.Toast(title=_("Linked {repo} for updates").format(repo=rel.repo)))
 
+    def _drop_github_repos_from_updates(self, repos: list[str]) -> None:
+        drop_set = {r.lower() for r in repos if r}
+        if not drop_set:
+            return
+        self.updates_items = [
+            it for it in self.updates_items if not (it.pkg_kind == "github" and it.package.lower() in drop_set)
+        ]
+        self.updates_selected = {
+            uid for uid in self.updates_selected if not (uid.startswith("github:") and uid[7:].lower() in drop_set)
+        }
+        self._cached_update_count = len(self.updates_items)
+        gh_err = self.updates_notes.get("github", "")
+        if gh_err:
+            kept_parts = [
+                part.strip()
+                for part in gh_err.split(";")
+                if part.strip() and part.strip().split(":", 1)[0].strip().lower() not in drop_set
+            ]
+            if kept_parts:
+                self.updates_notes["github"] = "; ".join(kept_parts)
+            else:
+                self.updates_notes.pop("github", None)
+        self._sync_updates_nav_badge()
+
     def _on_search_detail_github_unlink_clicked(self, _btn: Gtk.Button) -> None:
         binding = self._search_detail_github_binding
         if self.busy or binding is None:
             return
         _get_upd().remove_github_binding(binding.repo)
         self._reload_github_bindings_cache()
+        if self.updates_loaded:
+            self._drop_github_repos_from_updates([binding.repo])
+            self._render_updates_list()
         self._render_search_detail()
+        if self.search_loaded:
+            self._render_search_results()
+        if self.installed_loaded:
+            self._render_installed_apps()
+
+    def _on_updates_github_unlink_clicked(self, _btn: Gtk.Button) -> None:
+        repos = list(self._updates_unavailable_gh_repos)
+        if self.busy or not repos:
+            return
+        upd_mod = _get_upd()
+        for repo in repos:
+            upd_mod.remove_github_binding(repo)
+        self._reload_github_bindings_cache()
+        self._drop_github_repos_from_updates(repos)
+        self._render_updates_list()
         if self.search_loaded:
             self._render_search_results()
         if self.installed_loaded:
@@ -7306,25 +7357,53 @@ class DebInstallerWindow(Adw.ApplicationWindow):
 
         refresh_err = self.updates_notes.get("apt_refresh", "")
         other_errs: list[str] = []
+        unavailable_gh_repos: list[str] = []
         if refresh_err in ("unavailable", "auth_required"):
             self.updates_notice_label.set_text(
                 _("Automatic APT refresh requires authorization; showing cached updates")
             )
             self.updates_auth_refresh_btn.set_visible(True)
+            self.updates_github_unlink_btn.set_visible(False)
             self.updates_notice_card.set_visible(True)
         else:
             if refresh_err:
                 other_errs.append(_("APT refresh: {err}").format(err=refresh_err))
+            gh_err = self.updates_notes.get("github", "")
+            if gh_err:
+                not_found_msg = _get_upd()._github_not_found_msg()
+                bound_by_low = {b.repo.lower(): b.repo for b in self._github_bindings_by_app.values()}
+                for part in gh_err.split(";"):
+                    seg = part.strip()
+                    if not seg or ":" not in seg:
+                        continue
+                    repo_tok, msg_tok = seg.split(":", 1)
+                    repo_key = repo_tok.strip().lower()
+                    if repo_key in bound_by_low and msg_tok.strip() == not_found_msg:
+                        canon = bound_by_low[repo_key]
+                        if canon not in unavailable_gh_repos:
+                            unavailable_gh_repos.append(canon)
             for key, label in (("apt", "APT"), ("flatpak", "Flatpak"), ("snap", "Snap"), ("github", "GitHub")):
                 err = self.updates_notes.get(key, "")
                 if err:
                     other_errs.append(f"{label}: {err}")
             self.updates_auth_refresh_btn.set_visible(False)
+            if unavailable_gh_repos:
+                unlink_lbl = (
+                    _("Unlink")
+                    if len(unavailable_gh_repos) == 1
+                    else f"{_('Unlink')} ({len(unavailable_gh_repos)})"
+                )
+                self.updates_github_unlink_btn.set_label(unlink_lbl)
+                self.updates_github_unlink_btn.set_tooltip_text(", ".join(unavailable_gh_repos))
+                self.updates_github_unlink_btn.set_visible(not self.busy)
+            else:
+                self.updates_github_unlink_btn.set_visible(False)
             if other_errs:
                 self.updates_notice_label.set_text("\n".join(other_errs))
                 self.updates_notice_card.set_visible(True)
             else:
                 self.updates_notice_card.set_visible(False)
+        self._updates_unavailable_gh_repos = unavailable_gh_repos
 
         for list_w in (self.updates_apps_list, self.updates_deps_list):
             while (child := list_w.get_first_child()) is not None:

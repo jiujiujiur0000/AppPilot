@@ -596,11 +596,16 @@ def discover_available_updates(
                 notes["apt_refresh"] = err
         return _list_apt_updates()
 
+    if force_refresh:
+        f_gh_kwargs = {"force_refresh": True}
+    else:
+        f_gh_kwargs = {}
+
     with ThreadPoolExecutor(max_workers=4) as pool:
         f_apt = pool.submit(_apt_task)
         f_fp = pool.submit(_list_flatpak_updates)
         f_snap = pool.submit(_list_snap_updates)
-        f_gh = pool.submit(discover_github_updates)
+        f_gh = pool.submit(discover_github_updates, **f_gh_kwargs)
         apt_items, apt_err = f_apt.result()
         fp_items, fp_err = f_fp.result()
         snap_items, snap_err = f_snap.result()
@@ -734,6 +739,7 @@ def format_update_notification(items: list[UpdateItem]) -> tuple[str, str]:
     deb_cnt = sum(1 for it in items if it.pkg_kind == "deb")
     fp_cnt = sum(1 for it in items if it.pkg_kind == "flatpak")
     snap_cnt = sum(1 for it in items if it.pkg_kind == "snap")
+    gh_cnt = sum(1 for it in items if it.pkg_kind == "github")
     sec_cnt = sum(1 for it in items if it.is_security)
     parts: list[str] = []
     if deb_cnt:
@@ -742,6 +748,8 @@ def format_update_notification(items: list[UpdateItem]) -> tuple[str, str]:
         parts.append(f"{fp_cnt} Flatpak")
     if snap_cnt:
         parts.append(f"{snap_cnt} Snap")
+    if gh_cnt:
+        parts.append(f"{gh_cnt} GitHub")
     lines = [" · ".join(parts)] if parts else []
     if sec_cnt:
         lines.append(_("Includes {count} security updates").format(count=sec_cnt))
@@ -786,7 +794,7 @@ def run_update_check_and_notify(
 ) -> int:
     items, notes = discover_available_updates(refresh_apt=refresh_apt, force_refresh=force_refresh)
     if not items:
-        if not any(k in notes for k in ("apt", "flatpak", "snap")):
+        if not any(k in notes for k in ("apt", "flatpak", "snap", "github")):
             save_notified_fingerprint("", count=0, items=[])
         return 0
     fp = compute_updates_fingerprint(items)
@@ -1225,6 +1233,15 @@ class GitHubBinding:
     appimage_path: str = ""
     etag: str = ""
     cached_release: dict | None = None
+    not_found_count: int = 0
+    next_check_after: float = 0.0
+
+
+_GITHUB_NOT_FOUND_BACKOFF_SECS = (6 * 3600, 24 * 3600, 7 * 86400)
+
+
+def _github_not_found_msg() -> str:
+    return _("GitHub repository or release not found")
 
 
 def parse_github_repo_input(raw: str) -> str:
@@ -1529,7 +1546,7 @@ def fetch_github_latest_release(
                 return cached, ""
             return None, _("No cached release data available")
         if exc.code == 404:
-            return None, _("GitHub repository or release not found")
+            return None, _github_not_found_msg()
         if exc.code in (403, 429):
             remaining = exc.headers.get("X-RateLimit-Remaining", "") if exc.headers else ""
             if remaining == "0" or exc.code == 429:
@@ -1690,6 +1707,14 @@ def load_github_bindings() -> dict[str, GitHubBinding]:
         if not repo or kind not in ("deb", "appimage") or not pkg:
             continue
         cached_rel = val.get("cached_release")
+        raw_nf = val.get("not_found_count", 0)
+        nf_count = raw_nf if isinstance(raw_nf, int) and not isinstance(raw_nf, bool) and raw_nf > 0 else 0
+        raw_next = val.get("next_check_after", 0.0)
+        next_after = (
+            float(raw_next)
+            if isinstance(raw_next, (int, float)) and not isinstance(raw_next, bool) and raw_next > 0
+            else 0.0
+        )
         out[repo.lower()] = GitHubBinding(
             repo=repo,
             asset_kind=kind,
@@ -1700,6 +1725,8 @@ def load_github_bindings() -> dict[str, GitHubBinding]:
             appimage_path=str(val.get("appimage_path") or "").strip(),
             etag=str(val.get("etag") or "").strip(),
             cached_release=cached_rel if isinstance(cached_rel, dict) else None,
+            not_found_count=nf_count,
+            next_check_after=next_after,
         )
     return out
 
@@ -1746,36 +1773,64 @@ def get_github_binding_for_app(pkg_kind: str, package: str) -> GitHubBinding | N
     return None
 
 
-def discover_github_updates(*, arch: str | None = None) -> tuple[list[UpdateItem], str]:
-    """Check tracked GitHub repositories for newer releases using ETags."""
+def discover_github_updates(
+    *,
+    arch: str | None = None,
+    force_refresh: bool = False,
+) -> tuple[list[UpdateItem], str]:
+    """Check tracked GitHub repositories for newer releases using ETags and 404 backoff."""
     bindings = load_github_bindings()
     if not bindings:
         return [], ""
 
-    def _check_one(b: GitHubBinding) -> tuple[GitHubBinding, GitHubRelease | None, str]:
+    now = time.time()
+    not_found_msg = _github_not_found_msg()
+    to_check: list[GitHubBinding] = []
+    results: list[tuple[GitHubBinding, GitHubRelease | None, str, bool]] = []
+    for b in bindings.values():
+        if not force_refresh and b.not_found_count > 0 and now < b.next_check_after:
+            results.append((b, None, not_found_msg, True))
+        else:
+            to_check.append(b)
+
+    def _check_one(b: GitHubBinding) -> tuple[GitHubBinding, GitHubRelease | None, str, bool]:
         rel, err = fetch_github_latest_release(
             b.repo,
             etag=b.etag,
             cached_release=b.cached_release,
             arch=arch,
         )
-        return b, rel, err
+        return b, rel, err, False
+
+    if to_check:
+        with ThreadPoolExecutor(max_workers=min(4, len(to_check))) as pool:
+            results.extend(pool.map(_check_one, to_check))
 
     updates: list[UpdateItem] = []
     errors: list[str] = []
     changed = False
-    with ThreadPoolExecutor(max_workers=min(4, len(bindings))) as pool:
-        results = list(pool.map(_check_one, list(bindings.values())))
-    for b, rel, err in results:
+    for b, rel, err, skipped in results:
         if err:
+            if not skipped and err == not_found_msg:
+                b.not_found_count += 1
+                idx = min(b.not_found_count - 1, len(_GITHUB_NOT_FOUND_BACKOFF_SECS) - 1)
+                b.next_check_after = now + _GITHUB_NOT_FOUND_BACKOFF_SECS[idx]
+                changed = True
             errors.append(f"{b.repo}: {err}")
             continue
         if rel is None:
             continue
         new_cache = _release_to_cache_dict(rel)
-        if rel.etag != b.etag or new_cache != b.cached_release:
+        if (
+            rel.etag != b.etag
+            or new_cache != b.cached_release
+            or b.not_found_count != 0
+            or b.next_check_after != 0.0
+        ):
             b.etag = rel.etag
             b.cached_release = new_cache
+            b.not_found_count = 0
+            b.next_check_after = 0.0
             changed = True
         if b.version and rel.version and is_version_newer(rel.version, b.version):
             preferred = next((a for a in rel.assets if a.kind == b.asset_kind), None)
