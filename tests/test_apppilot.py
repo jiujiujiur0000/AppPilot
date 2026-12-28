@@ -788,6 +788,32 @@ print "PERL_OK:$cap:$go_ret:$gval\n";
                 self.assertEqual(apps[2].app_name, "Files")
                 self.assertEqual(len(apps[2].desktop_names), 2)
 
+                # Fast filesystem helpers match extended_states and dpkg .list metadata accurately.
+                ext_file = Path(tmpdir) / "extended_states"
+                ext_file.write_text(
+                    "Package: vim-common\nArchitecture: amd64\nAuto-Installed: 1\n\n"
+                    "Package: curl\nArchitecture: amd64\nAuto-Installed: 0\n\n"
+                    "Package: libfoo\nArchitecture: i386\nAuto-Installed: 1\n",
+                    encoding="utf-8",
+                )
+                auto_pairs = gui._read_apt_auto_installed(str(ext_file))
+                self.assertEqual(auto_pairs, {("vim-common", "amd64"), ("libfoo", "i386")})
+                info_dir = Path(tmpdir) / "dpkg-info-fast"
+                info_dir.mkdir()
+                (info_dir / "zedg.list").write_text("/usr/share/applications/zedg.desktop\n/usr/bin/zedg\n", encoding="utf-8")
+                (info_dir / "other:amd64.list").write_text("/opt/other/bin/run\n", encoding="utf-8")
+                owners = gui._lookup_dpkg_file_owners(
+                    {"/usr/share/applications/zedg.desktop", "/opt/other/bin/run"},
+                    info_dir=str(info_dir),
+                )
+                self.assertEqual(
+                    owners,
+                    {
+                        "/usr/share/applications/zedg.desktop": "zedg",
+                        "/opt/other/bin/run": "other",
+                    },
+                )
+
                 ok, extra_removed, err = gui.simulate_apt_remove(["nautilus"])
                 self.assertTrue(ok)
                 self.assertEqual(extra_removed, ["ubuntu-desktop-minimal", "gnome-shell"])
