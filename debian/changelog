@@ -1,3 +1,13 @@
+apppilot (0.7.14-1) unstable; urgency=medium
+
+  * 新增：本地 `.deb` 支持读取 GitHub `Homepage` 一键关联更新；关联/解绑后实时同步「更新」页列表、侧边栏角标与缓存（保留 `updated_at` / `last_notified_at`）
+  * 修复：多 `.deb` GitHub Release 改为按绑定资产精确匹配并在升级时同步更新已安装的旧版伴随 `.deb`，伴随包在搜索与详情页显示「随 {pkg} 更新」并隐藏冲突关联按钮；单资产格式允许回退匹配仓库名（修复 `opencode-desktop-linux-amd64.deb` 识别本地 `opencode`）
+  * 优化：更新完成后立即移除列表项与缓存角标；更新页检查 spinner 合并进「检查更新」按钮；统一搜索列表、详情页与独立安装窗的浅底描边「更新」按钮与强调色新版本号（`.deb` 升级按钮统一为「更新」并隐藏冗余「可升级」徽章）；移除「已安装」搜索框按仓库名猜未关联应用逻辑
+  * 修复：后台更新检查定时器调整为 `2h`、启动冷却缩短至 `5min`、通知改为按本地自然日每天最多提醒一次（独立记录 `last_notified_at`）；移除 `notify-send` 的 `desktop-entry` hint，解决 GNOME Shell 50 在 `notify-send` 退出时立即销毁通知的问题
+  * 翻译与测试：补全 9 种语言 `Updates with {pkg}` 词条及对应单元测试
+
+ -- ren_pingjing <1458858779@qq.com>  Wed, 30 Dec 2026 10:20:48 +0800
+
 apppilot (0.7.13-1) unstable; urgency=medium
 
   * 优化：GitHub 关联仓库更新检查与 AppImage 自更新检查新增零配额 `HEAD https://github.com/{repo}/releases/latest` `302` 重定向预检（远端 `tag` 与本地缓存一致时直接复用缓存、不消耗 `api.github.com` 配额；`404` 直接进入退避队列；仅检测到新版本或预检异常时回退调用 API）
