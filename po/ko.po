@@ -1398,18 +1398,23 @@ msgid "Cache refresh timed out"
 msgstr "캐시 새로 고침 시간이 초과되었습니다"
 
 #: lib/apppilot_updates.py:637
-msgid "1 software update available"
-msgstr "1개의 소프트웨어 업데이트 사용 가능"
+msgid "1 update available"
+msgstr "1개의 업데이트 사용 가능"
 
 #: lib/apppilot_updates.py:639
 #, python-brace-format
-msgid "{count} software updates available"
-msgstr "{count}개의 소프트웨어 업데이트 사용 가능"
+msgid "{count} updates available"
+msgstr "{count}개의 업데이트 사용 가능"
 
-#: lib/apppilot_updates.py:653
+msgid "1 app"
+msgstr "앱 1개"
+
+msgid "1 dependency"
+msgstr "종속성 1개"
+
 #, python-brace-format
-msgid "Includes {count} security updates"
-msgstr "보안 업데이트 {count}개 포함"
+msgid "{count} dependencies"
+msgstr "종속성 {count}개"
 
 #: lib/apppilot_updates.py:781
 msgid "systemctl is not available on this system"

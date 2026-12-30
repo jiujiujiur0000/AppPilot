@@ -4465,6 +4465,7 @@ class TestSoftwareUpdater(unittest.TestCase):
                     current_version="8.18.0-1",
                     new_version="8.18.0-2",
                     is_security=True,
+                    is_app=False,
                 ),
                 upd.UpdateItem(
                     pkg_kind="snap",
@@ -4472,13 +4473,12 @@ class TestSoftwareUpdater(unittest.TestCase):
                     name="firefox",
                     current_version="161",
                     new_version="162",
+                    is_app=True,
                 ),
             ]
             title, body = upd.format_update_notification(items)
-            self.assertIn("2", title)
-            self.assertIn("1 deb", body)
-            self.assertIn("1 Snap", body)
-            self.assertIn("1", body)
+            self.assertEqual(title, upd._("{count} updates available").format(count=2))
+            self.assertEqual(body, f"{upd._('1 app')} · {upd._('1 dependency')}")
 
             gh_title, gh_body = upd.format_update_notification(
                 [
@@ -4488,12 +4488,35 @@ class TestSoftwareUpdater(unittest.TestCase):
                         name="Demo",
                         current_version="1.0",
                         new_version="1.1",
+                        is_app=True,
                     )
                 ]
             )
-            self.assertIn("1", gh_title)
-            self.assertIn("1 GitHub", gh_body)
-            self.assertIn("Demo", gh_body)
+            self.assertEqual(gh_title, upd._("1 update available"))
+            self.assertEqual(gh_body, upd._("1 app"))
+
+            dep_title, dep_body = upd.format_update_notification(
+                [
+                    upd.UpdateItem(
+                        pkg_kind="deb",
+                        package="libssl3",
+                        name="libssl3",
+                        current_version="1.0",
+                        new_version="1.1",
+                        is_app=False,
+                    ),
+                    upd.UpdateItem(
+                        pkg_kind="deb",
+                        package="libsqlite3-0",
+                        name="libsqlite3-0",
+                        current_version="1.0",
+                        new_version="1.1",
+                        is_app=False,
+                    ),
+                ]
+            )
+            self.assertEqual(dep_title, upd._("{count} updates available").format(count=2))
+            self.assertEqual(dep_body, upd._("{count} dependencies").format(count=2))
 
             captured_notify_cmds: list[list[str]] = []
             with (
@@ -6268,7 +6291,11 @@ class TestGitHubReleases(unittest.TestCase):
                 win.installed_apps = [local_deb]
                 win._github_search_assets[item.package] = (rel_same, asset_same)
                 cfg_file = tmp / "github_sources.json"
-                with mock.patch.object(upd, "github_sources_path", return_value=cfg_file):
+                notify_file = tmp / "update_notify_state.json"
+                with (
+                    mock.patch.object(upd, "github_sources_path", return_value=cfg_file),
+                    mock.patch.object(upd, "update_notify_state_path", return_value=notify_file),
+                ):
                     win._open_search_detail(item)
                     self.assertTrue(win.search_detail_github_link_btn.get_visible())
                     self.assertFalse(win.search_detail_github_unlink_btn.get_visible())
@@ -6843,7 +6870,11 @@ class TestGitHubReleases(unittest.TestCase):
         def on_activate(_app) -> None:
             try:
                 cfg_file = tmp / "github_sources.json"
-                with mock.patch.object(upd, "github_sources_path", return_value=cfg_file):
+                notify_file = tmp / "update_notify_state.json"
+                with (
+                    mock.patch.object(upd, "github_sources_path", return_value=cfg_file),
+                    mock.patch.object(upd, "update_notify_state_path", return_value=notify_file),
+                ):
                     win = gui.DebInstallerWindow(app)
                     local_app = gui.InstalledDesktopApp(
                         package="mydouyin",
@@ -7235,6 +7266,132 @@ class TestGitHubReleases(unittest.TestCase):
                     self.assertIn("MyDouyin", win._progress_dialog_heading.get_text())
                     self.assertIn("(2/2)", win._progress_dialog_heading.get_text())
                     win._close_progress_dialog()
+
+                    # Batch GitHub .deb updates download first, then run a single pkexec install,
+                    # and queue ahead of privileged APT/Snap/Flatpak steps to keep auth prompts together.
+                    u_deb_apt = upd.UpdateItem(
+                        pkg_kind="deb", package="libssl3", name="libssl3", current_version="1", new_version="2"
+                    )
+                    u_gh_1 = upd.UpdateItem(
+                        pkg_kind="github", package="acme/one", name="One", current_version="1.0", new_version="2.0", is_app=True
+                    )
+                    u_gh_2 = upd.UpdateItem(
+                        pkg_kind="github", package="acme/two", name="Two", current_version="1.0", new_version="2.0", is_app=True
+                    )
+                    u_snap = upd.UpdateItem(
+                        pkg_kind="snap", package="firefox", name="Firefox", current_version="1", new_version="2", is_app=True
+                    )
+                    with mock.patch.object(win, "_dispatch_next_queued_action"):
+                        win._apply_update_items([u_deb_apt, u_snap, u_gh_1, u_gh_2])
+                    self.assertEqual(
+                        [act for act, _p in win._action_queue],
+                        ["github-update", "github-update", "snap-update", "apt-upgrade"],
+                    )
+                    b1 = upd.GitHubBinding(
+                        repo="acme/one", asset_kind="deb", package="one", app_name="One", version="1.0", asset_name="one_2.0_amd64.deb"
+                    )
+                    b2 = upd.GitHubBinding(
+                        repo="acme/two", asset_kind="deb", package="two", app_name="Two", version="1.0", asset_name="two_2.0_amd64.deb"
+                    )
+                    upd.upsert_github_binding(b1)
+                    upd.upsert_github_binding(b2)
+                    deb1 = tmp / "one_2.0_amd64.deb"
+                    deb2 = tmp / "two_2.0_amd64.deb"
+                    deb1.write_bytes(b"!<arch>\n")
+                    deb2.write_bytes(b"!<arch>\n")
+                    rel1 = upd.GitHubRelease(
+                        repo="acme/one", tag_name="v2.0", version="2.0", name="One", body="", html_url="",
+                        assets=[upd.GitHubAsset("one_2.0_amd64.deb", "https://example.com/one.deb", "deb")],
+                    )
+                    rel2 = upd.GitHubRelease(
+                        repo="acme/two", tag_name="v2.0", version="2.0", name="Two", body="", html_url="",
+                        assets=[upd.GitHubAsset("two_2.0_amd64.deb", "https://example.com/two.deb", "deb")],
+                    )
+                    win.updates_loaded = True
+                    win.updates_items = [u_gh_1, u_gh_2, u_deb_apt]
+                    win.updates_selected = {upd.update_item_uid(it) for it in win.updates_items}
+                    win._pending_github_batch_bindings = []
+                    win._pending_github_batch_debs = []
+                    win._pending_github_batch_uids = set()
+                    win._action_queue = [("github-update", "acme/two")]
+                    win._active_step_update_uids = {upd.update_item_uid(u_gh_1)}
+
+                    def _run_sync_task(_action, _label, worker_fn, clear_log=True):
+                        win.last_action = _action
+                        rc_w = worker_fn(lambda *_a: None, lambda *_a: None)
+                        with mock.patch.object(win, "_dispatch_next_queued_action"):
+                            win._on_action_finished(rc_w)
+
+                    with (
+                        mock.patch.object(upd, "fetch_github_latest_release", return_value=(rel1, "")),
+                        mock.patch.object(upd, "download_github_asset", return_value=(True, str(deb1))),
+                        mock.patch.object(upd, "select_github_companion_debs", return_value=[]),
+                        mock.patch.object(win, "_start_unprivileged_task", side_effect=_run_sync_task),
+                    ):
+                        win._run_github_repo_update("acme/one")
+                    # First download deferred: no github-deb-install queued yet, item still in Updates.
+                    self.assertEqual(win._action_queue, [("github-update", "acme/two")])
+                    self.assertEqual(len(win._pending_github_batch_debs), 1)
+                    self.assertEqual([it.package for it in win.updates_items], ["acme/one", "acme/two", "libssl3"])
+
+                    # Second download flushes BOTH .deb paths into a single github-deb-install action.
+                    win._action_queue = []
+                    win._active_step_update_uids = {upd.update_item_uid(u_gh_2)}
+                    with (
+                        mock.patch.object(upd, "fetch_github_latest_release", return_value=(rel2, "")),
+                        mock.patch.object(upd, "download_github_asset", return_value=(True, str(deb2))),
+                        mock.patch.object(upd, "select_github_companion_debs", return_value=[]),
+                        mock.patch.object(win, "_start_unprivileged_task", side_effect=_run_sync_task),
+                    ):
+                        win._run_github_repo_update("acme/two")
+                    self.assertEqual(win._action_queue, [("github-deb-install", [str(deb1), str(deb2)])])
+                    # Completing the single install commits both bindings, removes temp debs, and clears both UI rows.
+                    win._action_queue = []
+                    win.last_action = "install"
+                    with (
+                        mock.patch.object(win, "_reload_updates"),
+                        mock.patch.object(win, "_reload_installed_apps"),
+                    ):
+                        win._on_action_finished(0)
+                    self.assertFalse(deb1.exists())
+                    self.assertFalse(deb2.exists())
+                    self.assertEqual(win._pending_github_batch_debs, [])
+                    self.assertEqual(win._pending_github_batch_bindings, [])
+                    self.assertEqual(upd.get_github_binding_for_app("deb", "one").version, "2.0")  # type: ignore[union-attr]
+                    self.assertEqual(upd.get_github_binding_for_app("deb", "two").version, "2.0")  # type: ignore[union-attr]
+                    self.assertEqual([it.package for it in win.updates_items], ["libssl3"])
+
+                    # Download failure cleans up previously buffered .deb files.
+                    deb3 = tmp / "three_2.0_amd64.deb"
+                    deb3.write_bytes(b"!<arch>\n")
+                    win._pending_github_batch_debs = [str(deb3)]
+                    win._pending_github_batch_bindings = [b1]
+                    win._pending_github_batch_uids = {upd.update_item_uid(u_gh_1)}
+                    win.last_action = "github-update"
+                    with (
+                        mock.patch.object(win, "_reload_updates"),
+                        mock.patch.object(win, "_reload_installed_apps"),
+                    ):
+                        win._on_action_finished(1)
+                    self.assertFalse(deb3.exists())
+                    self.assertEqual(win._pending_github_batch_debs, [])
+                    self.assertEqual(win._pending_github_batch_bindings, [])
+
+                    # Trailing AppImage update still flushes an earlier buffered .deb install.
+                    deb4 = tmp / "four_2.0_amd64.deb"
+                    deb4.write_bytes(b"!<arch>\n")
+                    win._pending_github_batch_debs = [str(deb4)]
+                    win._pending_github_batch_bindings = [b1]
+                    win._action_queue = []
+                    win.last_action = "github-update"
+                    win._github_deferred_deb_this_step = False
+                    with mock.patch.object(win, "_dispatch_next_queued_action") as m_flush:
+                        win._on_action_finished(0)
+                    m_flush.assert_called_once()
+                    self.assertEqual(win._action_queue, [("github-deb-install", [str(deb4)])])
+                    deb4.unlink(missing_ok=True)
+                    win._pending_github_batch_debs = []
+                    win._pending_github_batch_bindings = []
             except BaseException as exc:  # noqa: BLE001
                 errors.append(exc)
             finally:

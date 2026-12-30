@@ -1398,18 +1398,23 @@ msgid "Cache refresh timed out"
 msgstr "Tempo esgotado ao atualizar o cache"
 
 #: lib/apppilot_updates.py:637
-msgid "1 software update available"
-msgstr "1 atualização de software disponível"
+msgid "1 update available"
+msgstr "1 atualização disponível"
 
 #: lib/apppilot_updates.py:639
 #, python-brace-format
-msgid "{count} software updates available"
-msgstr "{count} atualizações de software disponíveis"
+msgid "{count} updates available"
+msgstr "{count} atualizações disponíveis"
 
-#: lib/apppilot_updates.py:653
+msgid "1 app"
+msgstr "1 aplicativo"
+
+msgid "1 dependency"
+msgstr "1 dependência"
+
 #, python-brace-format
-msgid "Includes {count} security updates"
-msgstr "Inclui {count} atualizações de segurança"
+msgid "{count} dependencies"
+msgstr "{count} dependências"
 
 #: lib/apppilot_updates.py:781
 msgid "systemctl is not available on this system"

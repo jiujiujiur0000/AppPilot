@@ -1398,18 +1398,23 @@ msgid "Cache refresh timed out"
 msgstr "キャッシュの更新がタイムアウトしました"
 
 #: lib/apppilot_updates.py:637
-msgid "1 software update available"
-msgstr "1 件のソフトウェア更新があります"
+msgid "1 update available"
+msgstr "1 件の更新があります"
 
 #: lib/apppilot_updates.py:639
 #, python-brace-format
-msgid "{count} software updates available"
-msgstr "{count} 件のソフトウェア更新があります"
+msgid "{count} updates available"
+msgstr "{count} 件の更新があります"
 
-#: lib/apppilot_updates.py:653
+msgid "1 app"
+msgstr "1 個のアプリ"
+
+msgid "1 dependency"
+msgstr "1 個の依存関係"
+
 #, python-brace-format
-msgid "Includes {count} security updates"
-msgstr "セキュリティ更新 {count} 件を含む"
+msgid "{count} dependencies"
+msgstr "{count} 個の依存関係"
 
 #: lib/apppilot_updates.py:781
 msgid "systemctl is not available on this system"

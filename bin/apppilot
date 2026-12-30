@@ -4013,6 +4013,10 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         self._pending_github_binding: upd.GitHubBinding | None = None
         self._pending_github_temp_deb = ""
         self._pending_github_extra_debs: list[str] = []
+        self._pending_github_batch_bindings: list[upd.GitHubBinding] = []
+        self._pending_github_batch_debs: list[str] = []
+        self._pending_github_batch_uids: set[str] = set()
+        self._github_deferred_deb_this_step = False
         if not self._standalone_installer:
             self._reload_github_bindings_cache()
         self._sidebar_syncing = False
@@ -8378,9 +8382,7 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                     return 1
                 all_paths.append(c_path)
                 extra_paths.append(c_path)
-            self._pending_github_temp_deb = res_path
-            self._pending_github_extra_debs = extra_paths
-            self._pending_github_binding = upd_mod.GitHubBinding(
+            new_binding = upd_mod.GitHubBinding(
                 repo=binding.repo,
                 asset_kind="deb",
                 package=binding.package,
@@ -8390,7 +8392,21 @@ class DebInstallerWindow(Adw.ApplicationWindow):
                 etag=rel.etag,
                 cached_release=upd_mod._release_to_cache_dict(rel),
             )
-            self._action_queue.insert(0, ("github-deb-install", all_paths))
+            has_more_gh = any(act == "github-update" for act, _payload in self._action_queue)
+            if has_more_gh or self._pending_github_batch_debs:
+                # Batch multiple GitHub .deb updates into a single pkexec install after all downloads finish.
+                self._pending_github_batch_bindings.append(new_binding)
+                self._pending_github_batch_debs.extend(all_paths)
+                if has_more_gh:
+                    self._github_deferred_deb_this_step = True
+                else:
+                    combined = list(dict.fromkeys(self._pending_github_batch_debs))
+                    self._action_queue.insert(0, ("github-deb-install", combined))
+            else:
+                self._pending_github_temp_deb = res_path
+                self._pending_github_extra_debs = extra_paths
+                self._pending_github_binding = new_binding
+                self._action_queue.insert(0, ("github-deb-install", all_paths))
             return 0
 
         self._start_unprivileged_task("github-update", _("Updating {name}…").format(name=binding.app_name or repo), worker)
@@ -8945,14 +8961,15 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         queue: list[tuple[str, object]] = []
         if fp_user:
             queue.append(("flatpak-user-update", fp_user))
+        # Run unprivileged GitHub downloads before privileged steps so pkexec calls stay back-to-back.
+        for repo in gh_repos:
+            queue.append(("github-update", repo))
         if fp_sys:
             queue.append(("flatpak-update", fp_sys))
         if snap_names:
             queue.append(("snap-update", snap_names))
         if deb_pkgs:
             queue.append(("apt-upgrade", deb_pkgs))
-        for repo in gh_repos:
-            queue.append(("github-update", repo))
         if not queue:
             return
         if self.stack.get_visible_child_name() in ("updates", "search_detail"):
@@ -13093,6 +13110,14 @@ class DebInstallerWindow(Adw.ApplicationWindow):
         elif act == "github-update":
             self._run_github_repo_update(payload)  # type: ignore[arg-type]
         elif act == "github-deb-install":
+            if len(self._pending_github_batch_bindings) > 1:
+                batch_title = self._update_dialog_title(
+                    _("{count} apps").format(count=len(self._pending_github_batch_bindings))
+                )
+                if self._progress_dialog is not None:
+                    self._open_progress_dialog(batch_title)
+                elif self._pending_progress_dialog_title:
+                    self._pending_progress_dialog_title = batch_title
             self._start_privileged_action("install", payload)  # type: ignore[arg-type]
         elif act in (
             "flatpak-remove",
@@ -13482,21 +13507,31 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             for tgt in self.last_targets:
                 self._github_live_deb_versions.pop(tgt.lower(), None)
         installed_gh_deb_pkg = ""
-        pb_done: upd.GitHubBinding | None = None
-        if self.last_action == "install" and self._pending_github_temp_deb:
+        pb_done_list: list[upd.GitHubBinding] = []
+        batch_uids_done: set[str] = set()
+        if self.last_action == "install" and (self._pending_github_temp_deb or self._pending_github_batch_debs):
             was_gh_deb = True
-            pb_done = self._pending_github_binding
-            if rc == 0 and self._pending_github_binding is not None:
-                pb = self._pending_github_binding
-                _get_upd().upsert_github_binding(pb)
+            pending_bindings: list[upd.GitHubBinding] = list(self._pending_github_batch_bindings)
+            if self._pending_github_binding is not None:
+                pending_bindings.append(self._pending_github_binding)
+            pb_done_list = pending_bindings
+            batch_uids_done = set(self._pending_github_batch_uids)
+            if rc == 0 and pending_bindings:
+                upd_mod = _get_upd()
+                for pb in pending_bindings:
+                    upd_mod.upsert_github_binding(pb)
+                    if pb.asset_kind == "deb" and pb.package and pb.version:
+                        installed_gh_deb_pkg = pb.package
+                        pkg_lc = pb.package.lower()
+                        prev_live = self._github_live_deb_versions.get(pkg_lc)
+                        prev_arch = prev_live[1] if prev_live is not None else ""
+                        self._github_live_deb_versions[pkg_lc] = (pb.version, prev_arch)
                 self._reload_github_bindings_cache()
-                if pb.asset_kind == "deb" and pb.package and pb.version:
-                    installed_gh_deb_pkg = pb.package
-                    pkg_lc = pb.package.lower()
-                    prev_live = self._github_live_deb_versions.get(pkg_lc)
-                    prev_arch = prev_live[1] if prev_live is not None else ""
-                    self._github_live_deb_versions[pkg_lc] = (pb.version, prev_arch)
-            for tmp_deb in (self._pending_github_temp_deb, *self._pending_github_extra_debs):
+            for tmp_deb in (
+                self._pending_github_temp_deb,
+                *self._pending_github_extra_debs,
+                *self._pending_github_batch_debs,
+            ):
                 if tmp_deb:
                     try:
                         Path(tmp_deb).unlink(missing_ok=True)
@@ -13505,8 +13540,22 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             self._pending_github_temp_deb = ""
             self._pending_github_extra_debs = []
             self._pending_github_binding = None
+            self._pending_github_batch_bindings = []
+            self._pending_github_batch_debs = []
+            self._pending_github_batch_uids = set()
+            self._github_deferred_deb_this_step = False
         else:
             was_gh_deb = False
+
+        deferred_gh_deb = (
+            rc == 0
+            and self.last_action == "github-update"
+            and self._github_deferred_deb_this_step
+        )
+        self._github_deferred_deb_this_step = False
+        if deferred_gh_deb:
+            self._pending_github_batch_uids.update(self._active_step_update_uids)
+            self._active_step_update_uids = set()
 
         waiting_gh_deb = (
             rc == 0
@@ -13514,18 +13563,41 @@ class DebInstallerWindow(Adw.ApplicationWindow):
             and bool(self._action_queue)
             and self._action_queue[0][0] == "github-deb-install"
         )
-        if not waiting_gh_deb:
+        if (
+            rc == 0
+            and self.last_action == "github-update"
+            and not waiting_gh_deb
+            and not deferred_gh_deb
+            and self._pending_github_batch_debs
+            and not any(act == "github-update" for act, _payload in self._action_queue)
+        ):
+            combined = list(dict.fromkeys(self._pending_github_batch_debs))
+            self._action_queue.insert(0, ("github-deb-install", combined))
+
+        if rc != 0 and self._pending_github_batch_debs:
+            for tmp_deb in self._pending_github_batch_debs:
+                if tmp_deb:
+                    try:
+                        Path(tmp_deb).unlink(missing_ok=True)
+                    except OSError:
+                        pass
+            self._pending_github_batch_bindings = []
+            self._pending_github_batch_debs = []
+            self._pending_github_batch_uids = set()
+
+        if not waiting_gh_deb and not deferred_gh_deb:
             completed_uids: set[str] = set()
             if rc == 0:
-                if was_gh_deb and pb_done is not None and pb_done.repo:
-                    repo_lc = pb_done.repo.lower()
+                if was_gh_deb and pb_done_list:
+                    repo_lcs = {pb.repo.lower() for pb in pb_done_list if pb.repo}
                     upd_mod = _get_upd()
                     pool = self.updates_items if self.updates_loaded else upd_mod.load_cached_update_items()
                     completed_uids.update(
                         upd_mod.update_item_uid(it)
                         for it in pool
-                        if it.pkg_kind == "github" and it.package.lower() == repo_lc
+                        if it.pkg_kind == "github" and it.package.lower() in repo_lcs
                     )
+                completed_uids.update(batch_uids_done)
                 completed_uids.update(self._active_step_update_uids)
                 if not completed_uids and self.last_action in ("apt-upgrade", "update-apt-upgrade") and self.last_targets:
                     completed_uids.update(self._matching_update_uids_for_action("apt-upgrade", self.last_targets))

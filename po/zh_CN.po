@@ -1410,18 +1410,23 @@ msgid "Cache refresh timed out"
 msgstr "刷新缓存超时"
 
 #: lib/apppilot_updates.py:637
-msgid "1 software update available"
-msgstr "有 1 个软件更新可用"
+msgid "1 update available"
+msgstr "发现 1 个可用更新"
 
 #: lib/apppilot_updates.py:639
 #, python-brace-format
-msgid "{count} software updates available"
-msgstr "有 {count} 个软件更新可用"
+msgid "{count} updates available"
+msgstr "发现 {count} 个可用更新"
 
-#: lib/apppilot_updates.py:653
+msgid "1 app"
+msgstr "1 个应用"
+
+msgid "1 dependency"
+msgstr "1 个依赖"
+
 #, python-brace-format
-msgid "Includes {count} security updates"
-msgstr "包含 {count} 个安全更新"
+msgid "{count} dependencies"
+msgstr "{count} 个依赖"
 
 #: lib/apppilot_updates.py:781
 msgid "systemctl is not available on this system"

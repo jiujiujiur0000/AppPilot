@@ -768,31 +768,17 @@ def save_notified_fingerprint(
 def format_update_notification(items: list[UpdateItem]) -> tuple[str, str]:
     count = len(items)
     if count == 1:
-        title = _("1 software update available")
+        title = _("1 update available")
     else:
-        title = _("{count} software updates available").format(count=count)
-    deb_cnt = sum(1 for it in items if it.pkg_kind == "deb")
-    fp_cnt = sum(1 for it in items if it.pkg_kind == "flatpak")
-    snap_cnt = sum(1 for it in items if it.pkg_kind == "snap")
-    gh_cnt = sum(1 for it in items if it.pkg_kind == "github")
-    sec_cnt = sum(1 for it in items if it.is_security)
+        title = _("{count} updates available").format(count=count)
+    app_cnt = sum(1 for it in items if it.is_app)
+    dep_cnt = count - app_cnt
     parts: list[str] = []
-    if deb_cnt:
-        parts.append(f"{deb_cnt} deb")
-    if fp_cnt:
-        parts.append(f"{fp_cnt} Flatpak")
-    if snap_cnt:
-        parts.append(f"{snap_cnt} Snap")
-    if gh_cnt:
-        parts.append(f"{gh_cnt} GitHub")
-    lines = [" · ".join(parts)] if parts else []
-    if sec_cnt:
-        lines.append(_("Includes {count} security updates").format(count=sec_cnt))
-    else:
-        sample = ", ".join(it.name for it in items[:3])
-        if sample:
-            lines.append(sample + ("…" if count > 3 else ""))
-    return title, "\n".join(lines)
+    if app_cnt:
+        parts.append(_("1 app") if app_cnt == 1 else _("{count} apps").format(count=app_cnt))
+    if dep_cnt:
+        parts.append(_("1 dependency") if dep_cnt == 1 else _("{count} dependencies").format(count=dep_cnt))
+    return title, " · ".join(parts)
 
 
 def send_desktop_notification(
