@@ -1861,6 +1861,10 @@ msgstr "Updates verknüpft"
 msgid "Not linked to updates"
 msgstr "Nicht für Updates verknüpft"
 
+#, python-brace-format
+msgid "Updates with {pkg}"
+msgstr "Wird mit {pkg} aktualisiert"
+
 #~ msgid "Checking dependent .deb packages affected by removal…"
 #~ msgstr "Abhängige .deb-Pakete werden geprüft…"
 

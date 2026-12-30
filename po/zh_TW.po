@@ -1873,6 +1873,10 @@ msgstr "已關聯更新"
 msgid "Not linked to updates"
 msgstr "未關聯更新"
 
+#, python-brace-format
+msgid "Updates with {pkg}"
+msgstr "隨 {pkg} 更新"
+
 #~ msgid "Checking dependent .deb packages affected by removal…"
 #~ msgstr "正在檢查受影響的 .deb 關聯套件…"
 

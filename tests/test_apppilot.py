@@ -1407,7 +1407,7 @@ class TestAppPilotGUI(unittest.TestCase):
                     relation="upgrade",
                 )
                 win._render_info(upgrade_info)
-                self.assertEqual(win.status_badge.get_text(), "Upgrade")
+                self.assertFalse(win.status_badge.get_visible())
                 self.assertIn("1.31.0-pre", win.row_version_subtitle.get_text())
                 self.assertIn("1.32.0-pre", win.row_version_subtitle.get_text())
 
@@ -1783,6 +1783,9 @@ class TestAppPilotGUI(unittest.TestCase):
                         # Upgrade package: upgrade runs on primary_btn_overlay, uninstall runs on remove_btn_overlay.
                         win.deb_info = upgrade_info
                         win._render_info(upgrade_info)
+                        self.assertTrue(win.primary_btn.has_css_class("update-action"))
+                        self.assertFalse(win.primary_btn.has_css_class("suggested-action"))
+                        self.assertTrue(win.row_version.has_css_class("version-upgrade-row"))
                         win.last_action = "install"
                         win._set_busy(True)
                         self.assertIs(win.btn_progress_layer.get_parent(), win.primary_btn_overlay)
@@ -4374,7 +4377,8 @@ class TestSoftwareUpdater(unittest.TestCase):
                 win._sync_updates_loading_ui()
                 self.assertTrue(win.updates_loading_box.get_visible())
                 self.assertFalse(win.updates_empty_card.get_visible())
-                self.assertFalse(win.updates_sync_box.get_visible())
+                self.assertFalse(win.updates_refresh_spinner.get_visible())
+                self.assertTrue(win.updates_refresh_icon.get_visible())
                 win.updates_loading = False
                 win._updates_show_sync = False
                 win._sync_updates_loading_ui()
@@ -4396,10 +4400,15 @@ class TestSoftwareUpdater(unittest.TestCase):
                 win._updates_show_sync = True
                 win._sync_updates_loading_ui()
                 self.assertFalse(win.updates_loading_box.get_visible())
-                self.assertTrue(win.updates_sync_box.get_visible())
+                self.assertTrue(win.updates_refresh_spinner.get_visible())
+                self.assertFalse(win.updates_refresh_icon.get_visible())
+                self.assertEqual(win.updates_refresh_btn.get_tooltip_text(), gui._("Checking…"))
                 win.updates_loading = False
                 win._updates_show_sync = False
                 win._sync_updates_loading_ui()
+                self.assertFalse(win.updates_refresh_spinner.get_visible())
+                self.assertTrue(win.updates_refresh_icon.get_visible())
+                self.assertIsNone(win.updates_refresh_btn.get_tooltip_text())
                 win.updates_items = []
                 win._render_updates_list()
 
@@ -4486,6 +4495,18 @@ class TestSoftwareUpdater(unittest.TestCase):
             self.assertIn("1 GitHub", gh_body)
             self.assertIn("Demo", gh_body)
 
+            captured_notify_cmds: list[list[str]] = []
+            with (
+                mock.patch.object(upd.shutil, "which", return_value="/usr/bin/notify-send"),
+                mock.patch.object(
+                    upd.subprocess,
+                    "run",
+                    side_effect=lambda cmd, **kw: (captured_notify_cmds.append(list(cmd)), subprocess.CompletedProcess(cmd, 0))[1],
+                ),
+            ):
+                self.assertTrue(upd.send_desktop_notification("t", "b"))
+            self.assertEqual(captured_notify_cmds, [["notify-send", "-a", "AppPilot", "-i", "apppilot", "t", "b"]])
+
             sent: list[tuple[str, str]] = []
             with (
                 mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(cache_dir)}),
@@ -4496,6 +4517,37 @@ class TestSoftwareUpdater(unittest.TestCase):
                 self.assertEqual(len(sent), 1)
                 self.assertEqual(upd.run_update_check_and_notify(), 0)
                 self.assertEqual(len(sent), 1)
+                first_notified_at = upd.load_last_notified_at()
+                self.assertGreater(first_notified_at, 0.0)
+                # UI cache writes preserve last_notified_at so same-day throttling stays intact.
+                upd.save_notified_fingerprint("deb:curl=2", count=1, items=items[:1])
+                self.assertEqual(upd.load_last_notified_at(), first_notified_at)
+
+            # Different updates arriving on the same local day still refresh cache without a 2nd popup.
+            with (
+                mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(cache_dir)}),
+                mock.patch.object(upd, "discover_available_updates", return_value=(items[:1], {})),
+                mock.patch.object(upd, "send_desktop_notification", side_effect=lambda t, b, **kw: sent.append((t, b)) or True),
+            ):
+                self.assertEqual(upd.run_update_check_and_notify(), 0)
+                self.assertEqual(len(sent), 1)
+                self.assertEqual(upd.load_cached_update_count(), 1)
+
+            # On the next local calendar day (even <24h later), pending updates trigger a reminder again.
+            with (
+                mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(cache_dir)}),
+                mock.patch.object(upd, "discover_available_updates", return_value=(items, {})),
+                mock.patch.object(upd, "send_desktop_notification", side_effect=lambda t, b, **kw: sent.append((t, b)) or True),
+                mock.patch.object(time, "localtime", side_effect=lambda ts=None: time.struct_time((2026, 12, 30, 9, 0, 0, 2, 364, 0)) if (ts or 0) > 100000 else time.struct_time((2026, 12, 29, 17, 33, 52, 1, 363, 0))),
+            ):
+                upd.save_notified_fingerprint(
+                    upd.compute_updates_fingerprint(items),
+                    count=len(items),
+                    items=items,
+                    last_notified_at=50000.0,
+                )
+                self.assertEqual(upd.run_update_check_and_notify(), 0)
+                self.assertEqual(len(sent), 2)
 
             with (
                 mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(cache_dir)}),
@@ -4668,7 +4720,7 @@ class TestSoftwareUpdater(unittest.TestCase):
             service_txt = (unit_dir / f"{upd.SYSTEMD_UNIT_NAME}.service").read_text(encoding="utf-8")
             timer_txt = (unit_dir / f"{upd.SYSTEMD_UNIT_NAME}.timer").read_text(encoding="utf-8")
             self.assertIn(f'ExecStart="{fake_appimage}" --check-updates-notify', service_txt)
-            self.assertIn("OnUnitActiveSec=12h", timer_txt)
+            self.assertIn("OnUnitActiveSec=2h", timer_txt)
 
             # PackageKit refresh timeout attaches to the private MainContext (never global default) and is destroyed
             try:
@@ -6094,6 +6146,39 @@ class TestGitHubReleases(unittest.TestCase):
         self.assertIn("clash-of-rust", upd.github_asset_candidate_names("clash-of-rust_0.7.5_amd64.deb", "f021/clash-of-rust"))
         self.assertIn("apppilot", upd.github_asset_candidate_names("AppPilot-0.7.6-x86_64.AppImage", "jiujiujiur0000/AppPilot"))
         self.assertIn("my-tool", upd.github_asset_candidate_names("my-tool-linux-amd64.deb", "org/my-tool"))
+        # Subpackage assets (<repo>-<suffix>) must not fall back to the repo name when siblings exist,
+        # while a sole asset of its kind (e.g. opencode-desktop-linux-amd64.deb) may fall back to the repo name.
+        self.assertNotIn("kiri", upd.github_asset_candidate_names("kiri-lite_0.3.4_amd64.deb", "org/kiri"))
+        self.assertNotIn("kiri", upd.github_asset_candidate_names("kiri-ui_0.3.4_amd64.deb", "org/kiri"))
+        self.assertIn("kiri-ui", upd.github_asset_candidate_names("kiri-ui_0.3.4_amd64.deb", "org/kiri"))
+        self.assertIn("kiri", upd.github_asset_candidate_names("kiri_0.3.4_amd64.deb", "org/kiri"))
+        self.assertIn(
+            "opencode",
+            upd.github_asset_candidate_names(
+                "opencode-desktop-linux-amd64.deb", "anomalyco/opencode", allow_repo_fallback=True
+            ),
+        )
+        # Binding asset selection prefers exact asset_name/package stem; companion deb picks installed older siblings only.
+        a_kiri = upd.GitHubAsset("kiri_0.3.4_amd64.deb", "https://example.com/kiri.deb", "deb")
+        a_ui = upd.GitHubAsset("kiri-ui_0.3.4_amd64.deb", "https://example.com/kiri-ui.deb", "deb")
+        a_lite = upd.GitHubAsset("kiri-lite_0.3.4_amd64.deb", "https://example.com/kiri-lite.deb", "deb")
+        rel_kiri = upd.GitHubRelease(
+            repo="org/kiri",
+            tag_name="v0.3.4",
+            version="0.3.4",
+            name="Kiri",
+            body="",
+            html_url="https://github.com/org/kiri/releases/tag/v0.3.4",
+            assets=[a_kiri, a_ui, a_lite],
+        )
+        b_ui = upd.GitHubBinding(repo="org/kiri", asset_kind="deb", package="kiri-ui", app_name="Kiri", version="0.3.3", asset_name="kiri-ui_0.3.3_amd64.deb")
+        self.assertIs(upd.match_github_asset_for_binding(rel_kiri, b_ui), a_ui)
+        comps = upd.select_github_companion_debs(
+            rel_kiri,
+            a_ui,
+            installed_versions={"kiri": ("0.3.3", "amd64")},
+        )
+        self.assertEqual([a.name for a in comps], ["kiri_0.3.4_amd64.deb"])
         # Debian packaging revisions (-1.9.4, -1, epoch) are not prereleases
         self.assertFalse(upd.is_version_newer("1.9.4", "1.9.4-1.9.4"))
         self.assertFalse(upd.is_version_newer("1.9.4", "1.9.4-1"))
@@ -6259,12 +6344,12 @@ class TestGitHubReleases(unittest.TestCase):
                     self.assertFalse(win.installed_list.get_visible())
                     self.assertTrue(win.installed_empty_card.get_visible())
 
-                    # Unlinked app still matches pasted GitHub URL by normalized package/name
+                    # Unlinked app is NOT speculatively matched by repo name from a pasted GitHub URL
                     win.installed_search_text = "git@github.com:komi-store/komi-store.git"
                     win._refresh_installed_filter_view()
-                    self.assertEqual([a.package for a in win._filtered_installed_apps()], ["komi-store"])
-                    self.assertTrue(win.installed_list.get_visible())
-                    self.assertFalse(win.installed_empty_card.get_visible())
+                    self.assertEqual(win._filtered_installed_apps(), [])
+                    self.assertFalse(win.installed_list.get_visible())
+                    self.assertTrue(win.installed_empty_card.get_visible())
 
                     win.installed_search_text = ""
                     win._on_search_detail_github_unlink_clicked(win.search_detail_github_unlink_btn)
@@ -6293,6 +6378,238 @@ class TestGitHubReleases(unittest.TestCase):
                     ):
                         win._on_installed_apps_loaded(win._installed_load_seq, [local_deb])
                     self.assertIsNotNone(upd.get_github_binding_for_app("deb", "komi-store"))
+
+                    # Local .deb with a GitHub Homepage shows one-click Link button; system APT .deb does NOT.
+                    win._search_detail_return_page = "installed"
+                    win._search_detail_installed_app = local_deb
+                    win._search_detail_item = srch.SearchResult(pkg_kind="deb", package="clash-of-rust", name="Clash of Rust")
+                    win._search_detail_data = srch.AppDetails(
+                        pkg_kind="deb",
+                        package="clash-of-rust",
+                        homepage="https://github.com/f021/clash-of-rust",
+                    )
+                    win._render_search_detail()
+                    self.assertTrue(win.search_detail_github_link_btn.get_visible())
+                    self.assertEqual(win._search_detail_homepage_gh_repo, "f021/clash-of-rust")
+
+                    sys_deb = gui.InstalledDesktopApp(
+                        package="cups",
+                        app_name="CUPS",
+                        desktop_names=["CUPS"],
+                        icon_value="printer",
+                        version="2.4",
+                        arch="amd64",
+                        summary="Printing",
+                        installed_size_bytes=1024,
+                        installed_size="1 KB",
+                        origin_kind="system",
+                        origin_detail="Ubuntu",
+                        is_manual=False,
+                        pkg_kind="deb",
+                    )
+                    win._search_detail_installed_app = sys_deb
+                    win._search_detail_item = srch.SearchResult(pkg_kind="deb", package="cups", name="CUPS")
+                    win._search_detail_data = srch.AppDetails(
+                        pkg_kind="deb",
+                        package="cups",
+                        homepage="https://github.com/OpenPrinting/cups/",
+                    )
+                    win._render_search_detail()
+                    self.assertFalse(win.search_detail_github_link_btn.get_visible())
+                    self.assertEqual(win._search_detail_homepage_gh_repo, "")
+
+                    # Clicking Link on local .deb binds the fetched GitHub release when a .deb asset exists.
+                    win._search_detail_installed_app = local_deb
+                    win._search_detail_item = srch.SearchResult(pkg_kind="deb", package="clash-of-rust", name="Clash of Rust")
+                    win._search_detail_data = srch.AppDetails(
+                        pkg_kind="deb",
+                        package="clash-of-rust",
+                        homepage="https://github.com/f021/clash-of-rust",
+                    )
+                    win._render_search_detail()
+                    rel_bind = upd.GitHubRelease(
+                        repo="f021/clash-of-rust",
+                        tag_name="v0.7.5",
+                        version="0.7.5",
+                        name="Clash of Rust",
+                        body="",
+                        html_url="https://github.com/f021/clash-of-rust/releases/tag/v0.7.5",
+                        assets=[
+                            upd.GitHubAsset(
+                                name="clash-of-rust_0.7.5_amd64.deb",
+                                url="https://github.com/f021/clash-of-rust/releases/download/v0.7.5/clash-of-rust_0.7.5_amd64.deb",
+                                kind="deb",
+                            )
+                        ],
+                    )
+                    with (
+                        mock.patch.object(upd, "fetch_github_latest_release", return_value=(rel_bind, "")),
+                        mock.patch.object(gui.GLib, "idle_add", side_effect=lambda fn, *a: fn(*a)),
+                        mock.patch.object(gui.threading, "Thread", side_effect=lambda target, daemon=True: mock.Mock(start=target)),
+                    ):
+                        win._on_search_detail_github_link_clicked(win.search_detail_github_link_btn)
+                    self.assertIsNotNone(upd.get_github_binding_for_app("deb", "clash-of-rust"))
+                    self.assertFalse(win.search_detail_github_link_btn.get_visible())
+                    self.assertTrue(win.search_detail_github_unlink_btn.get_visible())
+
+                    # Installed search box GitHub URL does NOT trigger Link fallback when local deb has no Homepage.
+                    darkline_deb = gui.InstalledDesktopApp(
+                        package="darkline",
+                        app_name="Darkline",
+                        desktop_names=["Darkline"],
+                        icon_value="darkline",
+                        version="1.5.22",
+                        arch="amd64",
+                        summary="Editor",
+                        installed_size_bytes=1024,
+                        installed_size="1 KB",
+                        origin_kind="local",
+                        origin_detail="",
+                        is_manual=True,
+                        pkg_kind="deb",
+                    )
+                    win._search_detail_return_page = "installed"
+                    win.installed_search_text = "git@github.com:anomalyco/darkline.git"
+                    win._search_detail_installed_app = darkline_deb
+                    win._search_detail_item = srch.SearchResult(pkg_kind="deb", package="darkline", name="Darkline")
+                    win._search_detail_data = srch.AppDetails(pkg_kind="deb", package="darkline", homepage="")
+                    win._render_search_detail()
+                    self.assertFalse(win.search_detail_github_link_btn.get_visible())
+                    self.assertEqual(win._search_detail_homepage_gh_repo, "")
+
+                    # Local deb WITH a GitHub Homepage offers one-click Link.
+                    win._search_detail_data = srch.AppDetails(
+                        pkg_kind="deb",
+                        package="darkline",
+                        homepage="https://github.com/anomalyco/darkline",
+                    )
+                    win._render_search_detail()
+                    self.assertTrue(win.search_detail_github_link_btn.get_visible())
+                    self.assertEqual(win._search_detail_homepage_gh_repo, "anomalyco/darkline")
+                    # Linking a repo with a newer release immediately updates Updates items, badge, and cache
+                    # while preserving the previous updated_at timestamp so the 30m cooldown isn't reset.
+                    upd.save_notified_fingerprint("", count=0, items=[], updated_at=1234.5)
+                    win.updates_loaded = True
+                    win.updates_items = []
+                    win.updates_selected = set()
+                    win._cached_update_count = 0
+                    rel_dark = upd.GitHubRelease(
+                        repo="anomalyco/darkline",
+                        tag_name="v1.7.9",
+                        version="1.7.9",
+                        name="Darkline",
+                        body="",
+                        html_url="https://github.com/anomalyco/darkline/releases/tag/v1.7.9",
+                        assets=[
+                            upd.GitHubAsset(
+                                name="darkline-1.7.9-linux-x64.deb",
+                                url="https://github.com/anomalyco/darkline/releases/download/v1.7.9/darkline-1.7.9-linux-x64.deb",
+                                kind="deb",
+                                size=1024 * 1024,
+                            )
+                        ],
+                    )
+                    with (
+                        mock.patch.object(upd, "fetch_github_latest_release", return_value=(rel_dark, "")),
+                        mock.patch.object(gui.GLib, "idle_add", side_effect=lambda fn, *a: fn(*a)),
+                        mock.patch.object(gui.threading, "Thread", side_effect=lambda target, daemon=True: mock.Mock(start=target)),
+                    ):
+                        win._on_search_detail_github_link_clicked(win.search_detail_github_link_btn)
+                    self.assertEqual([it.package for it in win.updates_items], ["anomalyco/darkline"])
+                    self.assertIn("github:anomalyco/darkline", win.updates_selected)
+                    self.assertEqual(win._cached_update_count, 1)
+                    self.assertEqual(upd.load_cached_update_count(), 1)
+                    self.assertEqual(upd.load_cached_updates_updated_at(), 1234.5)
+                    # Unlinking removes it from both the live list and cached state while keeping updated_at.
+                    win._on_search_detail_github_unlink_clicked(win.search_detail_github_unlink_btn)
+                    self.assertEqual(win.updates_items, [])
+                    self.assertEqual(win._cached_update_count, 0)
+                    self.assertEqual(upd.load_cached_update_count(), 0)
+                    self.assertEqual(upd.load_cached_updates_updated_at(), 1234.5)
+                    win.installed_search_text = ""
+
+                    # Multi-.deb release binding matches only its bound asset (not sibling kiri / kiri-lite).
+                    a_kiri = upd.GitHubAsset("kiri_0.3.4_amd64.deb", "https://example.com/kiri.deb", "deb")
+                    a_ui = upd.GitHubAsset("kiri-ui_0.3.4_amd64.deb", "https://example.com/kiri-ui.deb", "deb")
+                    a_lite = upd.GitHubAsset("kiri-lite_0.3.4_amd64.deb", "https://example.com/kiri-lite.deb", "deb")
+                    rel_kiri = upd.GitHubRelease(
+                        repo="libracoder/kiri",
+                        tag_name="v0.3.4",
+                        version="0.3.4",
+                        name="Kiri",
+                        body="",
+                        html_url="https://github.com/libracoder/kiri/releases/tag/v0.3.4",
+                        assets=[a_kiri, a_ui, a_lite],
+                    )
+                    kiri_ui_app = gui.InstalledDesktopApp(
+                        package="kiri-ui",
+                        app_name="Kiri",
+                        desktop_names=["Kiri"],
+                        icon_value="kiri-ui",
+                        version="0.3.3",
+                        arch="amd64",
+                        summary="Kiri UI",
+                        installed_size_bytes=1024,
+                        installed_size="1 KB",
+                        origin_kind="local",
+                        origin_detail="",
+                        is_manual=True,
+                        pkg_kind="deb",
+                    )
+                    kiri_core_app = gui.InstalledDesktopApp(
+                        package="kiri",
+                        app_name="kiri",
+                        desktop_names=["kiri"],
+                        icon_value="",
+                        version="0.3.3",
+                        arch="amd64",
+                        summary="Kiri CLI",
+                        installed_size_bytes=1024,
+                        installed_size="1 KB",
+                        origin_kind="local",
+                        origin_detail="",
+                        is_manual=True,
+                        pkg_kind="deb",
+                    )
+                    upd.upsert_github_binding(
+                        upd.GitHubBinding(
+                            repo="libracoder/kiri",
+                            asset_kind="deb",
+                            package="kiri-ui",
+                            app_name="Kiri",
+                            version="0.3.3",
+                            asset_name="kiri-ui_0.3.4_amd64.deb",
+                        )
+                    )
+                    win._reload_github_bindings_cache()
+                    by_kiri = {("deb", "kiri-ui"): kiri_ui_app, ("deb", "kiri"): kiri_core_app}
+                    win._github_live_deb_versions = {"kiri": ("0.3.3", "amd64"), "kiri-ui": ("0.3.3", "amd64")}
+                    it_kiri = srch.SearchResult(pkg_kind="github", package="libracoder/kiri::kiri_0.3.4_amd64.deb", name=a_kiri.name)
+                    it_ui = srch.SearchResult(pkg_kind="github", package="libracoder/kiri::kiri-ui_0.3.4_amd64.deb", name=a_ui.name)
+                    it_lite = srch.SearchResult(pkg_kind="github", package="libracoder/kiri::kiri-lite_0.3.4_amd64.deb", name=a_lite.name)
+                    win._github_search_assets = {
+                        it_kiri.package: (rel_kiri, a_kiri),
+                        it_ui.package: (rel_kiri, a_ui),
+                        it_lite.package: (rel_kiri, a_lite),
+                    }
+                    self.assertEqual(win._match_github_item_installed(it_ui, by_kiri), (kiri_ui_app, "update"))
+                    self.assertEqual(win._match_github_item_installed(it_kiri, by_kiri), (kiri_core_app, "update"))
+                    self.assertEqual(win._match_github_item_installed(it_lite, by_kiri), (None, "new"))
+                    # Companion .deb detects the sibling binding and hides the conflicting Link button on detail view.
+                    comp_b = win._companion_github_binding_for_search_item(it_kiri, kiri_core_app)
+                    assert comp_b is not None
+                    self.assertEqual(comp_b.package, "kiri-ui")
+                    self.assertIsNone(win._companion_github_binding_for_search_item(it_ui, kiri_ui_app))
+                    win._search_detail_return_page = "search"
+                    win._search_detail_installed_app = kiri_core_app
+                    win._search_detail_item = it_kiri
+                    win._search_detail_data = srch.AppDetails(pkg_kind="github", package="libracoder/kiri")
+                    win._render_search_detail()
+                    self.assertFalse(win.search_detail_github_link_btn.get_visible())
+                    self.assertFalse(win.search_detail_github_unlink_btn.get_visible())
+                    self.assertIn("kiri-ui", win.search_detail_row_source.get_subtitle() or "")
+                    self.assertTrue(win.search_detail_action_btn.has_css_class("update-action"))
+                    self.assertFalse(win.search_detail_action_btn.has_css_class("suggested-action"))
 
                     # Postinst-registered .desktop (e.g. jpackage under /opt) is discovered via Exec= owner
                     postinst_dir = tmp / "apps_postinst"
@@ -6644,7 +6961,8 @@ class TestGitHubReleases(unittest.TestCase):
                     self.assertIs(win._search_detail_update_item, gh_upd)
                     self.assertIs(win.sidebar_list.get_selected_row(), win.sidebar_rows["updates"])
                     self.assertEqual(win.search_detail_action_btn.get_label(), gui._("Update"))
-                    self.assertTrue(win.search_detail_action_btn.has_css_class("suggested-action"))
+                    self.assertTrue(win.search_detail_action_btn.has_css_class("update-action"))
+                    self.assertFalse(win.search_detail_action_btn.has_css_class("suggested-action"))
                     self.assertFalse(win.search_detail_action_btn.has_css_class("destructive-action"))
                     self.assertEqual(win.search_detail_kind_tag.get_text(), "deb")
                     ver_sub = win.search_detail_row_version.get_subtitle() or ""
@@ -6685,6 +7003,64 @@ class TestGitHubReleases(unittest.TestCase):
                     self.assertNotIn("github", win.updates_notes)
                     self.assertEqual(upd.load_github_bindings(), {})
                     self.assertEqual([it.package for it in win.updates_items], ["libssl3"])
+
+                    # Completed updates disappear immediately before background _reload_updates finishes.
+                    gh_uid_opt = upd.update_item_uid(gh_upd)
+                    dep_uid_opt = upd.update_item_uid(dep_upd)
+                    win.updates_items = win._enrich_update_items([gh_upd, dep_upd])
+                    win.updates_selected = {gh_uid_opt, dep_uid_opt}
+                    win.updates_loaded = True
+                    upd.save_notified_fingerprint(
+                        upd.compute_updates_fingerprint(win.updates_items),
+                        count=2,
+                        items=win.updates_items,
+                        updated_at=2222.5,
+                        last_notified_at=3333.5,
+                    )
+                    # Download step completing with github-deb-install queued must NOT remove item early.
+                    win.last_action = "github-update"
+                    win._active_step_update_uids = {gh_uid_opt}
+                    win._action_queue = [("github-deb-install", ["/tmp/dummy.deb"])]
+                    with mock.patch.object(win, "_dispatch_next_queued_action"):
+                        win._on_action_finished(0)
+                    self.assertEqual([it.package for it in win.updates_items], ["margbug01/MyDouyin", "libssl3"])
+                    self.assertEqual(win._active_step_update_uids, {gh_uid_opt})
+                    # Final install failure must keep the item in Updates.
+                    win._action_queue = []
+                    win.last_action = "install"
+                    win._pending_github_temp_deb = ""
+                    with (
+                        mock.patch.object(win, "_reload_updates"),
+                        mock.patch.object(win, "_reload_installed_apps"),
+                    ):
+                        win._on_action_finished(1)
+                    self.assertEqual([it.package for it in win.updates_items], ["margbug01/MyDouyin", "libssl3"])
+                    # Final install success removes the item synchronously while preserving timestamps.
+                    win._active_step_update_uids = {gh_uid_opt}
+                    win.last_action = "install"
+                    win._pending_github_temp_deb = ""
+                    with (
+                        mock.patch.object(win, "_reload_updates"),
+                        mock.patch.object(win, "_reload_installed_apps"),
+                    ):
+                        win._on_action_finished(0)
+                    self.assertEqual([it.package for it in win.updates_items], ["libssl3"])
+                    self.assertEqual(win._cached_update_count, 1)
+                    self.assertNotIn(gh_uid_opt, win.updates_selected)
+                    self.assertEqual(upd.load_cached_updates_updated_at(), 2222.5)
+                    self.assertEqual(upd.load_last_notified_at(), 3333.5)
+                    # Re-checking apt-upgrade via _active_step_update_uids also removes it immediately.
+                    win._active_step_update_uids = win._matching_update_uids_for_action("apt-upgrade", ["libssl3"])
+                    win.last_action = "apt-upgrade"
+                    with (
+                        mock.patch.object(win, "_reload_updates"),
+                        mock.patch.object(win, "_reload_installed_apps"),
+                    ):
+                        win._on_action_finished(0)
+                    self.assertEqual(win.updates_items, [])
+                    self.assertEqual(win._cached_update_count, 0)
+                    self.assertEqual(upd.load_cached_updates_updated_at(), 2222.5)
+                    self.assertEqual(upd.load_last_notified_at(), 3333.5)
 
                     # Cached deb update reuses cache and preserves Update button + version range
                     deb_upd = upd.UpdateItem(

@@ -625,7 +625,7 @@ def discover_available_updates(
 
 SYSTEMD_UNIT_NAME = "apppilot-update-check"
 NOTIFY_STATE_SCHEMA = 1
-STARTUP_UPDATE_CHECK_COOLDOWN_SEC = 30 * 60
+STARTUP_UPDATE_CHECK_COOLDOWN_SEC = 5 * 60
 
 
 def update_notify_state_path() -> Path:
@@ -681,6 +681,20 @@ def load_cached_updates_updated_at() -> float:
     return 0.0
 
 
+def load_last_notified_at() -> float:
+    path = update_notify_state_path()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return 0.0
+    if not isinstance(data, dict) or data.get("schema") != NOTIFY_STATE_SCHEMA:
+        return 0.0
+    raw = data.get("last_notified_at")
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool) and raw > 0:
+        return float(raw)
+    return 0.0
+
+
 _UPDATE_ITEM_FIELDS = {f.name for f in fields(UpdateItem)}
 
 
@@ -714,6 +728,8 @@ def save_notified_fingerprint(
     *,
     count: int | None = None,
     items: list[UpdateItem] | None = None,
+    updated_at: float | None = None,
+    last_notified_at: float | None = None,
 ) -> None:
     path = update_notify_state_path()
     if items is not None:
@@ -722,12 +738,16 @@ def save_notified_fingerprint(
     else:
         count_val = max(0, int(count)) if count is not None else len([ln for ln in fingerprint.splitlines() if ln])
         items_payload = [] if (count_val == 0 or not fingerprint) else None
+    ts_val = round(time.time(), 3) if updated_at is None else round(float(updated_at), 3)
+    notified_val = load_last_notified_at() if last_notified_at is None else float(last_notified_at)
     payload: dict = {
         "schema": NOTIFY_STATE_SCHEMA,
         "fingerprint": fingerprint,
         "count": count_val,
-        "updated_at": round(time.time(), 3),
+        "updated_at": ts_val,
     }
+    if notified_val > 0:
+        payload["last_notified_at"] = round(notified_val, 3)
     if items_payload is not None:
         payload["items"] = items_payload
     tmp_path = path.with_suffix(f".tmp.{os.getpid()}.{threading.get_ident()}")
@@ -781,6 +801,7 @@ def send_desktop_notification(
     *,
     desktop_id: str = "dev.apppilot.AppPilot",
 ) -> bool:
+    del desktop_id  # Intentionally omit desktop-entry hint: GNOME Shell 50 destroys notify-send sources on exit when this.app is resolved.
     if not shutil.which("notify-send"):
         return False
     cmd = [
@@ -789,8 +810,6 @@ def send_desktop_notification(
         "AppPilot",
         "-i",
         "apppilot",
-        "-h",
-        f"string:desktop-entry:{desktop_id}",
         title,
         body,
     ]
@@ -813,10 +832,15 @@ def run_update_check_and_notify(
             save_notified_fingerprint("", count=0, items=[])
         return 0
     fp = compute_updates_fingerprint(items)
-    if fp and fp == load_notified_fingerprint():
+    now = time.time()
+    last_notified = load_last_notified_at()
+    if last_notified > 0.0 and time.localtime(last_notified)[:3] == time.localtime(now)[:3]:
+        save_notified_fingerprint(fp, count=len(items), items=items)
         return 0
     title, body = format_update_notification(items)
     if send_desktop_notification(title, body, desktop_id=desktop_id):
+        save_notified_fingerprint(fp, count=len(items), items=items, last_notified_at=now)
+    else:
         save_notified_fingerprint(fp, count=len(items), items=items)
     return 0
 
@@ -853,11 +877,11 @@ def render_systemd_units(exec_cmd: str) -> tuple[str, str]:
     )
     timer = (
         "[Unit]\n"
-        "Description=Check for software updates twice daily (AppPilot)\n"
+        "Description=Check for software updates every 2 hours (AppPilot)\n"
         "\n"
         "[Timer]\n"
         "OnBootSec=10min\n"
-        "OnUnitActiveSec=12h\n"
+        "OnUnitActiveSec=2h\n"
         "RandomizedDelaySec=15m\n"
         "Persistent=true\n"
         "\n"
@@ -1497,7 +1521,12 @@ def query_installed_deb_versions(packages: list[str]) -> dict[str, tuple[str, st
     return out
 
 
-def github_asset_candidate_names(asset_name: str, repo: str = "") -> list[str]:
+def github_asset_candidate_names(
+    asset_name: str,
+    repo: str = "",
+    *,
+    allow_repo_fallback: bool = False,
+) -> list[str]:
     """Return conservative lowercase package-name candidates derived from a release asset and repo."""
     cands: list[str] = []
     stem = _GH_STRIP_EXT_RE.sub("", (asset_name or "").strip())
@@ -1509,11 +1538,69 @@ def github_asset_candidate_names(asset_name: str, repo: str = "") -> list[str]:
         if nxt == cur:
             break
         cur = nxt
-    for raw in (cur, stem, repo.rsplit("/", 1)[-1] if "/" in repo else repo):
+    cur_low = cur.strip("._- ").lower()
+    repo_low = (repo.rsplit("/", 1)[-1] if "/" in repo else repo).strip("._- ").lower()
+    sources: list[str] = [cur, stem]
+    # Avoid falling back to the repo name for distinct sibling subpackages (e.g. kiri-lite must not match kiri)
+    # unless the caller confirms this is the sole asset of its kind in the release (e.g. opencode-desktop.deb).
+    if repo_low and (allow_repo_fallback or not cur_low.startswith((f"{repo_low}-", f"{repo_low}_"))):
+        sources.append(repo_low)
+    for raw in sources:
         low = raw.strip("._- ").lower()
         if len(low) >= 2 and low not in cands:
             cands.append(low)
     return cands
+
+
+def match_github_asset_for_binding(rel: GitHubRelease, binding: GitHubBinding) -> GitHubAsset | None:
+    """Pick the best matching asset in rel for binding (exact asset name, package stem, then kind fallback)."""
+    same_kind = [a for a in rel.assets if a.kind == binding.asset_kind]
+    if not same_kind:
+        return None
+    if binding.asset_name:
+        exact = next((a for a in same_kind if a.name == binding.asset_name), None)
+        if exact is not None:
+            return exact
+    pkg_low = (binding.package or "").strip().lower()
+    if pkg_low:
+        for asset in same_kind:
+            cands = github_asset_candidate_names(asset.name, rel.repo)
+            if cands and cands[0] == pkg_low:
+                return asset
+        for asset in same_kind:
+            if pkg_low in github_asset_candidate_names(asset.name, rel.repo):
+                return asset
+    return same_kind[0]
+
+
+def select_github_companion_debs(
+    rel: GitHubRelease,
+    primary_asset: GitHubAsset,
+    installed_versions: dict[str, tuple[str, str]] | None = None,
+) -> list[GitHubAsset]:
+    """Return sibling .deb assets in the same release that are already installed and older than rel.version."""
+    if primary_asset.kind != "deb" or not rel.version:
+        return []
+    siblings = [a for a in rel.assets if a.kind == "deb" and a.name != primary_asset.name]
+    if not siblings:
+        return []
+    prim_by_asset: dict[str, str] = {}
+    cand_pkgs: list[str] = []
+    for asset in siblings:
+        cands = github_asset_candidate_names(asset.name, rel.repo)
+        if cands:
+            prim_by_asset[asset.name] = cands[0]
+            cand_pkgs.append(cands[0])
+    if not cand_pkgs:
+        return []
+    inst_map = query_installed_deb_versions(cand_pkgs) if installed_versions is None else installed_versions
+    companions: list[GitHubAsset] = []
+    for asset in siblings:
+        pkg = prim_by_asset.get(asset.name, "")
+        entry = inst_map.get(pkg) if pkg else None
+        if entry is not None and is_version_newer(rel.version, entry[0]):
+            companions.append(asset)
+    return companions
 
 
 def _release_to_cache_dict(rel: GitHubRelease) -> dict:
@@ -1937,7 +2024,7 @@ def discover_github_updates(
             b.next_check_after = 0.0
             changed = True
         if b.version and rel.version and is_version_newer(rel.version, b.version):
-            preferred = next((a for a in rel.assets if a.kind == b.asset_kind), None)
+            preferred = match_github_asset_for_binding(rel, b)
             if preferred is None:
                 continue
             updates.append(
